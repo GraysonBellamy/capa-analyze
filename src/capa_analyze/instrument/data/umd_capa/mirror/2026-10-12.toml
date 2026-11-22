@@ -1,0 +1,12 @@
+# Mirror reflectance. Written by tools/registry/build_umd_capa.py.
+
+id = "mirror/2026-10-12"
+kind = "mirror"
+measured_on = "2026-10-11"
+applies_from = "2025-01-01"
+description = "Fold mirror (Thorlabs protected gold, -M01) reflectance in the E40 band, measured from seven mirror and direct blackbody pairs; flat in source temperature and angle, so one constant serves every term of the chain."
+rho = 0.9783
+sigma_rho = 0.002
+
+[source]
+file = "capa-tools src/capa/config.py EnvironmentConfig.rho, examples/macfp_environment.py SIGMA_RHO"

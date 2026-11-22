@@ -1,0 +1,81 @@
+"""The run's shared time cursor on a workspace's plots.
+
+One yellow line per plot, all at the same time, draggable on any of them; the
+first plot's line carries the time as a label. A workspace converts between
+its axis and run seconds (the IR workspace's plots are on exposure time) and
+connects :attr:`TimeCursor.moved` to ``RunModel.set_time``; the run model's
+``cursorChanged`` moves the lines back on every workspace.
+"""
+
+from __future__ import annotations
+
+import pyqtgraph as pg
+from PySide6.QtCore import QObject, Signal
+
+CURSOR_PEN = pg.mkPen("#ffcc00", width=2)
+"""The cursor's line, the same on every workspace."""
+CURSOR_HOVER_PEN = pg.mkPen("#ffdd55", width=4)
+
+
+class TimeCursor(QObject):
+    """A time cursor across plots.
+
+    Args:
+        label: Text of the first line's label (``{value}`` is the axis value).
+
+    Signals:
+        moved: The user dragged a line; carries the axis value.
+    """
+
+    moved = Signal(float)
+
+    def __init__(self, label: str = "{value:.1f} s", parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.label = label
+        self.lines: list[pg.InfiniteLine] = []
+        self._value: float | None = None
+        self._mute = False
+
+    def attach(self, plot: pg.PlotItem) -> None:
+        """Put a cursor line on a plot (the first one gets the label)."""
+        line = pg.InfiniteLine(angle=90, movable=True, pen=CURSOR_PEN, hoverPen=CURSOR_HOVER_PEN)
+        line.setToolTip("Time cursor: drag it; every tab follows")
+        line.setZValue(20)
+        plot.addItem(line, ignoreBounds=True)
+        line.sigDragged.connect(self._dragged)
+        if not self.lines:
+            pg.InfLineLabel(line, text=self.label, position=0.06, color="#ffcc00", movable=True)
+        self.lines.append(line)
+        self._show()
+
+    def detach(self) -> None:
+        """Forget the lines (their plots were cleared)."""
+        self.lines = []
+
+    def set(self, value: float | None) -> None:
+        """Move the lines to an axis value without emitting :attr:`moved`; None hides them."""
+        self._value = value
+        self._show()
+
+    def _show(self) -> None:
+        self._mute = True
+        try:
+            for line in self.lines:
+                if self._value is None:
+                    line.hide()
+                else:
+                    line.setValue(self._value)
+                    line.show()
+        finally:
+            self._mute = False
+
+    def _dragged(self, line: pg.InfiniteLine) -> None:
+        if self._mute:
+            return
+        value = float(line.value())
+        self._value = value
+        self._show()
+        self.moved.emit(value)
+
+
+__all__ = ["CURSOR_PEN", "TimeCursor"]

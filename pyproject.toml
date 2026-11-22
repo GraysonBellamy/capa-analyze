@@ -1,0 +1,263 @@
+[build-system]
+requires = ["hatchling>=1.29.0", "hatch-vcs>=0.5.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "capa-analyze"
+dynamic = ["version"]
+description = "Analysis of CAPA run bundles: mass loss rate and back-face temperature with uncertainty, through a desktop GUI, a command line and a Python API."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+authors = [{ name = "Grayson Bellamy", email = "gbellamy@umd.edu" }]
+keywords = [
+    "pyrolysis",
+    "mass-loss-rate",
+    "thermography",
+    "infrared",
+    "data-analysis",
+    "laboratory",
+]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
+# Runtime dependencies are added with the first code that uses them.
+dependencies = [
+    "numpy>=2.0",
+    "polars>=1.38",
+    "pydantic>=2.9",
+    "typer>=0.12",
+    "structlog>=24.4",
+    "platformdirs>=4.2",
+    "tomli-w>=1.0",
+    "psplines>=0.3.0",
+    "scipy>=1.13",
+    "opencv-python-headless>=4.10",
+    "threadpoolctl>=3.5",
+    "h5py>=3.12",
+    "hdf5plugin>=5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/GraysonBellamy/capa-analyze"
+Repository = "https://github.com/GraysonBellamy/capa-analyze"
+Documentation = "https://analyze.graysonbellamy.dev/"
+Issues = "https://github.com/GraysonBellamy/capa-analyze/issues"
+Changelog = "https://github.com/GraysonBellamy/capa-analyze/releases"
+
+[project.scripts]
+capa-analyze = "capa_analyze.cli:main"
+
+# A windowed launcher for the desktop shortcut: no console window on Windows.
+[project.gui-scripts]
+capa-analyzer = "capa_analyze.gui.main:main"
+
+[project.optional-dependencies]
+# Install-time choices for users. Each extra matches one capability reported
+# by `capa-analyze doctor` (src/capa_analyze/app/capabilities.py).
+gui = [
+    # Essentials holds QtCore, QtGui, QtWidgets and what pyqtgraph uses. The
+    # full "pyside6" adds WebEngine, PDF and the add-on modules (about 450 MB
+    # more installed); switch back to it if a feature needs one of those.
+    "pyside6-essentials>=6.8",
+    "pyqtgraph>=0.13.7",
+    "av>=13",
+]
+# Reading the lab's workbooks (fastexcel) and writing Excel exports (openpyxl).
+excel = [
+    "fastexcel>=0.12",
+    "openpyxl>=3.1",
+]
+# Publication figures and reports. psplines brings matplotlib today; the extra
+# keeps the dependency stated if that changes.
+plots = [
+    "matplotlib>=3.9",
+]
+# What a lab PC installs.
+app = [
+    "capa-analyze[gui,plots,excel]",
+]
+jpegls = [
+    "imagecodecs>=2024.9.22",
+]
+
+[dependency-groups]
+# PEP 735 groups: local development only, never shipped with the wheel.
+# CI installs the narrow groups; `dev` is the union for a workstation.
+lint = [
+    "ruff>=0.6",
+    "import-linter>=2.1",
+]
+type = [
+    "mypy>=1.11",
+    "scipy-stubs>=1.15",
+    "types-openpyxl>=3.1",
+]
+test = [
+    "pytest>=8.3",
+    "pytest-qt>=4.4",
+    # pytest-qt cannot start without a Qt binding, so the test group brings
+    # the same packages as the `gui` extra.
+    "pyside6-essentials>=6.8",
+    "pyqtgraph>=0.13.7",
+    "av>=13",
+    # The workbook importer and the Excel export are tested too (the `excel` extra).
+    "fastexcel>=0.12",
+    "openpyxl>=3.1",
+    # Figures and reports (the `plots` extra).
+    "matplotlib>=3.9",
+    "imagecodecs>=2024.9.22",
+]
+docs = [
+    "zensical>=0.0.33",
+    "mkdocstrings-python>=1.12",
+]
+dev = [
+    { include-group = "lint" },
+    { include-group = "type" },
+    { include-group = "test" },
+    "pre-commit>=4.0",
+]
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/capa_analyze"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/docs",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE",
+    "/CITATION.cff",
+    "/pyproject.toml",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# tools/bench holds measurement scripts, kept as they were run.
+extend-exclude = ["tools/bench"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",
+    "I",     # isort
+    "B",     # bugbear
+    "UP",    # pyupgrade
+    "SIM",   # simplify
+    "RUF",
+    "N",     # pep8-naming
+    "PLC", "PLE", "PLW",
+]
+ignore = [
+    "E501",   # line too long (the formatter handles it)
+    "RUF001", # ambiguous unicode (×, ±, ε, ρ, τ appear in scientific text)
+    "RUF002", # ambiguous unicode in docstrings
+    "RUF003", # ambiguous unicode in comments
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+    "PLC0415",  # inline imports are common in test setup
+    "PLR2004",  # magic numbers are fine in tests
+]
+# Qt overrides and signals keep Qt's camelCase names, as in capa's UI.
+"src/capa_analyze/gui/**/*.py" = ["N802", "N815"]
+# The command line imports the GUI only when the `gui` command runs.
+"src/capa_analyze/cli/**/*.py" = ["PLC0415"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src/capa_analyze", "tests"]
+mypy_path = "src"
+plugins = ["pydantic.mypy"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+warn_unreachable = true
+
+# pyqtgraph ships without a py.typed marker.
+[[tool.mypy.overrides]]
+module = ["pyqtgraph", "pyqtgraph.*"]
+ignore_missing_imports = true
+
+# threadpoolctl ships without a py.typed marker.
+[[tool.mypy.overrides]]
+module = ["threadpoolctl"]
+ignore_missing_imports = true
+
+# h5py ships without a py.typed marker.
+[[tool.mypy.overrides]]
+module = ["h5py", "h5py.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = ["-q", "--strict-markers", "--strict-config"]
+qt_api = "pyside6"
+markers = [
+    "contracts: compares against the current pipeline on real bundles (needs CAPA_ANALYZE_DATA)",
+]
+
+# Layer rules: the import rules in docs/developer/index.md ("Where code goes"),
+# checked on every push by `uv run lint-imports`.
+[tool.importlinter]
+root_package = "capa_analyze"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers: each package imports only from the layers below it"
+type = "layers"
+# `|` separates packages in one layer that may not import each other.
+layers = [
+    "capa_analyze.cli | capa_analyze.testing",
+    "capa_analyze.gui | capa_analyze.api",
+    "capa_analyze.app",
+    "capa_analyze.export | capa_analyze.project",
+    "capa_analyze.pipeline",
+    "capa_analyze.bundle | capa_analyze.ir | capa_analyze.methods | capa_analyze.instrument | capa_analyze.specimens | capa_analyze.plotting",
+    "capa_analyze.core",
+]
+
+[[tool.importlinter.contracts]]
+name = "Qt appears only in the GUI"
+type = "forbidden"
+source_modules = [
+    "capa_analyze.core",
+    "capa_analyze.bundle",
+    "capa_analyze.ir",
+    "capa_analyze.methods",
+    "capa_analyze.instrument",
+    "capa_analyze.specimens",
+    "capa_analyze.plotting",
+    "capa_analyze.pipeline",
+    "capa_analyze.export",
+    "capa_analyze.project",
+    "capa_analyze.app",
+    "capa_analyze.api",
+    "capa_analyze.testing",
+]
+forbidden_modules = [
+    "PySide6",
+    "pyqtgraph",
+]

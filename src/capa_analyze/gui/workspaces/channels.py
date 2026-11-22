@@ -1,0 +1,160 @@
+"""The Channels workspace: any recorded channel against run time.
+
+Tick channels in the list; they are drawn stacked, one plot per group of
+channels with the same unit, all on one time axis. Temperatures can be shown
+in K or °C. Long channels are reduced with the same min/max decimation as the
+Review plots, so peaks are kept. The yellow line is the run's shared time
+cursor: drag it here and every tab follows.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QRadioButton,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui.viewmodels.run import RunModel
+from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH, peak_decimate
+from capa_analyze.gui.widgets.time_cursor import TimeCursor
+
+TEMPERATURE_UNITS = {"degC", "K"}
+DEFAULT_CHANNELS = (
+    "outer_wall_temperature",
+    "inner_wall_temperature",
+    "heater.pv",
+    "contact_switch",
+)
+_COLOURS = ("#2f6fdf", "#d8a25f", "#3fa66a", "#d04040", "#8f5fd0", "#5fb0d0", "#a0a040")
+
+
+class ChannelsWorkspace(QWidget):
+    """Plot any recorded channel, stacked by unit."""
+
+    def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.model = model
+        self.channel_list = QListWidget()
+        self.channel_list.itemChanged.connect(lambda _item: self.redraw())
+        self.kelvin = QRadioButton("K")
+        self.celsius = QRadioButton("°C")
+        self.celsius.setChecked(True)
+        units = QButtonGroup(self)
+        units.addButton(self.kelvin)
+        units.addButton(self.celsius)
+        self.kelvin.toggled.connect(lambda _on: self.redraw())
+        unit_row = QHBoxLayout()
+        unit_row.addWidget(QLabel("Temperatures in"))
+        unit_row.addWidget(self.celsius)
+        unit_row.addWidget(self.kelvin)
+        unit_row.addStretch(1)
+
+        left = QWidget()
+        left_layout = QVBoxLayout(left)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.addWidget(QLabel("Channels (tick to plot)"))
+        left_layout.addWidget(self.channel_list, 1)
+        left_layout.addLayout(unit_row)
+
+        self.plots = pg.GraphicsLayoutWidget()
+        splitter = QSplitter()
+        splitter.addWidget(left)
+        splitter.addWidget(self.plots)
+        splitter.setStretchFactor(1, 4)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.addWidget(splitter)
+        self.plot_items: dict[str, pg.PlotItem] = {}
+        model.runOpened.connect(self.load)
+        self.time_cursor = TimeCursor(parent=self)
+        self.time_cursor.moved.connect(model.set_time)
+        model.cursorChanged.connect(self.time_cursor.set)
+        self.load()
+
+    def load(self) -> None:
+        """List the open run's channels; tick a few useful ones."""
+        self.channel_list.blockSignals(True)
+        self.channel_list.clear()
+        run = self.model.session.run
+        if run is not None:
+            try:
+                channels = run.channels
+            except CapaAnalyzeError:
+                channels = ()
+            for info in channels:
+                item = QListWidgetItem(f"{info.name}  [{info.unit}]")
+                item.setData(Qt.ItemDataRole.UserRole, info.name)
+                item.setData(Qt.ItemDataRole.UserRole + 1, info.unit)
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                ticked = info.name in DEFAULT_CHANNELS
+                item.setCheckState(Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
+                self.channel_list.addItem(item)
+        self.channel_list.blockSignals(False)
+        self.redraw()
+
+    def ticked(self) -> list[tuple[str, str]]:
+        """``(channel, unit)`` of the ticked channels."""
+        out = []
+        for i in range(self.channel_list.count()):
+            item = self.channel_list.item(i)
+            if item.checkState() == Qt.CheckState.Checked:
+                out.append(
+                    (
+                        str(item.data(Qt.ItemDataRole.UserRole)),
+                        str(item.data(Qt.ItemDataRole.UserRole + 1)),
+                    )
+                )
+        return out
+
+    def _shown_unit(self, unit: str) -> str:
+        if unit in TEMPERATURE_UNITS:
+            return "K" if self.kelvin.isChecked() else "°C"
+        return unit
+
+    def redraw(self) -> None:
+        """Draw the ticked channels, one plot per unit."""
+        self.time_cursor.detach()
+        self.plots.clear()
+        self.plot_items = {}
+        run = self.model.session.run
+        if run is None:
+            return
+        groups: dict[str, list[str]] = defaultdict(list)
+        for name, unit in self.ticked():
+            groups[self._shown_unit(unit)].append(name)
+        first: pg.PlotItem | None = None
+        for row, (unit, names) in enumerate(sorted(groups.items())):
+            plot = self.plots.addPlot(row=row, col=0)
+            plot.setLabel("left", unit)
+            plot.setLabel("bottom", "Run time (s)")
+            plot.showGrid(x=True, y=True, alpha=0.2)
+            plot.getAxis("left").setWidth(AXIS_WIDTH)
+            plot.addLegend(offset=(10, 5))
+            if first is None:
+                first = plot
+            else:
+                plot.setXLink(first)
+            for k, name in enumerate(names):
+                series = run.channel(name)
+                values = series.values
+                if series.unit == "degC" and self.kelvin.isChecked():
+                    values = values + 273.15
+                elif series.unit == "K" and not self.kelvin.isChecked():
+                    values = values - 273.15
+                x, y = peak_decimate(series.t_ns / 1e9, values)
+                plot.plot(x, y, pen=pg.mkPen(_COLOURS[k % len(_COLOURS)], width=1), name=name)
+            self.plot_items[unit] = plot
+            self.time_cursor.attach(plot)
+        self.time_cursor.set(self.model.cursor_s)

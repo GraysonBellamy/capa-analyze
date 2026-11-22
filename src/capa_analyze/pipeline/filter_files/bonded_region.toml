@@ -1,0 +1,54 @@
+# The research repo's bonded region (capa_backface_foil_balance.py, classify, and
+# capa_backface_region_review.py, fixed_region), with its numbers of 2026-11-17.
+# Copy this file into a project's filters/ folder under another name to make your own.
+
+name = "bonded_region"
+title = "Bonded region"
+description = """
+The foil still bonded to the coupon at the end of the record. A bond that fails
+never re-forms, so that foil was bonded throughout, and one fixed region serves the
+whole record. Foil is removed where it lost heat of its own when the heater moved
+away, fell suddenly with the heater on, or ended colder (or, when the heater-off
+step cannot be read, hotter) than the foil at the same radius; then a margin around
+it, and pieces too small to trust."""
+# When the region is judged: "heater_off", or a number of seconds of exposure for a
+# run whose coupon lifts off before the heater moves (research: 360 s for Douglas fir
+# and 280 s for red oak at 70 kW). A run's own value is ir.filter.judge_at_s.
+judge_at = "heater_off"
+
+[[step]]
+kind = "edge_trim"
+edge_mm = 2.0
+
+[[step]]
+kind = "heater_off_loss"
+loss_w_m2 = 250.0
+after_s = 8.0
+window_s = 2.0
+smooth_px = 2.0
+emissivity = 0.917
+h_gap_w_m2k = 5.22
+
+[[step]]
+kind = "sudden_fall"
+fall_k = 5.0
+window_s = 5.0
+start_s = 30.0
+
+[[step]]
+kind = "ring_deviation"
+below_k = 10.0
+above_k = 10.0
+hot_side = "unless_heater_off_read"
+ring_mm = 4.0
+min_pixels = 20
+end_window_s = 10.0
+reference_edge_mm = 3.0
+
+[[step]]
+kind = "margin"
+guard_mm = 3.0
+
+[[step]]
+kind = "drop_small_pieces"
+min_area_mm2 = 100.0

@@ -1,0 +1,68 @@
+# Camera response: the recommended blackbody fit, its covariance and fit rms.
+# Written by tools/registry/build_umd_capa.py; do not edit by hand.
+
+id = "E40_49033158/2026-10_blackbody"
+kind = "camera"
+measured_on = "2026-10-11"
+applies_from = "2025-01-01"
+description = "Blackbody fit of the E40, 3 parameters (R1, O, B) on the 0 to 650 C range block; mirror session 2026-10-08, direct session 2026-10-11. Production applies it to every run."
+range_k = [
+    273.15,
+    923.15,
+]
+fitted = [
+    "R1",
+    "O",
+    "B",
+]
+covariance = [
+    [
+        8755.030958996029,
+        -1305.3811503475267,
+        342.79918651838295,
+    ],
+    [
+        -1305.381150347529,
+        226.8028734284958,
+        -53.66296401435195,
+    ],
+    [
+        342.7991865183832,
+        -53.6629640143519,
+        13.693875588221989,
+    ],
+]
+rms_kelvin = 0.27954159828721764
+
+[source]
+file = "capa-tools examples/output/blackbody_2026-10/blackbody_calibration_2026-10.json"
+sha256 = "deda74c9a22b1a832f083ad10fa18f9614c01beade8f6d269be0b9c130d356e9"
+
+[camera]
+model = "FLIR E40"
+serial = "49033158"
+lens = "FOL18"
+
+[factory]
+R1 = 16318.310546875
+R2 = 0.095100037753582
+B = 1415.80004882812
+F = 1.25
+O = -7814.0
+alpha1 = 0.00656899996101856
+alpha2 = 0.0126200001686811
+beta1 = -0.00227600010111928
+beta2 = -0.00667000003159046
+X = 1.89999997615814
+
+[response]
+R1 = 15296.010882291286
+R2 = 0.095100037753582
+B = 1368.1406427132247
+F = 1.25
+O = -7694.258092017971
+alpha1 = 0.00656899996101856
+alpha2 = 0.0126200001686811
+beta1 = -0.00227600010111928
+beta2 = -0.00667000003159046
+X = 1.89999997615814

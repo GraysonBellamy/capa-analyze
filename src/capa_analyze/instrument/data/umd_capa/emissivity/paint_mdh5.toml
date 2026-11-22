@@ -1,0 +1,20 @@
+# Paint emissivity extraction. Written by tools/registry/build_umd_capa.py.
+# The table holds the valid rows of production's extraction, values as printed.
+
+id = "emissivity/paint_mdh5"
+kind = "emissivity"
+measured_on = "2026-08-19"
+applies_from = "2025-01-01"
+description = "Paint emissivity transfer of the back-face retrieval: the MDH_5 copper-slug extraction (valid rows), with the cavity-field background. Production applies it to every run."
+table = "paint_mdh5.csv"
+calibration = "E40_49033158/2026-10_blackbody"
+rho = 0.9783
+rh_percent = 31.0
+distance_m = 0.3
+rows = 6525
+
+[source]
+file = "research repo charts/capa/mdh5/extract_emissivity.csv"
+sha256 = "3ce0ae4b9efba1120b2b41a336a33c8dfd269ff4ea1149911bf6696557a57179"
+metadata = "research repo charts/capa/mdh5/extract_emissivity.json"
+metadata_sha256 = "51c83fdba2b58a2f93708b32ddb74240352a2961cbce53be6032e63452aada08"

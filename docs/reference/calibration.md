@@ -1,0 +1,148 @@
+---
+description: The calibration workflows of capa-analyze - the camera's response and the mirror reflectance from a blackbody session, the paint emissivity from a slug run - and how they write instrument registry entries without moving existing results.
+---
+
+# Calibration workflows
+
+The IR temperatures depend on three calibrations kept in the
+[instrument registry](instrument-registry.md): the camera's response (a
+blackbody fit), the fold mirror's reflectance, and the paint's emissivity
+curve. The commands below remake them from new measurements and add them to
+a registry folder as new dated entries. They never change an existing entry,
+and by default no run already recorded resolves to a new one, so no result
+moves unless you give an earlier `--applies-from`.
+
+## Blackbody session: the camera and the mirror
+
+A session is a set of recordings of the IR-564 cavity blackbody, one per
+setpoint, seen directly and through the fold mirror (capa's
+`blackbody_cal` experiment). A session file names them:
+
+```toml
+name = "2026-10"
+reference_geometry = "direct21"                 # the fit's ladder
+image_size_pair = ["D_600C", "D_600C_22in"]     # same setpoint, both geometries
+
+[geometry]                                      # camera to aperture, m
+direct21 = 0.515
+direct22 = 0.538
+mirror51 = 0.516
+
+[[runs]]
+label = "D_300C"
+bundle = "../runs/blackbody_cal/2026-10-11_192349_D_300C"   # relative to this file
+view = "direct"
+setpoint_c = 300
+geometry = "direct21"
+in_fit = true
+
+[[runs]]
+label = "M_300C"
+bundle = "../runs/blackbody_cal/2026-10-09_004944_M_300C"
+view = "mirror"
+setpoint_c = 300
+geometry = "mirror51"
+aoi_deg = 51
+pair = "D_300C"                                 # the direct run it is compared with
+```
+
+`[settings]` changes any of the defaults for a `blackbody_calibration` run
+(production's): cavity ε 0.996 ± 0.003, the ROI at 0.4 × the aperture radius
+(0.2 and 0.6 for the sensitivity check), the aperture from the first 300
+frames, the reference thermocouple reading 0.45 ± 0.15 °C high at 22 °C as a
+fixed emf on the Type S curve, the walls as the air, 30 % humidity when none
+was entered, and the mirror constant from the pairs at 300 °C and above.
+
+```sh
+capa-analyze calibrate blackbody session.toml --out bb_2026-10
+capa-analyze calibrate blackbody session.toml --out bb_2026-10 --registry my_project/instrument
+capa-analyze calibrate blackbody --from-extraction capa-tools/examples/output/blackbody_2026-10 --out check
+```
+
+Each recording gives one point: the aperture (the largest blob brighter than
+halfway between the image's median and its 99.9th percentile), the mean ROI
+signal over every frame with its temporal and spatial scatter, the clock
+gaps and the steps across them, the reference thermocouple's mean and the
+scatter of its 20 s block means, the walls and the humidity. The fit points
+are corrected for image size where they were recorded from another position,
+both models (R1, O) and (R1, O, B) are fitted with effective-variance
+weights, and the F-test chooses (3-parameter when p < 0.05). The method and
+its equations are in `methods.calibration.blackbody`.
+
+Outputs, as production wrote them: `runs.csv` (one row per recording; it reads
+back with `--from-extraction`), `mirror_reflectance.csv`, `summary.md` (the
+fit, the points and their residuals, the checks, the ROI sensitivity, the
+uncertainty budget, the mirror) and `blackbody_calibration_<name>.json`
+(production's layout, with the covariance).
+
+`--from-extraction` refits an earlier extraction, such as production's. On the October 2026
+folder it gives production's fit (R1 15296.0109, B 1368.1406, O −7694.2581,
+rms 0.280 K over 9 points) and ρ = 0.97834 ± 0.00171 to the last digit.
+
+## New entries and the runs they apply to
+
+With `--registry FOLDER` the command adds a camera entry
+(`<model>_<serial>/<last recording date>_blackbody`) and a mirror entry
+(`mirror/<date>`). The folder must be a registry (make one with
+`capa-analyze instrument init FOLDER`); the package's own snapshot is never
+written, and an existing id is never overwritten (`--camera-id`, `--mirror-id`
+choose others).
+
+Each entry has two dates. `measured_on` is the last recording's date;
+`applies_from`, the first run date the entry is for, is tomorrow unless
+`--applies-from` says otherwise, so every run already recorded keeps the
+entries it had and its results do not move. Applying a new calibration to
+earlier runs is a decision: give the date, and those runs get new product
+keys and new temperatures when they are processed again.
+
+The emissivity curve was extracted with one calibration and one reflectance,
+and a run gets temperatures only when its resolved curve, camera and mirror
+belong together (the consistency rule). Runs from a new camera entry's
+`applies_from` need a curve re-extracted with it (`capa-analyze calibrate
+emissivity`).
+
+## Slug run: the paint emissivity
+
+A copper slug with a painted face is heated while the camera watches the face
+through the mirror and a thermocouple measures the slug. At each
+thermocouple sample, the mirror path is solved for the emissivity that makes
+the slug's temperature give the measured signal. The air and mirror
+temperatures, and so the transmission of each half of the path, are taken
+per sample. A row counts when the slug is more than 55 K above its effective
+background. Its 1 sigma propagates the ROI signal's standard error, the
+thermocouples, the mirror's reflectance and its 1 sigma, the path and the
+calibration's covariance (in 60 blocks of the record), combined with the
+cavity surfaces' term. These are the defaults for an `emissivity_slug`
+run, production's.
+
+The MDH slug runs are TDMS and FLIR `.seq` recordings, which capa-analyze
+does not read, and the effective background comes from the research repo's
+cavity field. So the command takes production's per-sample rows, or an
+existing entry's rows:
+
+```sh
+# Production's MDH_5 extraction, with the October 2026 camera and mirror:
+capa-analyze calibrate emissivity \
+    --from-extraction oxidative_pyrolysis/charts/capa/mdh5/extract_emissivity.csv \
+    --measured-on 2026-08-19 --camera E40_49033158/2026-10_blackbody --mirror mirror/2026-10-12
+
+# After a new blackbody calibration: re-extract the curve in use with the new entries.
+capa-analyze calibrate emissivity --from-entry emissivity/paint_mdh5 \
+    --registry my_project/instrument --camera E40_49033158/2027-03-02_blackbody \
+    --mirror mirror/2027-03-02 --write
+```
+
+With production's rows and the October entries, it gives production's
+extraction: every emissivity and transmission to the last bit, the same
+6 525 valid rows, the 1 sigma to 1e-10, and so the registry's `paint_mdh5`
+table value for value.
+
+`--write` adds the valid rows to `--registry` as a new entry
+(`emissivity/paint_<run>_<camera date>`). It names the camera entry and the
+reflectance it was extracted with, so the consistency rule holds for runs
+that resolve to all three. Its `applies_from` defaults to the later of
+tomorrow and the camera's and mirror's own dates, so a curve re-extracted
+with a new calibration takes over on the same day as it. A re-extracted curve
+keeps each row's effective background. The cavity field made that
+background with the calibration of its day, and the shift a new calibration
+would give it is left out, as the Monte Carlo's re-extraction does.

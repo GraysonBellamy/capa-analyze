@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.import_linter_cache/
+build/
+dist/
+site/
+*.egg
+.coverage
+htmlcov/
+
+# uv
+.python-version
+
+# capa-analyze working files
+*.irpack.h5.partial
+
+# editor
+.vscode/
+.idea/
+
+# Local tooling
+.claude/
+.codex

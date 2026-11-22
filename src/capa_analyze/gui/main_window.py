@@ -1,0 +1,889 @@
+"""Main window of the CAPA Analyzer.
+
+A welcome page until a run or a project is open, then the workspaces as tabs:
+Review, Channels, Mass & MLR, IR, Video (a run's), Compare and Export (a
+project's groups and runs, available without a run), Specimens (the lab's
+specimen database) and Instruments (the registry), both available without a
+run from their menus.
+
+The run list sits in a dock on the left while a project is open (View, Runs):
+every run of the project and where it stands, Add runs, Process what needs it
+and Process selected. Opening another run while the open one has
+changes not applied asks first: Apply, Discard or Cancel.
+
+Above the tabs, the changes bar lists the open run's changes not applied yet
+(made on any tab) with Apply and Discard, or offers Process for a run with no
+result. Every processing goes through one queue, a few runs at a time; Apply
+puts the open run at its front. With no project open, Apply and Add runs offer
+the most recent project first; opening a run already picks up the recent
+project that holds it. The window title names the run and the project. The
+open run's job shows in the status bar with its progress and a Cancel button,
+the queue beside it with Cancel all, and closing the window while either runs
+asks first.
+"""
+
+from __future__ import annotations
+
+import threading
+from pathlib import Path
+
+from PySide6.QtCore import QEventLoop, QObject, Qt, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QDockWidget,
+    QFileDialog,
+    QFormLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QProgressDialog,
+    QPushButton,
+    QSpinBox,
+    QStackedWidget,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from capa_analyze import __version__
+from capa_analyze.app import inputs as app_inputs
+from capa_analyze.app.inputs import FoundTable
+from capa_analyze.app.scan import Found, Scan
+from capa_analyze.app.session import Session
+from capa_analyze.app.status import bundle_state
+from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError
+from capa_analyze.gui.viewmodels.compare import CompareModel
+from capa_analyze.gui.viewmodels.export import ExportModel
+from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
+from capa_analyze.gui.viewmodels.run import RunModel
+from capa_analyze.gui.viewmodels.runs import RunsModel, Summary
+from capa_analyze.gui.viewmodels.specimens import SpecimensModel
+from capa_analyze.gui.widgets.add_runs_dialog import AddRunsDialog
+from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
+from capa_analyze.gui.widgets.changes_bar import ChangesBar
+from capa_analyze.gui.widgets.job_panel import JobPanel
+from capa_analyze.gui.widgets.runs_panel import RunsPanel
+from capa_analyze.gui.workspaces.channels import ChannelsWorkspace
+from capa_analyze.gui.workspaces.compare import CompareWorkspace
+from capa_analyze.gui.workspaces.export import ExportWorkspace
+from capa_analyze.gui.workspaces.instruments import InstrumentsWorkspace
+from capa_analyze.gui.workspaces.ir import IrWorkspace
+from capa_analyze.gui.workspaces.mass import MassWorkspace
+from capa_analyze.gui.workspaces.review import ReviewWorkspace
+from capa_analyze.gui.workspaces.specimens import SpecimensWorkspace
+from capa_analyze.gui.workspaces.video import VideoWorkspace
+
+APP_TITLE = "CAPA Analyzer"
+
+
+class _Relay(QObject):
+    """Carries a background search's progress and end to the window's thread."""
+
+    progress = Signal(int, int, str)
+    done = Signal()
+
+
+class MainWindow(QMainWindow):
+    """Top-level window: menus, the changes bar, the workspaces and the job panel."""
+
+    def __init__(self, session: Session | None = None, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(APP_TITLE)
+        self.resize(1400, 900)
+        self.model = RunModel(session, self)
+        self.review = ReviewWorkspace(self.model)
+        self.channels = ChannelsWorkspace(self.model)
+        self.mass = MassWorkspace(self.model)
+        self.ir = IrWorkspace(self.model)
+        self.video = VideoWorkspace(self.model)
+        self.compare_model = CompareModel(self.model, self)
+        self.compare = CompareWorkspace(self.compare_model)
+        self.export_model = ExportModel(self.model, self)
+        self.exports = ExportWorkspace(self.export_model)
+        self.specimens_model = SpecimensModel(self.model.session, self)
+        self.specimens = SpecimensWorkspace(self.specimens_model)
+        self.specimens_model.load()
+        self.instruments_model = InstrumentsModel(self.model, self)
+        self.instruments = InstrumentsWorkspace(self.instruments_model)
+        self.queue = self.model.queue
+        self.runs_model = RunsModel(self.model.session, self.queue, self)
+        self.runs = RunsPanel(self.runs_model)
+        self.runs_dock = QDockWidget("Runs", self)
+        self.runs_dock.setObjectName("runsDock")
+        self.runs_dock.setWidget(self.runs)
+        self.runs_dock.setAllowedAreas(
+            Qt.DockWidgetArea.LeftDockWidgetArea | Qt.DockWidgetArea.RightDockWidgetArea
+        )
+        self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self.runs_dock)
+        self.runs_dock.hide()
+        self.runs.openRequested.connect(self.open_run)
+        self.runs.addRequested.connect(self.add_runs)
+        self.runs.processNeededRequested.connect(self.process_needed)
+        self.runs.processRequested.connect(self.process_runs)
+        self.runs.cancelRequested.connect(self.cancel_runs)
+        self.runs.findBundleRequested.connect(self.find_bundle)
+        self.runs.averageRequested.connect(self.average_group)
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self.review, "Review")
+        self.tabs.addTab(self.channels, "Channels")
+        self.tabs.addTab(self.mass, "Mass && MLR")
+        self.tabs.addTab(self.ir, "IR")
+        self.tabs.addTab(self.video, "Video")
+        self.tabs.addTab(self.compare, "Compare")
+        self.tabs.addTab(self.exports, "Export")
+        self.tabs.addTab(self.specimens, "Specimens")
+        self.tabs.addTab(self.instruments, "Instruments")
+        self._enable_run_tabs(False)
+        self._enable_project_tabs()
+        self.changes = ChangesBar(self.model)
+        self.changes.applyRequested.connect(self.apply_changes)
+        self.review.processRequested.connect(self.apply_changes)
+        self.main_page = QWidget()
+        main_layout = QVBoxLayout(self.main_page)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(2)
+        main_layout.addWidget(self.changes)
+        main_layout.addWidget(self.tabs, 1)
+
+        welcome_page = QWidget()
+        self.welcome = QLabel(
+            f"{APP_TITLE} {__version__}\n\nNo run is open.\n\n"
+            "Open a run bundle folder to see what was recorded."
+        )
+        self.welcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        open_button = QPushButton("Open run…")
+        open_button.clicked.connect(self.choose_bundle)
+        page_layout = QVBoxLayout(welcome_page)
+        page_layout.addStretch(1)
+        page_layout.addWidget(self.welcome)
+        page_layout.addWidget(open_button, alignment=Qt.AlignmentFlag.AlignCenter)
+        page_layout.addStretch(1)
+
+        self.pages = QStackedWidget()
+        self.pages.addWidget(welcome_page)
+        self.pages.addWidget(self.main_page)
+        self.setCentralWidget(self.pages)
+
+        self.jobs = JobPanel()
+        self.statusBar().addPermanentWidget(self.jobs)
+        self.jobs.cancelRequested.connect(self.model.cancel_job)
+        self.queue_panel = JobPanel(cancel_text="Cancel all")
+        self.queue_panel.cancel_button.setToolTip(
+            "Stop every run being processed and drop the ones waiting; runs already "
+            "processed keep their results"
+        )
+        self.statusBar().addPermanentWidget(self.queue_panel)
+        self.queue_panel.cancelRequested.connect(self.queue.cancel_all)
+        self.queue.changed.connect(self._show_queue)
+        self.queue.progress.connect(lambda *_: self._show_queue())
+        self.queue.drained.connect(self._queue_drained)
+        self.model.resultChanged.connect(self.runs_model.refresh)
+        self.compare_model.changed.connect(self.runs_model.refresh)
+        self.model.jobStarted.connect(self.jobs.start)
+        self.model.jobProgress.connect(self.jobs.progress)
+        self.model.jobEnded.connect(self._job_ended)
+        self.model.irFailed.connect(
+            lambda message: self.statusBar().showMessage(f"IR frames unavailable: {message}")
+        )
+        self.model.irReady.connect(lambda: self.statusBar().showMessage("IR frames ready", 4000))
+        self.model.projectChanged.connect(self._project_changed)
+
+        self._build_menus()
+
+    def _build_menus(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        self.open_action = QAction("&Open run…", self)
+        self.open_action.setShortcut(QKeySequence.StandardKey.Open)
+        self.open_action.triggered.connect(self.choose_bundle)
+        file_menu.addAction(self.open_action)
+        new_project = QAction("&New project…", self)
+        new_project.triggered.connect(self.choose_new_project)
+        file_menu.addAction(new_project)
+        open_project = QAction("Open p&roject…", self)
+        open_project.triggered.connect(self.choose_project)
+        file_menu.addAction(open_project)
+        self.recent_menu = file_menu.addMenu("Open recent pro&ject")
+        self.recent_menu.aboutToShow.connect(self._fill_recent_projects)
+        self.add_runs_action = QAction("Add r&uns to project…", self)
+        self.add_runs_action.triggered.connect(self.add_runs)
+        file_menu.addAction(self.add_runs_action)
+        self.band_tables_action = QAction("Import &band tables…", self)
+        self.band_tables_action.setToolTip(
+            "Import the cavity model's band tables from a folder; each becomes its run's background"
+        )
+        self.band_tables_action.triggered.connect(self.import_band_tables)
+        file_menu.addAction(self.band_tables_action)
+        file_menu.addSeparator()
+        self.export_action = QAction("&Export…", self)
+        self.export_action.setShortcut("Ctrl+E")
+        self.export_action.triggered.connect(self.review.request_export)
+        file_menu.addAction(self.export_action)
+        self.add_action = QAction("&Add photos, masses or notes…", self)
+        self.add_action.triggered.connect(self.review.request_addition)
+        file_menu.addAction(self.add_action)
+        self.pack_action = QAction("&Pack IR file…", self)
+        self.pack_action.triggered.connect(self.review.request_pack)
+        file_menu.addAction(self.pack_action)
+        file_menu.addSeparator()
+        quit_action = QAction("&Quit", self)
+        quit_action.setShortcut("Ctrl+Q")
+        quit_action.triggered.connect(self.close)
+        file_menu.addAction(quit_action)
+
+        edit_menu = self.menuBar().addMenu("&Edit")
+        undo = self.model.undo_stack.createUndoAction(self, "&Undo")
+        undo.setShortcut(QKeySequence.StandardKey.Undo)
+        redo = self.model.undo_stack.createRedoAction(self, "&Redo")
+        redo.setShortcut(QKeySequence.StandardKey.Redo)
+        edit_menu.addAction(undo)
+        edit_menu.addAction(redo)
+
+        view_menu = self.menuBar().addMenu("&View")
+        runs_toggle = self.runs_dock.toggleViewAction()
+        runs_toggle.setText("&Runs")
+        view_menu.addAction(runs_toggle)
+        refresh = QAction("Re&fresh runs", self)
+        refresh.setShortcut(QKeySequence.StandardKey.Refresh)
+        refresh.triggered.connect(self.runs_model.refresh)
+        view_menu.addAction(refresh)
+
+        specimens_menu = self.menuBar().addMenu("&Specimens")
+        self.specimens_action = QAction("&Specimen database", self)
+        self.specimens_action.triggered.connect(self.show_specimens)
+        specimens_menu.addAction(self.specimens_action)
+        instruments_menu = self.menuBar().addMenu("&Instruments")
+        self.instruments_action = QAction("&Instrument registry", self)
+        self.instruments_action.triggered.connect(self.show_instruments)
+        instruments_menu.addAction(self.instruments_action)
+
+        help_menu = self.menuBar().addMenu("&Help")
+        about_action = QAction("&About", self)
+        about_action.triggered.connect(self._show_about)
+        help_menu.addAction(about_action)
+
+    # Opening
+
+    def open_bundle(self, path: str | Path) -> bool:
+        """Open a run bundle; report a problem in a dialog.
+
+        When the open run has changes not applied, asks first whether to apply
+        or discard them. Another run opens on the tab in view (Review when no
+        run was open).
+        """
+        if not self._leave_open_run(Path(path)):
+            return False
+        had_run = self.model.has_run
+        tab = self.tabs.currentWidget()
+        try:
+            self.model.open_bundle(path)
+        except (CapaAnalyzeError, OSError) as exc:
+            QMessageBox.warning(self, "The run could not be opened", str(exc))
+            return False
+        self._update_title()
+        self._enable_run_tabs(True)
+        self.pages.setCurrentWidget(self.main_page)
+        if not (had_run and tab in self._run_tabs()):
+            self.tabs.setCurrentWidget(self.review)
+        job = self.model.job
+        if job is None or job.done:
+            self.jobs.stop()
+        else:
+            self.jobs.start(job.spec.title)
+        run = self.model.session.run
+        self.runs.set_open_run(None if run is None else run.run_id)
+        return True
+
+    def _run_tabs(self) -> tuple[QWidget, ...]:
+        return (self.review, self.channels, self.mass, self.ir, self.video)
+
+    def _leave_open_run(self, path: Path) -> bool:
+        """True when another run may be opened: no changes, or they were applied or
+        discarded as the user chose."""
+        m = self.model
+        run = m.session.run
+        if run is None or not m.changes or path.expanduser().absolute() == run.path:
+            return True
+        answer = self.ask_unapplied_changes(run.run_id, m.changes.describe())
+        if answer == "apply":
+            self.apply_changes()
+            return not m.changes
+        if answer == "discard":
+            m.discard()
+            return True
+        return False
+
+    def open_run(self, run_id: str) -> bool:
+        """Open one of the project's runs (from the run list)."""
+        run = self.model.session.run
+        if run is not None and run.run_id == run_id:
+            return True
+        project = self.model.session.project
+        location = None if project is None else project.location(run_id)
+        if project is None or location is None:
+            return False
+        state = bundle_state(project, run_id)
+        if state != "found":
+            if self.ask_find_missing(run_id, location.path, state):
+                self.find_bundle(run_id)
+            return False
+        return self.open_bundle(location.path)
+
+    def _enable_run_tabs(self, on: bool) -> None:
+        for widget in self._run_tabs():
+            self.tabs.setTabEnabled(self.tabs.indexOf(widget), on)
+
+    def _enable_project_tabs(self) -> None:
+        on = self.model.has_project()
+        for widget in self._project_tabs():
+            self.tabs.setTabEnabled(self.tabs.indexOf(widget), on)
+
+    def _project_tabs(self) -> tuple[QWidget, ...]:
+        return (self.compare, self.exports)
+
+    def show_project(self) -> None:
+        """Show the project's workspaces; Compare when no run is open."""
+        self._enable_project_tabs()
+        self.pages.setCurrentWidget(self.main_page)
+        if self.model.session.run is None:
+            self.tabs.setCurrentWidget(self.compare)
+
+    def show_specimens(self) -> None:
+        """Show the Specimens workspace (no run needed)."""
+        self.specimens_model.load()
+        self.pages.setCurrentWidget(self.main_page)
+        self.tabs.setCurrentWidget(self.specimens)
+
+    def show_instruments(self) -> None:
+        """Show the Instruments workspace (no run needed)."""
+        self.instruments.refresh()
+        self.pages.setCurrentWidget(self.main_page)
+        self.tabs.setCurrentWidget(self.instruments)
+
+    def choose_bundle(self) -> None:
+        """Pick a bundle folder and open it."""
+        recent = self.model.session.settings.recent()
+        start = str(recent[0]) if recent else str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, "Open a run bundle folder", start)
+        if folder:
+            self.open_bundle(folder)
+
+    def choose_project(self) -> None:
+        """Pick a project folder and open it."""
+        folder = self.ask_existing_project()
+        if folder is not None:
+            self.open_project(folder)
+
+    def open_project(self, folder: Path) -> bool:
+        """Open a project folder; report a problem in a dialog."""
+        try:
+            self.model.open_project(folder)
+        except CapaAnalyzeError as exc:
+            QMessageBox.warning(self, "The project could not be opened", str(exc))
+            return False
+        self.show_project()
+        return True
+
+    def choose_new_project(self) -> None:
+        """Name a new project folder and create it."""
+        folder = self.ask_new_project_folder()
+        if folder is not None:
+            try:
+                self.model.create_project(folder)
+            except CapaAnalyzeError as exc:
+                QMessageBox.warning(self, "The project could not be created", str(exc))
+                return
+            self.show_project()
+
+    def _fill_recent_projects(self) -> None:
+        self.recent_menu.clear()
+        recent = self.model.session.settings.recent_projects()
+        if not recent:
+            none = self.recent_menu.addAction("No recent projects")
+            none.setEnabled(False)
+            return
+        for folder in recent:
+            action = self.recent_menu.addAction(f"{folder.name}    {folder}")
+            action.triggered.connect(lambda _=False, f=folder: self.open_project(f))
+
+    def _project_changed(self) -> None:
+        project = self.model.session.project
+        self._enable_project_tabs()
+        self.specimens_model.load()
+        self._update_title()
+        self.runs_model.refresh()
+        if project is not None:
+            self._show_runs()
+            self.statusBar().showMessage(f"Project {project.config.name}: {project.root}", 10000)
+
+    def _show_runs(self) -> None:
+        if self.runs_dock.isHidden():
+            self.runs_dock.show()
+            width = self.runs.tree.header().length() + 40
+            self.resizeDocks(
+                [self.runs_dock], [min(max(width, 360), 520)], Qt.Orientation.Horizontal
+            )
+
+    def _update_title(self) -> None:
+        session = self.model.session
+        parts = [session.run.run_id] if session.run is not None else []
+        if session.project is not None:
+            parts.append(session.project.config.name)
+        self.setWindowTitle(" — ".join([*parts, APP_TITLE]))
+
+    # Processing
+
+    def _ensure_project(self) -> bool:
+        """True when a project is open, after asking for one if none was."""
+        m = self.model
+        if m.has_project():
+            return True
+        choice = self.ask_which_project()
+        if choice is None:
+            return False
+        kind, folder = choice
+        try:
+            if kind == "open":
+                m.open_project(folder)
+            else:
+                m.create_project(folder)
+        except CapaAnalyzeError as exc:
+            verb = "opened" if kind == "open" else "created"
+            self.show_error(f"The project could not be {verb}", str(exc))
+            return False
+        return True
+
+    def apply_changes(self) -> None:
+        """Save the open run's changes and process it; ask for a project first if needed."""
+        m = self.model
+        if not m.has_run or not self._ensure_project():
+            return
+        try:
+            m.apply()
+        except CapaAnalyzeError as exc:
+            self.show_error("Processing was refused", str(exc))
+
+    # The project's runs
+
+    def add_runs(self) -> None:
+        """Search a folder for runs and add the ones chosen to the project."""
+        if not self._ensure_project():
+            return
+        project = self.model.session.project
+        assert project is not None
+        folder = self.ask_runs_folder("Add runs from a folder")
+        if folder is None:
+            return
+        found = self.scan_folder(folder)
+        if found is None:
+            return
+        if not found.found:
+            self.show_error("No runs found", f"No run bundle was found under {folder}.")
+            return
+        chosen = self.ask_runs_to_add(found)
+        if not chosen:
+            return
+        try:
+            added = self.runs_model.add(chosen)
+        except CapaAnalyzeError as exc:
+            self.show_error("The runs could not be added", str(exc))
+            return
+        self._show_runs()
+        self.compare_model.changed.emit()
+        self.statusBar().showMessage(
+            f"Added {len(added)} run{'s' if len(added) != 1 else ''} to {project.name}.", 10000
+        )
+
+    def import_band_tables(self) -> None:
+        """Import the band tables in a folder, each for the project's run it names."""
+        if not self._ensure_project():
+            return
+        project = self.model.session.project
+        assert project is not None
+        folder = self.ask_runs_folder("Import band tables from a folder")
+        if folder is None:
+            return
+        try:
+            found = app_inputs.find_band_tables(project, folder)
+        except (CapaAnalyzeError, OSError) as exc:
+            self.show_error("The folder could not be read", str(exc))
+            return
+        if not found:
+            self.show_error("No band tables found", f"There is no .npz file in {folder}.")
+            return
+        chosen = self.ask_band_tables(folder, found)
+        if not chosen:
+            return
+        try:
+            stored = app_inputs.import_band_tables(project, chosen, reason=f"from {folder}")
+        except (CapaAnalyzeError, OSError) as exc:
+            self.show_error("The band tables could not be imported", str(exc))
+            return
+        self.runs_model.refresh()
+        self.model.resultChanged.emit()
+        n = len(stored)
+        self.statusBar().showMessage(
+            f"Imported {n} band table{'s' if n != 1 else ''}; "
+            f"{'their runs are' if n != 1 else 'its run is'} out of date until processed again.",
+            15000,
+        )
+
+    def ask_band_tables(self, folder: Path, found: list[FoundTable]) -> list[FoundTable] | None:
+        """Which of the band tables found to import, or None."""
+        dialog = BandTablesDialog(folder, found, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dialog.chosen()
+
+    def scan_folder(self, folder: Path) -> Scan | None:
+        """Search a folder for runs in the background, with a progress dialog to cancel it."""
+        relay = _Relay()
+        cancel = threading.Event()
+        result: dict[str, object] = {}
+        dialog = QProgressDialog(f"Searching {folder}…", "Cancel", 0, 0, self)
+        dialog.setWindowTitle("Searching for runs")
+        dialog.setWindowModality(Qt.WindowModality.WindowModal)
+        dialog.setMinimumDuration(500)
+        dialog.canceled.connect(cancel.set)
+
+        def show(done: int, total: int, path: str) -> None:
+            dialog.setMaximum(total)
+            dialog.setValue(done)
+            if path:
+                dialog.setLabelText(f"Reading {Path(path).name}")
+
+        relay.progress.connect(show)
+
+        def work() -> None:
+            try:
+                result["scan"] = self.runs_model.scan(folder, relay.progress.emit, cancel.is_set)
+            except (JobCancelledError, CapaAnalyzeError, OSError) as exc:
+                result["error"] = exc
+            finally:
+                relay.done.emit()
+
+        loop = QEventLoop()
+        relay.done.connect(loop.quit)
+        thread = threading.Thread(target=work, name="search-runs", daemon=True)
+        thread.start()
+        loop.exec()
+        thread.join()
+        dialog.close()
+        error = result.get("error")
+        if isinstance(error, JobCancelledError):
+            return None
+        if error is not None:
+            self.show_error("The folder could not be searched", str(error))
+            return None
+        found = result.get("scan")
+        return found if isinstance(found, Scan) else None
+
+    def find_bundle(self, run_id: str) -> None:
+        """Search a folder for a run whose bundle moved, and record where it is now."""
+        folder = self.ask_runs_folder(f"Find the bundle of {run_id}")
+        if folder is None:
+            return
+        found = self.scan_folder(folder)
+        if found is None:
+            return
+        copies = [f for f in found.found if f.run_id == run_id]
+        usable = [f for f in copies if f.kind in ("moved", "other_copy")]
+        if usable:
+            self.runs_model.add([usable[0]])
+            self.statusBar().showMessage(f"{run_id} is now at {usable[0].path}.", 10000)
+        elif any(f.kind == "known" for f in copies):
+            self.statusBar().showMessage(f"{run_id} is already where the project saw it.", 10000)
+        elif copies:
+            self.show_error("Not the same copy", f"{copies[0].path}: {copies[0].note}.")
+        else:
+            self.show_error("Not found", f"No bundle of {run_id} was found under {folder}.")
+
+    def process_needed(self, groups: list[str] | None = None) -> None:
+        """Process the runs of the groups (every group by default) that need it, then
+        average the groups."""
+        status = self.runs_model.status
+        if status is None:
+            return
+        chosen = list(status.groups) if groups is None else list(groups)
+        self._process(self.runs_model.needed(chosen), chosen)
+
+    def process_runs(self, run_ids: list[str]) -> None:
+        """Process the runs chosen (no averaging after)."""
+        self._process([r for r in run_ids if not self.queue.active(r)], None)
+
+    def _process(self, run_ids: list[str], groups: list[str] | None) -> None:
+        settings = self.model.session.settings
+        if len(run_ids) > 1:
+            seconds = self.runs_model.estimate(run_ids, 1)
+            jobs = self.ask_process_many(len(run_ids), settings.process_jobs(), seconds)
+            if jobs is None:
+                return
+            settings.set_process_jobs(jobs)
+        self.queue.limit = settings.process_jobs()
+        try:
+            self.runs_model.process(run_ids, average=groups)
+        except CapaAnalyzeError as exc:
+            self.show_error("Processing was refused", str(exc))
+
+    def cancel_runs(self, run_ids: list[str]) -> None:
+        """Take runs out of the queue, or stop them while they process."""
+        for run_id in run_ids:
+            self.queue.cancel(run_id)
+
+    def average_group(self, group_id: str) -> None:
+        """Average a group now."""
+        try:
+            outcome = self.runs_model.average(group_id)
+        except CapaAnalyzeError as exc:
+            self.show_error("The group could not be averaged", str(exc))
+            return
+        self.compare_model.changed.emit()
+        state = "reused" if outcome.reused else "new"
+        self.statusBar().showMessage(
+            f"Averaged {group_id}: {outcome.result.rev_id} ({state}).", 10000
+        )
+
+    def _show_queue(self) -> None:
+        summary = self.queue.summary
+        if summary is None or not self.queue.busy:
+            self.queue_panel.stop()
+            return
+        run = self.model.session.run
+        others = [r for r in self.queue.running if run is None or r != run.run_id]
+        others += [i.run_id for i in self.queue.pending if run is None or i.run_id != run.run_id]
+        if summary.total <= 1 and not others and not summary.groups:
+            self.queue_panel.stop()
+            return
+        if not self.queue.running and not self.queue.pending:
+            self.queue_panel.show_state("Averaging the groups…", None)
+            return
+        partly = sum((self.queue.percent(r) or 0) / 100 for r in self.queue.running)
+        fraction = (summary.done + partly) / max(1, summary.total)
+        self.queue_panel.show_state(
+            f"Processing runs: {summary.done} of {summary.total} done, "
+            f"{len(self.queue.running)} running",
+            fraction,
+        )
+
+    def _queue_drained(self, summary: Summary) -> None:
+        self.queue_panel.stop()
+        if summary.averaged:
+            self.compare_model.changed.emit()
+        reported = self.model.failures_reported
+        lines = [f"{r}: {why}" for r, why in summary.failed.items() if r not in reported]
+        lines += [
+            f"{r}: processed, but not accepted: {why}"
+            for r, why in summary.not_accepted.items()
+            if r not in reported
+        ]
+        reported.clear()
+        if summary.total <= 1 and not summary.groups and not lines:
+            return
+        self.statusBar().showMessage(summary.text(), 20000)
+        if lines:
+            if summary.not_averaged:
+                lines += [f"{g} not averaged: {why}" for g, why in summary.not_averaged.items()]
+            self.show_error("Some runs were not processed", "\n".join(lines))
+
+    def ask_unapplied_changes(self, run_id: str, changes: list[str]) -> str | None:
+        """The open run has changes not applied: ``"apply"``, ``"discard"`` or None (stay)."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Changes not applied")
+        box.setText(f"{run_id} has changes not applied: {'; '.join(changes)}.")
+        box.setInformativeText(
+            "Apply saves them and processes the run in the background while you look at "
+            "the other run."
+        )
+        apply = box.addButton("Apply", QMessageBox.ButtonRole.AcceptRole)
+        discard = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(apply)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is apply:
+            return "apply"
+        if clicked is discard:
+            return "discard"
+        return None
+
+    def ask_runs_folder(self, title: str) -> Path | None:
+        """A folder to search for runs, or None."""
+        recent = self.model.session.settings.recent()
+        start = str(recent[0].parent) if recent else str(Path.home())
+        folder = QFileDialog.getExistingDirectory(self, title, start)
+        return Path(folder) if folder else None
+
+    def ask_runs_to_add(self, found: Scan) -> list[Found] | None:
+        """Which of the bundles found to add, or None."""
+        project = self.model.session.project
+        dialog = AddRunsDialog(found, project.name if project else "the project", self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dialog.chosen()
+
+    def ask_process_many(self, count: int, jobs: int, seconds: float | None) -> int | None:
+        """Process ``count`` runs? Returns how many at a time, or None to cancel.
+
+        ``seconds`` is the time of a first processing one at a time.
+        """
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Process runs")
+        spin = QSpinBox()
+        spin.setRange(1, 16)
+        spin.setValue(jobs)
+        spin.setToolTip("Results do not depend on it; more at a time needs more memory")
+        estimate = QLabel()
+        estimate.setWordWrap(True)
+
+        def say() -> None:
+            if seconds is None:
+                estimate.setText("")
+                return
+            minutes = max(1, round(seconds / spin.value() / 60))
+            estimate.setText(
+                f"Up to about {minutes} min. Results that can be reused (the same inputs "
+                "processed before) are faster."
+            )
+
+        spin.valueChanged.connect(lambda _v: say())
+        say()
+        form = QFormLayout(dialog)
+        form.addRow(QLabel(f"Process {count} runs in the background?"))
+        form.addRow("Runs at a time", spin)
+        form.addRow(estimate)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        ok = buttons.button(QDialogButtonBox.StandardButton.Ok)
+        ok.setText("Process")
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return spin.value()
+
+    def ask_find_missing(self, run_id: str, path: str, state: str) -> bool:
+        """The run's bundle is not where the project saw it: look for it?"""
+        what = "is not" if state == "missing" else "is not the copy the project saw"
+        answer = QMessageBox.question(
+            self,
+            "Bundle not found",
+            f"The bundle of {run_id} {what} at\n{path}\n\nFind where it is now?",
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def ask_which_project(self) -> tuple[str, Path] | None:
+        """Where results go: ``("open", folder)``, ``("create", folder)`` or None.
+
+        Offers the most recent project first; with none, asks for a new folder.
+        """
+        recent = self.model.session.settings.recent_projects()
+        if not recent:
+            folder = self.ask_project_folder()
+            return None if folder is None else ("create", folder)
+        last = recent[0]
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Which project?")
+        box.setText(
+            "Results are kept in a project folder, never in the bundle. Use the project you "
+            f"used last?\n\n{last.name}\n{last}"
+        )
+        use = box.addButton(f"Use {last.name}", QMessageBox.ButtonRole.AcceptRole)
+        other = box.addButton("Open another…", QMessageBox.ButtonRole.ActionRole)
+        new = box.addButton("New project…", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(use)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is use:
+            return ("open", last)
+        if clicked is other:
+            folder = self.ask_existing_project()
+            return None if folder is None else ("open", folder)
+        if clicked is new:
+            folder = self.ask_new_project_folder()
+            return None if folder is None else ("create", folder)
+        return None
+
+    def ask_project_folder(self) -> Path | None:
+        """A new folder for the first project, or None."""
+        answer = QMessageBox.question(
+            self,
+            "A project folder is needed",
+            "Results are kept in a project folder, never in the bundle. Create one now?",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return None
+        return self.ask_new_project_folder()
+
+    def ask_new_project_folder(self) -> Path | None:
+        """Name a new project folder, or None."""
+        recent = self.model.session.settings.recent_projects()
+        start = recent[0].parent / "capa-analysis" if recent else Path.home() / "capa-analysis"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Name a new project folder",
+            str(start),
+            options=QFileDialog.Option.DontConfirmOverwrite,
+        )
+        return Path(path) if path else None
+
+    def ask_existing_project(self) -> Path | None:
+        """Pick an existing project folder, or None."""
+        recent = self.model.session.settings.recent_projects()
+        start = recent[0].parent if recent else Path.home()
+        folder = QFileDialog.getExistingDirectory(self, "Open a project folder", str(start))
+        return Path(folder) if folder else None
+
+    def ask_quit_while_running(self, title: str) -> bool:
+        """A job is running: quit anyway (and cancel it)?"""
+        answer = QMessageBox.question(
+            self,
+            "A job is running",
+            f"{title} is still running. Quit and cancel it? Nothing from it is saved.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
+    def show_error(self, title: str, message: str) -> None:
+        """Tell the user something went wrong."""
+        QMessageBox.warning(self, title, message)
+
+    # Jobs
+
+    def _job_ended(self, state: str, message: str) -> None:
+        self.jobs.stop()
+        self.statusBar().showMessage(message, 10000)
+        if state == "failed":
+            self.show_error("Processing failed", message)
+
+    def _show_about(self) -> None:
+        QMessageBox.about(
+            self,
+            f"About {APP_TITLE}",
+            f"{APP_TITLE} {__version__}\n\nAnalysis of CAPA run bundles.",
+        )
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Ask first when a job runs, then stop background work and close."""
+        job = self.model.job
+        waiting = len(self.queue.running) + len(self.queue.pending)
+        if job is not None and not job.done:
+            title = job.spec.title
+        elif self.queue.busy:
+            title = f"Processing {waiting} run{'s' if waiting != 1 else ''}"
+        elif self.export_model.busy:
+            title = "The export"
+        else:
+            title = None
+        if title is not None and not self.ask_quit_while_running(title):
+            event.ignore()
+            return
+        self.export_model.cancel()
+        self.model.close()
+        super().closeEvent(event)

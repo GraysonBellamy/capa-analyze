@@ -1,0 +1,162 @@
+"""``process``, ``accept``, ``export``, ``recipe`` and ``specimens`` from the command line."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import pytest
+from openpyxl import load_workbook
+from typer.testing import CliRunner
+
+from capa_analyze.cli.main import app
+from capa_analyze.export import LEGACY_HEADER
+from capa_analyze.project import Project
+from capa_analyze.testing.snapshot import differences, snapshot
+from tests.conftest import BundleFactory
+
+runner = CliRunner()
+
+
+def _ok(args: list[str]) -> str:
+    result = runner.invoke(app, args)
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_process_export_and_accept(bundle: Path, tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    before = snapshot(bundle)
+    lines = json.loads(_ok(["process", str(bundle), "-p", str(project), "--json"]))
+    assert len(lines) == 1 and lines[0]["accepted"] is True
+    assert lines[0]["smoother"] == "pspline_analytic" and lines[0]["fit_reused"] is False
+    rev = lines[0]["revision"]
+    out = json.loads(_ok(["export", str(bundle), "-p", str(project), "--json"]))
+    assert out["revision"] == rev
+    names = {Path(f).name for f in out["files"]}
+    run_id = lines[0]["run_id"]
+    assert {f"{run_id}_detailed.csv", f"{run_id}.xlsx"} <= names
+    assert f"{run_id}_detailed.csv.provenance.json" in names
+    csv_path = next(Path(f) for f in out["files"] if f.endswith("_detailed.csv"))
+    with csv_path.open(newline="") as fh:
+        rows = list(csv.reader(fh))
+    assert tuple(rows[0][:18]) == LEGACY_HEADER and rows[1][0] == "0"
+    book = load_workbook(next(Path(f) for f in out["files"] if f.endswith(".xlsx")))
+    assert book.sheetnames == ["Summary", "Results", "QA", "Columns"]
+    data = list(book["Results"].iter_rows(values_only=True))
+    assert list(data[0]) == rows[0]  # the same columns as the CSV
+    assert len(data) == len(rows)  # same rows as the CSV, one header each
+    summary = {r[0]: r[1] for r in book["Summary"].iter_rows(values_only=True)}
+    assert summary["Run"] == run_id and summary["Revision"] == rev
+    # A second run reuses the fit; accepting the first again works by id.
+    again = json.loads(_ok(["process", run_id, "-p", str(project), "--json"]))
+    assert again[0]["fit_reused"] is True
+    _ok(["accept", run_id, rev, "-p", str(project)])
+    assert Project.open(project).revisions(run_id).current() == rev
+    assert differences(before, snapshot(bundle)) == []
+
+
+def test_process_says_each_stage_once(bundle: Path, tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    lines = _ok(["process", str(bundle), "-p", str(project)]).splitlines()
+    assert len(lines) == len(set(lines))  # the Monte Carlo used to print one line per tick
+    assert sum(line.endswith(": Monte Carlo") for line in lines) == 1
+
+
+def test_process_several_runs_in_parallel(bundle_factory: BundleFactory, tmp_path: Path) -> None:
+    a = bundle_factory()
+    b = bundle_factory(run_id="2026-01-06_120000_SYN_RO-02", dead_contact_switch=True)
+    project = tmp_path / "project"
+    Project.create(project)
+    lines = json.loads(
+        _ok(["process", str(a), str(b), "-p", str(project), "--jobs", "2", "--json"])
+    )
+    assert [line["accepted"] for line in lines] == [True, True]
+    assert "CONTACT_SWITCH_DEAD" in lines[1]["qa"]
+
+
+def test_process_failure_exits_non_zero(bundle_factory: BundleFactory, tmp_path: Path) -> None:
+    path = bundle_factory(dead_contact_switch=True, wall_channels=False)
+    project = tmp_path / "project"
+    Project.create(project)
+    result = runner.invoke(app, ["process", str(path), "-p", str(project)])
+    assert result.exit_code == 1
+    assert "by hand" in result.output
+
+
+def test_recipe_commands(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    _ok(["recipe", "init", "-p", str(project)])
+    text = (project / "recipes" / "default.toml").read_text()
+    assert 'noise = "psd_band"' in text and text.startswith("# capa-analyze recipe")
+    assert 'provider = "auto"' in text and "preset" not in text
+    assert runner.invoke(app, ["recipe", "init", "-p", str(project)]).exit_code == 2
+    shown = _ok(["recipe", "show", "-p", str(project)])
+    assert 'method = "montecarlo"' in shown
+    assert "valid (schema 6)" in _ok(
+        ["recipe", "validate", str(project / "recipes" / "default.toml")]
+    )
+    old = tmp_path / "old.toml"
+    old.write_text('schema = 4\npreset = "quick_look"\n')
+    out = _ok(["recipe", "validate", str(old)])
+    assert "preset = 'quick_look' is not used and is ignored" in out
+    masks = tmp_path / "masks.toml"
+    masks.write_text('schema = 5\n[ir.masks.attached]\napply = "always"\n')
+    out = _ok(["recipe", "validate", str(masks)])
+    assert "[ir.masks] is not used and is ignored." in out
+    bad = tmp_path / "bad.toml"
+    bad.write_text("schema = 2\n[mass.smooth]\nsegmentz = 3\n")
+    assert runner.invoke(app, ["recipe", "validate", str(bad)]).exit_code == 2
+    quick = tmp_path / "quick.toml"
+    quick.write_text('[ir.uncertainty]\nmethod = "gum"\n')
+    changes = json.loads(_ok(["recipe", "diff", "default", str(quick), "--json"]))
+    assert {c["setting"] for c in changes} == {"ir.uncertainty.method"}
+    assert runner.invoke(app, ["recipe", "diff", "preset:quick_look", "default"]).exit_code == 2
+
+
+def test_specimens_commands(tmp_path: Path) -> None:
+    db = tmp_path / "specimens"
+    _ok(["specimens", "init", str(db), "--name", "lab", "--no-use"])
+    registry = tmp_path / "specimens.toml"
+    registry.write_text(
+        'schema_version = 1\nmaterial = "Red Oak"\n\n[specimens.RO-70]\nnumber = 70\n'
+        "dry_mass_g = 17.47692\ndry_mass_date = 2026-10-27\nweighings = [\n"
+        '  { date = 2026-09-23, item = "wood", mass_g = 17.55598, balance = "analytical" },\n'
+        '  { date = 2026-10-27, item = "wood", mass_g = 17.47692, balance = "analytical" },\n]\n'
+    )
+    report = json.loads(_ok(["specimens", "import", str(registry), "--db", str(db), "--json"]))
+    assert report["written"] >= 3 and report["problems"] == []
+    again = json.loads(_ok(["specimens", "import", str(registry), "--db", str(db), "--json"]))
+    assert again["written"] == 0
+    _ok(
+        [
+            "specimens",
+            "log",
+            "RO-70",
+            "diameter",
+            "69.1",
+            "69.0",
+            "--db",
+            str(db),
+            "--on",
+            "2026-10-28",
+        ]
+    )
+    listed = json.loads(_ok(["specimens", "list", "--db", str(db), "--json"]))
+    assert listed[0]["id"] == "RO-70" and listed[0]["dry_mass_g"] == 17.47692
+    assert abs(listed[0]["diameter_mm"] - 69.05) < 1e-12
+    shown = _ok(["specimens", "show", "RO-70", "--db", str(db)])
+    assert "Dry mass" in shown and "diameter of wood" in shown
+    book_path = tmp_path / "specimens.xlsx"
+    _ok(["specimens", "export", str(book_path), "--db", str(db)])
+    book = load_workbook(book_path)
+    assert book.sheetnames == ["Specimens", "Entries"]
+    rows = list(book["Specimens"].iter_rows(values_only=True))
+    assert rows[1][0] == "RO-70" and rows[1][5] == 17.47692
+    entries = list(book["Entries"].iter_rows(values_only=True))
+    assert any(r[5] == "diameter" and r[8] == pytest.approx(69.05) for r in entries[1:])
+    assert (tmp_path / "specimens.xlsx.provenance.json").is_file()

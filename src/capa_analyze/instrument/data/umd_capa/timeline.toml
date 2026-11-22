@@ -1,0 +1,12 @@
+# Dated apparatus facts.
+
+id = "timeline/umd_capa"
+kind = "timeline"
+measured_on = "2026-11-09"
+applies_from = "2025-01-01"
+description = "Dated apparatus facts."
+
+[[facts]]
+from = "2026-11-09"
+fact = "holder painted"
+note = "the paint emissivity transfer (MDH_5) applies from here"

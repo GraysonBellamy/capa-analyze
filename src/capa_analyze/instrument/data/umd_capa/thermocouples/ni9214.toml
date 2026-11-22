@@ -1,0 +1,26 @@
+# NI 9214 thermocouple corrections. Written by tools/registry/build_umd_capa.py.
+
+id = "thermocouples/ni9214"
+kind = "thermocouples"
+measured_on = "2026-08-05"
+applies_from = "2025-01-01"
+description = "NI 9214 corrections: the cold-junction error of the module (every timing mode) and the fixed high-speed channel offsets, removed in the emf domain. Not for the heater controller."
+apply_modes = [
+    "high-speed",
+]
+default_type = "K"
+default_k_uv = 36.3
+cold_junction_error_k = 0.42
+cold_junction_ref_c = 22.0
+
+[source]
+file = "research repo scripts/gas_temp_tools/probe_config.toml"
+sha256 = "5338b1a0ae9f6f3956c6d25a0d7bbe1531c358f1ce8397bc6c05f6c11cf25d5d"
+
+[roles.inner_wall]
+type = "K"
+high_speed_uv = 45.4
+
+[roles.outer_wall]
+type = "K"
+high_speed_uv = 63.5

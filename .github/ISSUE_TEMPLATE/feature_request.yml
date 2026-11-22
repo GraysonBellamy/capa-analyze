@@ -1,0 +1,52 @@
+name: Feature request
+description: Propose a new method, view, export format or workflow
+labels: [enhancement]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation
+      description: |
+        What analysis or lab task is blocked or made harder today? A concrete
+        example (a run, a figure you need) helps more than a general wish.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: |
+        Sketch what you would like to see: a new control in the application, a
+        command, a recipe option, an output column.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Desktop application
+        - Command line or Python API
+        - Mass and mass loss rate
+        - IR processing
+        - Uncertainty
+        - Averaging and comparison
+        - Export and reports
+        - Calibration workflows
+        - Storage
+        - Docs
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What do you do today instead?
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: Scope notes
+      options:
+        - label: This changes numbers that existing results depend on.
+        - label: This changes an export format or the public API.

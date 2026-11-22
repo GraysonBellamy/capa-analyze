@@ -1,0 +1,230 @@
+"""The Mass & MLR, Channels and Specimens workspaces, driven as a user would, offscreen."""
+
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from openpyxl import load_workbook
+from pytestqt.qtbot import QtBot
+
+from capa_analyze.app.session import Session
+from capa_analyze.app.settings import Settings
+from capa_analyze.gui.main_window import MainWindow
+from capa_analyze.gui.viewmodels.specimens import MeasurementInput
+from capa_analyze.project import Project
+from capa_analyze.testing.snapshot import differences, snapshot
+
+WAIT_MS = 120_000
+
+
+@pytest.fixture
+def window(qtbot: QtBot, tmp_path: Path) -> MainWindow:
+    session = Session(Settings(data_dir=tmp_path / "user/data", cache_dir=tmp_path / "user/cache"))
+    win = MainWindow(session)
+    qtbot.addWidget(win)
+    win.show()
+    return win
+
+
+def _data(curve: Any) -> tuple[Any, Any]:
+    """A curve's whole data. ``getData`` gives only what is in view (the plots clip to
+    the view), and the view range follows the data one event-loop pass later."""
+    return curve.xData, curve.yData
+
+
+def _wait_job(qtbot: QtBot, window: MainWindow) -> None:
+    model = window.model
+    qtbot.waitUntil(
+        lambda: model.job is not None and model.job.done and not model.busy(), timeout=WAIT_MS
+    )
+    qtbot.waitUntil(lambda: window.mass.view is not None, timeout=WAIT_MS)
+
+
+def test_open_process_check_window_and_export_without_a_shell(
+    qtbot: QtBot,
+    window: MainWindow,
+    bundle: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exit test (synthetic): open, process, check the MLR, change the window, export Excel."""
+    before = snapshot(bundle)
+    assert window.open_bundle(bundle)
+    mass, bar = window.mass, window.changes
+    window.tabs.setCurrentWidget(mass)
+    errors: list[str] = []
+    monkeypatch.setattr(window, "show_error", lambda title, message: errors.append(message))
+    monkeypatch.setattr(window, "ask_project_folder", lambda: tmp_path / "project")
+    assert mass.status.text() == "Not processed yet."
+    assert bar.isVisible() and bar.apply_button.text() == "Process"
+    bar.apply_button.click()
+    _wait_job(qtbot, window)
+    assert errors == []
+    x, y = _data(mass.mlr_curve)
+    assert x is not None and y is not None and x.size > 10
+    assert "Peak MLR" in mass.readout.text() and "Closure error" in mass.readout.text()
+    assert mass.findings.count() >= 1
+    first = mass.view
+    assert first is not None and first.window_source == "contact_switch"
+
+    # Drag the window end earlier (typed here): it joins the changes above the tabs.
+    mass.end_box.setValue(first.window[1] - 3.0)
+    assert mass.window_changed() and "not applied" in mass.window_state.text()
+    assert window.model.changes.window is not None and "exposure window" in bar.label.text()
+    bar.apply_button.click()
+    qtbot.waitUntil(
+        lambda: mass.view is not None and mass.view.rev_id != first.rev_id, timeout=WAIT_MS
+    )
+    second = mass.view
+    assert second is not None and second.window_source == "manual"
+    assert second.window[1] == pytest.approx(first.window[1] - 3.0, abs=0.01)
+    project = Project.open(tmp_path / "project")
+    overrides, _ = project.overrides.load(window.model.session.run.run_id)  # type: ignore[union-attr]
+    assert overrides is not None and overrides.exposure.manual is not None
+    assert overrides.exposure.manual.reason is None
+    assert not window.model.changes and not bar.isVisible()
+    # Back to the detected window is a change too, until it is applied or discarded.
+    assert mass.reset_window_button.isEnabled()
+    mass.reset_window_button.click()
+    assert window.model.changes.detected_window
+    assert "Back to the detected window, not applied" in mass.window_state.text()
+    assert "back to the detected exposure window" in bar.label.text()
+    bar.discard_button.click()
+    assert not window.model.changes and mass.window_state.text() == "From: set by hand"
+
+    out = tmp_path / "exports"
+    monkeypatch.setattr(mass, "ask_export_folder", lambda: out)
+    shown: list[str] = []
+    monkeypatch.setattr(mass, "show_info", lambda title, message: shown.append(message))
+    mass.export_button.click()
+    xlsx = next(out.glob("*.xlsx"))
+    assert load_workbook(xlsx).sheetnames == ["Summary", "Results", "QA", "Columns"]
+    assert any(p.name.endswith("_detailed.csv") for p in out.iterdir())
+    window.close()
+    assert differences(before, snapshot(bundle)) == []
+
+
+def test_smoothing_settings_and_show_menu(
+    qtbot: QtBot, window: MainWindow, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.model.session.create_project(tmp_path / "project")
+    assert window.open_bundle(bundle)
+    mass, bar = window.mass, window.changes
+    bar.apply_button.click()
+    _wait_job(qtbot, window)
+    first = mass.view
+    mass.segments_box.setValue(40)
+    assert mass.changed_settings() == {"mass.smooth.segments": 40}
+    assert window.model.changes.settings == {"mass.smooth.segments": 40}
+    bar.apply_button.click()
+    qtbot.waitUntil(lambda: mass.view is not None and mass.view is not first, timeout=WAIT_MS)
+    qtbot.waitUntil(
+        lambda: window.model.job is not None and window.model.job.done and not window.model.busy(),
+        timeout=WAIT_MS,
+    )
+    result = window.model.mass_result()
+    assert result is not None and result.recipe.mass.smooth.segments == 40
+    assert mass.segments_box.value() == 40 and mass.changed_settings() == {}
+    assert not window.model.changes
+
+    assert _data(mass.fd_curve)[0] is None or _data(mass.fd_curve)[0].size == 0
+    mass.layer_actions["comparison"].setChecked(True)
+    fd_x, _ = _data(mass.fd_curve)
+    assert fd_x is not None and fd_x.size > 0
+    mass.layer_actions["raw"].setChecked(True)
+    raw_x, _ = _data(mass.raw_curve)
+    assert raw_x is not None and raw_x.size > 0
+    mass.layer_actions["band"].setChecked(True)
+    assert _data(mass.lower_curve)[0] is not None
+
+
+def test_channels_stacked_by_unit_with_kelvin(
+    qtbot: QtBot, window: MainWindow, bundle: Path
+) -> None:
+    assert window.open_bundle(bundle)
+    channels = window.channels
+    names = [n for n, _ in channels.ticked()]
+    assert {"outer_wall_temperature", "contact_switch", "heater.pv"} <= set(names)
+    assert set(channels.plot_items) == {"V", "°C"}
+    channels.kelvin.setChecked(True)
+    assert set(channels.plot_items) == {"V", "K"}
+    items = channels.plot_items["K"].listDataItems()
+    _, y = items[0].getData()
+    assert y is not None and float(y.min()) > 270.0
+
+
+def test_specimen_database_from_the_gui(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.show_specimens()
+    view, model = window.specimens, window.specimens_model
+    assert model.db is None and not view.buttons["measure"].isEnabled()
+    model.create(tmp_path / "db", "lab")
+    assert window.model.session.settings.specimen_database() == tmp_path / "db"
+    assert view.buttons["measure"].isEnabled()
+    shown: list[str] = []
+    monkeypatch.setattr(view, "show_info", lambda title, message: shown.append(message))
+    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", 70, {"batch": "B3"}))
+    view.request_register()
+    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", None, {}))
+    view.request_register()
+    assert [s.id for s in model.specimens()] == ["RO-70", "RO-71"]
+    view.table.selectRow(0)
+    assert view.selected_id() == "RO-70"
+    weighing = MeasurementInput(
+        "mass", "wood", (17.6,), date(2026, 10, 1), "analytical", "preparation"
+    )
+    monkeypatch.setattr(view, "ask_measurement", lambda sid, title="": weighing)
+    view.request_measurement()
+    session = (
+        MeasurementInput("mass", "wood", (0.0,), date(2026, 10, 2), "analytical", "preparation"),
+        [("RO-70", (17.5,)), ("RO-71", (18.1, 18.1))],
+    )
+    monkeypatch.setattr(view, "ask_session", lambda ids: session)
+    view.request_session()
+    assert model.specimen("RO-70").dry_mass().value == 17.5  # type: ignore[union-attr]
+    assert "lowest" in view.derived.text().lower()
+    # Correct the 17.6 weighing: the old entry stays, struck through.
+    view.table.selectRow(0)
+    row = next(
+        r
+        for r in range(view.history.rowCount())
+        if "17.6" in view.history.item(r, 1).text()  # type: ignore[union-attr]
+    )
+    view.history.selectRow(row)
+    fixed = MeasurementInput(
+        "mass", "wood", (17.45,), date(2026, 10, 1), "analytical", "preparation"
+    )
+    monkeypatch.setattr(view, "ask_measurement", lambda sid, title="": fixed)
+    view.request_correction()  # no reason is asked
+    specimen = model.specimen("RO-70")
+    assert specimen.dry_mass().value == 17.45  # type: ignore[union-attr]
+    assert sum(not r.active for r in specimen.entries) == 1
+    view.filter.setText("RO-71")
+    assert view.table.rowCount() == 1
+    # Mounting, a photo and the Excel view.
+    view.filter.setText("")
+    view.table.selectRow(0)
+    monkeypatch.setattr(
+        view,
+        "ask_mounting",
+        lambda sid: {"foil_number": 114, "adhesive": "Resbond 904", "at": None},
+    )
+    view.request_mounting()
+    photo = tmp_path / "disc.jpg"
+    photo.write_bytes(b"\xff\xd8 a photo")
+    monkeypatch.setattr(view, "ask_photo_file", lambda: photo)
+    monkeypatch.setattr(view, "ask_text", lambda title, label, default: "after conditioning")
+    view.request_photo()
+    specimen = model.specimen("RO-70")
+    assert specimen.status == "mounted"
+    assert any(r.entry.kind == "photo" for r in specimen.entries)
+    monkeypatch.setattr(view, "ask_export_file", lambda: tmp_path / "out" / "specimens.xlsx")
+    view.request_export()
+    assert (tmp_path / "out" / "specimens.xlsx").is_file()

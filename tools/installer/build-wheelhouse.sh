@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Build the locked set of Windows wheels for the lab-PC install.
+#
+# Run from the repository root on a machine with uv and internet access:
+#
+#     tools/installer/build-wheelhouse.sh [OUT_DIR]
+#
+# OUT_DIR (default dist/lab-install) then holds everything the lab PC needs:
+#   wheels/                    capa-analyze and every dependency, win_amd64, Python 3.13
+#   constraints.txt            the exact versions, from uv.lock
+#   SHA256SUMS.txt             hash of every wheel, checked before installing
+#   install-capa-analyze.ps1   the per-user install script
+#
+# The Windows list is resolved with uv for the Windows platform and pinned to
+# uv.lock, so platform-only dependencies (colorama on Windows) are included
+# even when this runs on Linux.
+set -euo pipefail
+
+PY_VERSION="${PY_VERSION:-3.13}"
+OUT="${1:-dist/lab-install}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+ABI="cp${PY_VERSION/./}"
+
+cd "$ROOT"
+rm -rf "$OUT"
+mkdir -p "$OUT/wheels"
+
+echo "Building the capa-analyze wheel"
+uv build --wheel --out-dir "$OUT/wheels"
+
+echo "Resolving the Windows dependency set from uv.lock"
+uv export --frozen --no-dev --no-emit-project --extra app --no-hashes \
+    --format requirements.txt --quiet >"$OUT/lock.txt"
+uv pip compile pyproject.toml --extra app \
+    --python-platform x86_64-pc-windows-msvc --python-version "$PY_VERSION" \
+    --constraint "$OUT/lock.txt" --generate-hashes --no-header --no-annotate --quiet \
+    --output-file "$OUT/requirements-windows.txt"
+grep -E '^[A-Za-z0-9._-]+==' "$OUT/requirements-windows.txt" | sed 's/ \\$//' >"$OUT/constraints.txt"
+
+echo "Downloading Windows wheels"
+uvx --from "pip>=25" pip download --no-deps --require-hashes --only-binary=:all: \
+    --platform win_amd64 --python-version "$PY_VERSION" --implementation cp \
+    --abi "$ABI" --abi abi3 --abi none \
+    -r "$OUT/requirements-windows.txt" -d "$OUT/wheels"
+
+(cd "$OUT/wheels" && sha256sum -- *.whl >../SHA256SUMS.txt)
+cp "$HERE/install-capa-analyze.ps1" "$OUT/"
+rm -f "$OUT/lock.txt"
+
+count=$(ls "$OUT/wheels" | wc -l)
+size=$(du -sh "$OUT/wheels" | cut -f1)
+echo "Done: $count wheels ($size) in $OUT"
+echo "Copy the whole folder to the lab PC and run install-capa-analyze.ps1 there."

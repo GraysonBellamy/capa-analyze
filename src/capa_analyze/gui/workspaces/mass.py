@@ -1,0 +1,550 @@
+"""The Mass & MLR workspace.
+
+Three plots on run time, linked to each other: the mass (balance samples in
+the window, shifted to the dry mass, and the smoothed mass with its band), the
+residuals, and the mass loss rate with its band. The exposure window is a
+shaded region on the mass plot that can be dragged. A right-click **Show**
+menu adds the optional marks: the balance record as recorded (shifted the same
+way, spikes included), the contact closure, the method steps, the mass band
+and a finite-difference comparison of the rate.
+
+Right: the smoothing controls (segments, and in Advanced the output
+grid and the spline axis), the exposure window, Export and the readout
+(closure, peak, total loss, sources).
+
+A changed window or setting is not applied here: it joins the run's changes
+listed above the tabs, and Apply there saves them all and processes once.
+The yellow line is the run's shared time cursor: drag it here and every tab
+follows.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDoubleSpinBox,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from capa_analyze.app import processing
+from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
+from capa_analyze.gui.viewmodels.run import RunModel
+from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH, peak_decimate
+from capa_analyze.gui.widgets.time_cursor import TimeCursor
+
+_RAW_PEN = pg.mkPen("#9a9a9a", width=1)
+_SMOOTH_PEN = pg.mkPen("#2f6fdf", width=2)
+_BAND_PEN = pg.mkPen("#2f6fdf", width=1, style=Qt.PenStyle.DashLine)
+_MLR_PEN = pg.mkPen("#3fa66a", width=2)
+_MLR_BAND_BRUSH = pg.mkBrush("#3fa66a40")
+_FD_PEN = pg.mkPen("#d8a25f", width=1)
+_WINDOW_BRUSH = pg.mkBrush("#2f6fdf20")
+_STEP_PEN = pg.mkPen("#9a9a9a", width=1, style=Qt.PenStyle.DashLine)
+
+
+def _source(value: str) -> str:
+    return SOURCES.get(value, value)
+
+
+@dataclass(frozen=True)
+class Layer:
+    """An optional mark on the plots."""
+
+    key: str
+    label: str
+    default: bool
+
+
+LAYERS = (
+    Layer("band", "Mass band (95 %)", False),
+    Layer("raw", "Balance record as recorded (shifted, spikes included)", False),
+    Layer("contact", "Contact switch closure", False),
+    Layer("steps", "Method steps", False),
+    Layer("comparison", "Finite-difference rate (8 s), for comparison", False),
+)
+
+
+def _plot(left: str) -> pg.PlotWidget:
+    widget = pg.PlotWidget()
+    plot = widget.getPlotItem()
+    plot.setLabel("left", left)
+    plot.setLabel("bottom", "Run time (s)")
+    plot.showGrid(x=True, y=True, alpha=0.2)
+    plot.getAxis("left").setWidth(AXIS_WIDTH)
+    plot.setClipToView(True)
+    return widget
+
+
+class MassWorkspace(QWidget):
+    """Mass, residuals and mass loss rate, with the window and smoothing controls."""
+
+    def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.model = model
+        self.view: MassView | None = None
+        self._loading = False
+        self._pushing = False
+
+        self.mass_widget = _plot("Mass (g)")
+        self.residual_widget = _plot("Residual (g)")
+        self.mlr_widget = _plot("MLR (kg/m²/s)")
+        self.mass_plot = self.mass_widget.getPlotItem()
+        self.residual_plot = self.residual_widget.getPlotItem()
+        self.mlr_plot = self.mlr_widget.getPlotItem()
+        self.residual_plot.setXLink(self.mass_plot)
+        self.mlr_plot.setXLink(self.mass_plot)
+
+        self.sample_curve = self.mass_plot.plot(pen=_RAW_PEN)
+        self.smooth_curve = self.mass_plot.plot(pen=_SMOOTH_PEN)
+        self.lower_curve = self.mass_plot.plot(pen=_BAND_PEN)
+        self.upper_curve = self.mass_plot.plot(pen=_BAND_PEN)
+        self.raw_curve = self.mass_plot.plot(pen=pg.mkPen("#c9c9c9", width=1))
+        self.residual_curve = self.residual_plot.plot(pen=_RAW_PEN)
+        self.mlr_curve = self.mlr_plot.plot(pen=_MLR_PEN)
+        self.mlr_lower = self.mlr_plot.plot(pen=pg.mkPen(None))
+        self.mlr_upper = self.mlr_plot.plot(pen=pg.mkPen(None))
+        self.mlr_band = pg.FillBetweenItem(self.mlr_lower, self.mlr_upper, brush=_MLR_BAND_BRUSH)
+        self.mlr_plot.addItem(self.mlr_band)
+        self.fd_curve = self.mlr_plot.plot(pen=_FD_PEN, symbol="o", symbolSize=3)
+        self.window_region = pg.LinearRegionItem(brush=_WINDOW_BRUSH, movable=True)
+        self.window_region.setZValue(-10)
+        self.mass_plot.addItem(self.window_region)
+        self.window_region.sigRegionChangeFinished.connect(self._region_dragged)
+        self.time_cursor = TimeCursor(parent=self)
+        for plot in (self.mass_plot, self.residual_plot, self.mlr_plot):
+            self.time_cursor.attach(plot)
+        self.time_cursor.moved.connect(model.set_time)
+        model.cursorChanged.connect(self.time_cursor.set)
+        self._marks: list[tuple[pg.PlotItem, pg.GraphicsObject, str]] = []
+
+        self.layer_actions: dict[str, QAction] = {}
+        for layer in LAYERS:
+            action = QAction(layer.label, self)
+            action.setCheckable(True)
+            action.setChecked(layer.default)
+            action.toggled.connect(self._redraw_layers)
+            self.layer_actions[layer.key] = action
+        for plot in (self.mass_plot, self.residual_plot, self.mlr_plot):
+            menu = plot.getViewBox().menu
+            menu.addSeparator()
+            show = menu.addMenu("Show")
+            for action in self.layer_actions.values():
+                show.addAction(action)
+
+        plots = QWidget()
+        plots_layout = QVBoxLayout(plots)
+        plots_layout.setContentsMargins(0, 0, 0, 0)
+        plots_layout.addWidget(self.mass_widget, 3)
+        plots_layout.addWidget(self.residual_widget, 1)
+        plots_layout.addWidget(self.mlr_widget, 3)
+        key = QLabel(
+            "Blue: smoothed mass. Shaded blue: the exposure window; drag its edges, then Apply "
+            "above the tabs. Green: mass loss rate and its band. Right-click a plot for more "
+            "marks."
+        )
+        key.setWordWrap(True)
+        key.setStyleSheet("color: palette(placeholder-text);")
+        plots_layout.addWidget(key)
+
+        self._build_side()
+        splitter = QSplitter()
+        splitter.addWidget(plots)
+        splitter.addWidget(self.side)
+        splitter.setStretchFactor(0, 4)
+        splitter.setStretchFactor(1, 1)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        layout.addWidget(splitter)
+
+        model.runOpened.connect(self._run_opened)
+        model.resultChanged.connect(self.refresh)
+        model.pendingChanged.connect(self._pending_changed)
+        model.jobStarted.connect(lambda title: self._update_actions())
+        model.jobEnded.connect(self._job_ended)
+        model.queue.changed.connect(self._update_actions)
+        self.refresh()
+
+    def _build_side(self) -> None:
+        self.side = QWidget()
+        self.side.setMinimumWidth(280)
+        controls = QGroupBox("Smoothing")
+        form = QFormLayout(controls)
+        self.segments_box = QSpinBox()
+        self.segments_box.setRange(5, 500)
+        self.segments_box.valueChanged.connect(self._setting_changed)
+        form.addRow("Segments", self.segments_box)
+        self.cost_label = QLabel("")
+        self.cost_label.setWordWrap(True)
+        form.addRow(self.cost_label)
+        self.advanced = QGroupBox("Advanced")
+        self.advanced.setCheckable(True)
+        self.advanced.setChecked(False)
+        advanced = QFormLayout(self.advanced)
+        self.grid_box = QComboBox()
+        self.grid_box.addItem("interpolate samples (default)", "interpolate_samples")
+        self.grid_box.addItem("evaluate spline on the grid", "evaluate_spline")
+        self.grid_box.currentIndexChanged.connect(self._setting_changed)
+        advanced.addRow("1 s grid", self.grid_box)
+        self.axis_box = QComboBox()
+        self.axis_box.addItem("epoch microseconds (default)", "epoch_microseconds")
+        self.axis_box.addItem("seconds from exposure start", "exposure_seconds")
+        self.axis_box.currentIndexChanged.connect(self._setting_changed)
+        advanced.addRow("Spline axis", self.axis_box)
+        form.addRow(self.advanced)
+
+        window = QGroupBox("Exposure window (run time)")
+        wform = QFormLayout(window)
+        self.start_box = QDoubleSpinBox()
+        self.end_box = QDoubleSpinBox()
+        for box in (self.start_box, self.end_box):
+            box.setDecimals(2)
+            box.setRange(0.0, 1e6)
+            box.setSuffix(" s")
+            box.valueChanged.connect(self._window_typed)
+        wform.addRow("Start", self.start_box)
+        wform.addRow("End", self.end_box)
+        self.window_state = QLabel("")
+        self.window_state.setWordWrap(True)
+        wform.addRow(self.window_state)
+        self.reset_window_button = QPushButton("Back to the detected window")
+        self.reset_window_button.clicked.connect(self.request_reset_window)
+        wform.addRow(self.reset_window_button)
+
+        self.export_button = QPushButton("Export CSV and Excel…")
+        self.export_button.clicked.connect(self.request_export)
+        self.status = QLabel("Not processed yet.")
+        self.status.setWordWrap(True)
+        self.readout = QLabel("")
+        self.readout.setWordWrap(True)
+        self.readout.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.findings = QListWidget()
+        self.findings.setWordWrap(True)
+
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.export_button)
+        layout = QVBoxLayout(self.side)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(controls)
+        layout.addWidget(window)
+        layout.addLayout(buttons)
+        layout.addWidget(self.status)
+        layout.addWidget(self.readout)
+        layout.addWidget(QLabel("Findings"))
+        layout.addWidget(self.findings, 1)
+
+    # State
+
+    def _recipe_values(self) -> dict[str, Any]:
+        try:
+            recipe = self.model.session.resolved_recipe()
+        except CapaAnalyzeError:
+            return {}
+        smooth = recipe.mass.smooth
+        return {
+            "mass.smooth.segments": smooth.segments,
+            "mass.smooth.grid": smooth.grid,
+            "mass.smooth.axis": smooth.axis,
+        }
+
+    def _chosen(self) -> dict[str, Any]:
+        return {
+            "mass.smooth.segments": self.segments_box.value(),
+            "mass.smooth.grid": self.grid_box.currentData(),
+            "mass.smooth.axis": self.axis_box.currentData(),
+        }
+
+    def changed_settings(self) -> dict[str, Any]:
+        """Settings the user changed from the recipe the run would use now."""
+        base = self._recipe_values()
+        return {k: v for k, v in self._chosen().items() if base.get(k) != v}
+
+    def window_changed(self) -> bool:
+        """True when the window shown differs from the accepted result's window."""
+        if self.view is None:
+            return False
+        start, end = self.view.window
+        return (
+            abs(self.start_box.value() - start) > 0.005 or abs(self.end_box.value() - end) > 0.005
+        )
+
+    def _push(self, change: Any) -> None:
+        """Tell the run model about a change made here, without reloading the controls."""
+        self._pushing = True
+        try:
+            change()
+        finally:
+            self._pushing = False
+        self._update_actions()
+
+    def _setting_changed(self) -> None:
+        if self._loading:
+            return
+        base = self._recipe_values()
+
+        def change() -> None:
+            for path, value in self._chosen().items():
+                self.model.set_setting(path, None if base.get(path) == value else value)
+
+        self._push(change)
+
+    def _window_edited(self) -> None:
+        if self._loading or self.view is None:
+            return
+        window = (self.start_box.value(), self.end_box.value()) if self.window_changed() else None
+        self._push(lambda: self.model.set_window(window))
+
+    def _pending_changed(self) -> None:
+        if not self._pushing:
+            self._load_controls()
+        self._update_actions()
+
+    def _run_opened(self) -> None:
+        self.refresh()
+
+    def refresh(self) -> None:
+        """Redraw from the accepted revision and reload the controls."""
+        self._loading = True
+        try:
+            result = self.model.mass_result() if self.model.has_run else None
+            self.view = None if result is None else MassView.from_result(result)
+            self._draw()
+        finally:
+            self._loading = False
+        self._load_controls()
+        self._show_cost()
+        self._update_actions()
+
+    def _load_controls(self) -> None:
+        """Show the settings the run would be processed with: saved, then changes not applied."""
+        self._loading = True
+        try:
+            values = self._recipe_values()
+            pending = self.model.changes
+            values.update(pending.settings)
+            self.segments_box.setValue(int(values.get("mass.smooth.segments", 70)))
+            self.grid_box.setCurrentIndex(
+                max(self.grid_box.findData(values.get("mass.smooth.grid")), 0)
+            )
+            self.axis_box.setCurrentIndex(
+                max(self.axis_box.findData(values.get("mass.smooth.axis")), 0)
+            )
+            window = pending.window or (self.view.window if self.view is not None else None)
+            if window is not None:
+                self._set_window_boxes(*window)
+                self.window_region.blockSignals(True)
+                self.window_region.setRegion(window)
+                self.window_region.blockSignals(False)
+        finally:
+            self._loading = False
+
+    def _draw(self) -> None:
+        v = self.view
+        for curve in (
+            self.sample_curve,
+            self.smooth_curve,
+            self.lower_curve,
+            self.upper_curve,
+            self.raw_curve,
+            self.residual_curve,
+            self.mlr_curve,
+            self.mlr_lower,
+            self.mlr_upper,
+            self.fd_curve,
+        ):
+            curve.setData([], [])
+        for plot, item, _ in self._marks:
+            plot.removeItem(item)
+        self._marks = []
+        if v is None:
+            self.window_region.hide()
+            self.readout.setText("")
+            self.findings.clear()
+            self.status.setText("Not processed yet." if self.model.has_run else "Open a run first.")
+            return
+        self.sample_curve.setData(*peak_decimate(v.sample_s, v.mass_g))
+        self.smooth_curve.setData(*peak_decimate(v.sample_s, v.smoothed_g))
+        self.residual_curve.setData(*peak_decimate(v.sample_s, v.residual_g))
+        self.mlr_curve.setData(v.grid_s, v.mlr)
+        self.mlr_lower.setData(v.grid_s, v.mlr_lower)
+        self.mlr_upper.setData(v.grid_s, v.mlr_upper)
+        self.window_region.blockSignals(True)
+        self.window_region.setRegion(v.window)
+        self.window_region.blockSignals(False)
+        self.window_region.show()
+        self._set_window_boxes(*v.window)
+        self.readout.setText(
+            "<br>".join(f"<b>{label}</b>: {value}" for label, value in v.readout())
+        )
+        self.findings.clear()
+        for item in v.qa:
+            self.findings.addItem(f"{item['severity']}: {item['code']}\n{item['message']}")
+        self.status.setText(f"Accepted revision {v.rev_id}.")
+        self._add_marks()
+        self._redraw_layers()
+        self.mass_plot.enableAutoRange()
+
+    def _add_marks(self) -> None:
+        m = self.model
+        if not m.has_run:
+            return
+        for w in m.contact():
+            if w.start_ns is None or w.end_ns is None:
+                continue
+            region = pg.LinearRegionItem(
+                (w.start_ns / 1e9, w.end_ns / 1e9), movable=False, brush="#e07b5f30"
+            )
+            self._marks.append((self.mass_plot, region, "contact"))
+        for w in m.windows():
+            for edge in (w.start_ns, w.end_ns):
+                if edge is not None:
+                    line = pg.InfiniteLine(edge / 1e9, angle=90, pen=_STEP_PEN)
+                    self._marks.append((self.mass_plot, line, "steps"))
+        for plot, item, _ in self._marks:
+            plot.addItem(item, ignoreBounds=True)
+
+    def shown(self, key: str) -> bool:
+        """True when an optional mark is shown."""
+        return self.layer_actions[key].isChecked()
+
+    def _redraw_layers(self) -> None:
+        v = self.view
+        if v is None:
+            return
+        if self.shown("band"):
+            self.lower_curve.setData(*peak_decimate(v.sample_s, v.lower_g))
+            self.upper_curve.setData(*peak_decimate(v.sample_s, v.upper_g))
+        else:
+            self.lower_curve.setData([], [])
+            self.upper_curve.setData([], [])
+        if self.shown("raw") and self.model.has_run and v.offset_g is not None:
+            record = self.model.mass()
+            if record is not None:
+                t_ns, grams, _ = record
+                self.raw_curve.setData(*peak_decimate(t_ns / 1e9, grams - v.offset_g))
+        else:
+            self.raw_curve.setData([], [])
+        if self.shown("comparison"):
+            self.fd_curve.setData(*v.comparison())
+        else:
+            self.fd_curve.setData([], [])
+        for _, item, key in self._marks:
+            item.setVisible(self.shown(key))
+
+    def _set_window_boxes(self, start: float, end: float) -> None:
+        for box, value in ((self.start_box, start), (self.end_box, end)):
+            box.blockSignals(True)
+            box.setValue(value)
+            box.blockSignals(False)
+        self._update_actions()
+
+    def _region_dragged(self) -> None:
+        start, end = self.window_region.getRegion()
+        self._set_window_boxes(float(start), float(end))
+        self._window_edited()
+
+    def _window_typed(self) -> None:
+        self.window_region.blockSignals(True)
+        self.window_region.setRegion((self.start_box.value(), self.end_box.value()))
+        self.window_region.blockSignals(False)
+        self._window_edited()
+
+    def _show_cost(self) -> None:
+        run = self.model.session.run
+        if run is None:
+            self.cost_label.setText("")
+            return
+        try:
+            recipe = self.model.session.resolved_recipe()
+            expected = processing.cost(run, recipe, self.model.session.settings.ir_threads())
+        except CapaAnalyzeError:
+            expected = None
+        self.cost_label.setText(
+            ""
+            if not expected
+            else f"IR passes: about {expected['seconds'] / 60:.0f} min on {expected['cores']} "
+            f"threads and {expected['memory_bytes'] / 2**30:.1f} GB of memory (reused if the "
+            "inputs have not changed)."
+        )
+
+    def _update_actions(self) -> None:
+        m = self.model
+        running = m.busy()
+        ready = m.has_run and m.can_process()
+        pending = m.changes
+        self.export_button.setEnabled(ready and self.view is not None and not running)
+        self.reset_window_button.setEnabled(
+            self.view is not None
+            and (self.view.window_source == "manual" or pending.window is not None)
+            and not pending.detected_window
+            and not running
+        )
+        if self.view is None:
+            self.window_state.setText("")
+        elif pending.detected_window:
+            self.window_state.setText("Back to the detected window, not applied.")
+        elif pending.window is not None:
+            self.window_state.setText("Set by hand, not applied.")
+        else:
+            self.window_state.setText(f"From: {_source(self.view.window_source)}")
+
+    def _job_ended(self, state: str, message: str) -> None:
+        self._update_actions()
+        if state == "failed":
+            self.status.setText("The job failed; nothing was saved.")
+        else:
+            self.status.setText(message)
+
+    # Actions
+
+    def request_reset_window(self) -> None:
+        """Go back to the detected window (listed with the changes; applied with them)."""
+        self.model.use_detected_window()
+
+    def request_export(self) -> None:
+        """Write the accepted result's results, one row per second, as Excel and CSV."""
+        folder = self.ask_export_folder()
+        if folder is None:
+            return
+        try:
+            files = self.model.export(folder)
+        except CapaAnalyzeError as exc:
+            self.show_error("Export failed", str(exc))
+            return
+        self.show_info("Export written", "\n".join(str(p) for p in files))
+
+    # Dialogs (small methods so tests can answer them)
+
+    def ask_export_folder(self) -> Any:
+        """A folder to export into, or None."""
+        parent = self.window()
+        review = getattr(parent, "review", None)
+        start = self.model.default_export_folder()
+        return None if review is None else review.ask_export_folder(start)
+
+    def show_error(self, title: str, message: str) -> None:
+        """Tell the user something went wrong."""
+        QMessageBox.warning(self, title, message)
+
+    def show_info(self, title: str, message: str) -> None:
+        """Tell the user something worked."""
+        QMessageBox.information(self, title, message)
+
+
+__all__ = ["LAYERS", "MassWorkspace"]

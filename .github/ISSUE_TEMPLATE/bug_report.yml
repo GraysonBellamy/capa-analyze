@@ -1,0 +1,50 @@
+name: Bug report
+description: Something is broken or gives a wrong result
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: |
+        What did you do, what did you expect, and what happened instead?
+        Include the exact error message if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: |
+        Steps, the command you ran, or the smallest script that shows the
+        problem. Name the run (its `run_id`) and, for a wrong number, the
+        revision folder of the result.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `capa-analyze doctor`
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Best guess at where the problem lives.
+      options:
+        - Desktop application
+        - Command line
+        - Python API
+        - Reading bundles
+        - IR frames or IR packing
+        - Mass and mass loss rate
+        - Temperature and uncertainty
+        - Averaging and comparison
+        - Export
+        - Installation
+        - Docs
+    validations:
+      required: true

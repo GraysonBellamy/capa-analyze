@@ -1,0 +1,28 @@
+# Citation metadata for capa-analyze.
+# Schema: https://citation-file-format.github.io
+cff-version: 1.2.0
+title: "capa-analyze: analysis of run bundles from a controlled-atmosphere pyrolysis instrument"
+message: "If you use capa-analyze in academic work, please cite it as below."
+type: software
+authors:
+  - family-names: Bellamy
+    given-names: Grayson
+    email: gbellamy@umd.edu
+    affiliation: University of Maryland
+license: MIT
+repository-code: "https://github.com/GraysonBellamy/capa-analyze"
+url: "https://analyze.graysonbellamy.dev/"
+abstract: >-
+  capa-analyze reads the run bundles recorded by capa, the control and
+  data-acquisition application for the Controlled Atmosphere Pyrolysis
+  Apparatus, and turns them into mass, mass loss rate and back-face
+  temperature curves with uncertainty. It offers a desktop application, a
+  command line and a Python API over one processing engine, and keeps every
+  result with the exact settings that produced it.
+keywords:
+  - controlled-atmosphere-pyrolysis
+  - mass-loss-rate
+  - infrared-thermography
+  - uncertainty
+  - data-analysis
+  - laboratory-instrument

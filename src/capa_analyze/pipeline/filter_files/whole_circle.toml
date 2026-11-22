@@ -1,0 +1,6 @@
+# The whole region: every pixel counts. The default filter.
+name = "whole_circle"
+title = "Whole circle"
+description = "Every pixel of the region (detected or drawn) counts toward the back-face temperature."
+judge_at = "heater_off"
+step = []

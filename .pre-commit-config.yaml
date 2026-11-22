@@ -1,0 +1,67 @@
+default_language_version:
+  python: python3.13
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: check-added-large-files
+        # Test fixtures stay small. Real bundles never go in git.
+        args: ["--maxkb=500"]
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: ["--markdown-linebreak-ext=md"]
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+      - id: debug-statements
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: ["--fix", "--exit-non-zero-on-fix"]
+      - id: ruff-format
+
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    rev: 0.13.6
+    hooks:
+      - id: uv-lock
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: v2.4.2
+    hooks:
+      - id: codespell
+        additional_dependencies: [tomli]
+        args:
+          - "--ignore-words-list=capa,alicat,watlow,sartorius,nidaq,pyqtgraph,parquet,iso,nin,inout,zensical,arange,psplines,te"
+          - "--skip=uv.lock,site/*"
+
+  # Local hooks run at pre-push so the per-commit loop stays fast.
+  # CI runs the same checks on every pull request.
+  - repo: local
+    hooks:
+      - id: lint-imports
+        name: import-linter (layer rules)
+        entry: uv run --frozen --group lint lint-imports
+        language: system
+        pass_filenames: false
+        files: ^src/
+        stages: [pre-push]
+      - id: mypy
+        name: mypy (matches CI typecheck env)
+        entry: uv run --frozen --group type --group test --extra gui mypy
+        language: system
+        pass_filenames: false
+        files: ^(src|tests)/
+        stages: [pre-push]
+
+ci:
+  autoupdate_schedule: monthly
+  # Local-only hooks; CI runs the equivalent via .github/workflows/ci.yml.
+  skip: [lint-imports, mypy]

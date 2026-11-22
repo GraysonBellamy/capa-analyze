@@ -1,0 +1,82 @@
+# Rig profile. Written by tools/registry/build_umd_capa.py.
+
+id = "rig/umd_capa"
+kind = "rig"
+measured_on = "2026-07-23"
+applies_from = "2025-01-01"
+description = "The UMD CAPA rig: optical path, segmentation imager, fraction table, image scale, foil."
+
+[source]
+file = "capa-tools src/capa/config.py, src/capa/processing/environment.py; research repo charts/capa/ir_uncertainty/view_factors.json"
+view_factors_sha256 = "0e8ea1c4a386bcf9435e45bcac54afa6f8cb412a57734ff48854828d3fd5481b"
+
+[optical_path]
+kind = "mirror"
+distance_m = 0.3
+rh_percent_default = 22.0
+t_atm_k_default = 295.25
+t_amb_k_default = 295.15
+
+[segmentation_imager]
+emissivity = 1.0
+atmosphere_k = 296.15
+distance_m = 0.3
+relative_humidity = 0.2
+reflected_k = 296.15
+external_optics_k = 296.15
+external_optics_transmission = 0.99
+
+[fraction_table]
+t_sample_c = [
+    76.0,
+    128.0,
+    178.0,
+    224.0,
+    273.0,
+    322.0,
+    373.0,
+    425.0,
+    465.0,
+]
+insulation = [
+    0.286,
+    0.355,
+    0.381,
+    0.406,
+    0.432,
+    0.458,
+    0.479,
+    0.5,
+    0.515,
+]
+sample_holder = [
+    0.147,
+    0.187,
+    0.202,
+    0.22,
+    0.238,
+    0.257,
+    0.281,
+    0.308,
+    0.326,
+]
+receiver = "3 mm emitter at the disc centre (pre-2026-07-23 geometry)"
+
+[fraction_table.view_factors]
+"Tube ext. wall" = 0.1333412
+"Step 1 ring" = 0.0
+"Secondary ext. wall" = 0.2494804
+"Step 2 ring" = 0.0
+"Main cyl. wall" = 0.340214
+"Open end" = 0.2769644
+
+[image_scale]
+mm_per_px = 0.485
+source = "research repo capa_ir_enclosure_v2.py: 32.5 mm lower-ring bore over the fitted aperture radius; median of 47 fits (0.470 to 0.499 mm)"
+
+[foil]
+material = "C11000 copper, annealed (110-ANN)"
+thickness_um = 12.7
+density_kg_m3 = 8960.0
+cp_j_kgk = 385.0
+k_293_w_mk = 391.0

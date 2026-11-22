@@ -1,0 +1,371 @@
+"""``process``, ``accept``, ``export`` and ``recipe``: results from the command line.
+
+Results live in a project folder, named with ``--project``; no command depends
+on the current directory. Runs are given as bundle folders, or as run ids the
+project already knows.
+"""
+
+from __future__ import annotations
+
+import json
+import tomllib
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+
+from capa_analyze.app import processing
+from capa_analyze.app.batch import process_runs
+from capa_analyze.app.groups import GroupResult
+from capa_analyze.app.results import Result
+from capa_analyze.app.settings import Settings
+from capa_analyze.bundle import Run
+from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.export import ALSO, DATA, DEFAULT_DATA, FORMATS
+from capa_analyze.export.group import file_stem
+from capa_analyze.export.video import VideoSettings
+from capa_analyze.pipeline.recipe import (
+    Recipe,
+    diff,
+    diff_text,
+    migrate,
+    obsolete_keys,
+    resolve,
+)
+from capa_analyze.project import Project
+
+ProjectOpt = Annotated[
+    Path,
+    typer.Option("--project", "-p", help="The project folder that holds the results."),
+]
+JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+
+
+def _fail(exc: Exception) -> typer.Exit:
+    typer.echo(str(exc), err=True)
+    return typer.Exit(code=2)
+
+
+def _open_run(project: Project, value: str) -> Run:
+    path = Path(value)
+    if (path / "manifest.json").is_file():
+        return Run.open(path)
+    location = project.location(value)
+    if location is None:
+        raise CapaAnalyzeError(
+            f"{value} is neither a bundle folder nor a run this project knows. Give the bundle "
+            "folder."
+        )
+    run = Run.open(location.path)
+    if location.seal_digest and run.identity.seal_digest != location.seal_digest:
+        raise CapaAnalyzeError(
+            f"The bundle at {location.path} is not the copy of {value} this project saw (its "
+            "seal differs). Give the bundle folder."
+        )
+    return run
+
+
+def _line(run_id: str, outcome: processing.Outcome) -> dict[str, Any]:
+    summary = outcome.result.summary
+    return {
+        "run_id": run_id,
+        "revision": outcome.result.rev_id,
+        "accepted": outcome.accepted,
+        "conflict": outcome.conflict,
+        "peak_mlr_kg_m2_s": summary.get("peak_mlr_kg_m2_s"),
+        "peak_mlr_time_s": summary.get("peak_mlr_time_s"),
+        "total_mass_loss_g": summary.get("total_mass_loss_g"),
+        "closure_error_g": summary.get("closure_error_g"),
+        "smoother": summary.get("fit", {}).get("smoother"),
+        "fit_reused": summary.get("fit", {}).get("reused"),
+        "worst_qa": outcome.result.qa.worst,
+        "qa": list(outcome.result.qa.codes),
+    }
+
+
+def process(
+    runs: Annotated[list[str], typer.Argument(help="Bundle folders or known run ids.")],
+    project: ProjectOpt,
+    recipe: Annotated[
+        Path | None, typer.Option("--recipe", help="A recipe file instead of the project recipe.")
+    ] = None,
+    specimens: Annotated[
+        Path | None,
+        typer.Option("--specimens", help="Specimen database folder (default: the project's)."),
+    ] = None,
+    jobs: Annotated[int, typer.Option("--jobs", "-j", min=1, help="Runs processed at once.")] = 1,
+    accept: Annotated[
+        bool, typer.Option("--accept/--no-accept", help="Accept each new revision.")
+    ] = True,
+    as_json: JsonOpt = False,
+) -> None:
+    """Process runs: exposure, mass, mass loss rate; publish a revision for each.
+
+    Exits non-zero if any run failed.
+    """
+    try:
+        proj = Project.open(project)
+        opened = [_open_run(proj, value) for value in runs]
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+
+    def say(run_id: str, message: str) -> None:
+        if not as_json:
+            typer.echo(f"{run_id}: {message}")
+
+    outcomes = process_runs(
+        proj,
+        opened,
+        recipe_file=recipe,
+        specimens=specimens,
+        settings=Settings(),
+        jobs=jobs,
+        accept=accept,
+        say=say,
+    )
+    results = [
+        _line(o.run_id, o.outcome)
+        if o.outcome is not None
+        else {"run_id": o.run_id, "error": o.error}
+        for o in outcomes
+    ]
+    failed = any(o.state == "failed" for o in outcomes)
+    if as_json:
+        typer.echo(json.dumps(results, indent=2, default=str))
+    else:
+        for r in results:
+            if "error" in r:
+                typer.echo(f"{r['run_id']}: FAILED: {r['error']}")
+                continue
+            state = "accepted" if r["accepted"] else f"not accepted ({r['conflict']})"
+            peak = r["peak_mlr_kg_m2_s"]
+            typer.echo(
+                f"{r['run_id']}: revision {r['revision']} {state}; peak MLR "
+                f"{peak:.5f} kg/m2/s at {r['peak_mlr_time_s']:.0f} s; total loss "
+                f"{r['total_mass_loss_g']:.3f} g; worst QA {r['worst_qa']}"
+            )
+    if failed:
+        raise typer.Exit(code=1)
+
+
+def accept(
+    run: Annotated[str, typer.Argument(help="Bundle folder or known run id.")],
+    revision: Annotated[str, typer.Argument(help="The revision to accept.")],
+    project: ProjectOpt,
+) -> None:
+    """Make a revision the run's accepted result."""
+    try:
+        proj = Project.open(project)
+        run_id = _open_run(proj, run).run_id if (Path(run) / "manifest.json").is_file() else run
+        store = proj.revisions(run_id)
+        store.accept(revision, store.current())
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"{run_id}: revision {revision} accepted")
+
+
+def export(
+    target: Annotated[
+        str, typer.Argument(help="Bundle folder, known run id, or group id (red_oak/25kW_21O2).")
+    ],
+    project: ProjectOpt,
+    data: Annotated[
+        str | None,
+        typer.Option(
+            "--data",
+            help=f"Comma-separated tables. Runs: {', '.join(DATA['run'])}. "
+            f"Groups: {', '.join(DATA['group'])}. "
+            "Default: results (a group: average) unless --also is given.",
+        ),
+    ] = None,
+    formats: Annotated[
+        str,
+        typer.Option(
+            "--formats",
+            help=f"Comma-separated formats of the tables: {', '.join(FORMATS)}. "
+            "Every format holds the same columns.",
+        ),
+    ] = "excel,csv",
+    also: Annotated[
+        str,
+        typer.Option(
+            "--also",
+            help=f"Comma-separated other items. Runs: {', '.join(ALSO['run'])}. "
+            f"Groups: {', '.join(ALSO['group'])}.",
+        ),
+    ] = "",
+    revision: Annotated[
+        str | None, typer.Option("--revision", help="Revision to export (default: accepted).")
+    ] = None,
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", help="Folder (default: the project's exports/<run or group>)."),
+    ] = None,
+    video_start: Annotated[
+        float | None,
+        typer.Option("--video-start", help="Composite video: first exposure second (default -10)."),
+    ] = None,
+    video_end: Annotated[
+        float | None,
+        typer.Option("--video-end", help="Composite video: last exposure second (default: end)."),
+    ] = None,
+    video_speed: Annotated[
+        float, typer.Option("--video-speed", min=0.01, help="Composite video: 1 is real time.")
+    ] = 1.0,
+    as_json: JsonOpt = False,
+) -> None:
+    """Write a run's or a group's accepted (or a named) revision: tables, plots, reports.
+
+    With neither ``--data`` nor ``--also``, the results (a group: the average) as
+    Excel and CSV. The video
+    (``--also video``) renders the whole recording in real time by default, which
+    takes about 27 min for a 45 min run; ``--video-start``, ``--video-end`` and
+    ``--video-speed`` render a window or a time-lapse.
+    """
+
+    def split(value: str) -> list[str]:
+        return [n.strip() for n in value.split(",") if n.strip() and n.strip() != "none"]
+
+    chosen_formats, chosen_also = split(formats), split(also)
+
+    def default_tables(kind: str) -> list[str]:
+        return [] if chosen_also else list(DEFAULT_DATA[kind])
+
+    try:
+        proj = Project.open(project)
+        is_run = (Path(target) / "manifest.json").is_file() or proj.location(target) is not None
+        if is_run:
+            opened = _open_run(proj, target)
+            store = proj.revisions(opened.run_id)
+            rev_id = revision or store.current()
+            if rev_id is None:
+                raise CapaAnalyzeError(
+                    f"{opened.run_id} has no accepted revision; process it first."
+                )
+            result = Result(store.load(rev_id), opened)
+            folder = out or proj.exports_dir / opened.run_id
+            settings = VideoSettings(speed=video_speed, start_s=video_start, end_s=video_end)
+            tables = split(data) if data is not None else default_tables("run")
+            files = result.export(folder, tables, chosen_formats, chosen_also, video=settings)
+            written = [str(p) for p in files]
+        else:
+            group = proj.group(target)
+            store = proj.group_revisions(group.id)
+            rev_id = revision or store.current()
+            if rev_id is None:
+                raise CapaAnalyzeError(f"Group {group.id} has no average yet; run average first.")
+            group_result = GroupResult(store.load(rev_id), proj)
+            folder = out or proj.exports_dir / file_stem(group.id)
+            tables = split(data) if data is not None else default_tables("group")
+            files = group_result.export(folder, tables, chosen_formats, chosen_also)
+            written = [str(p) for p in files]
+    except (CapaAnalyzeError, OSError, ValueError) as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        typer.echo(json.dumps({"revision": rev_id, "files": written}, indent=2))
+        return
+    for path in written:
+        typer.echo(path)
+
+
+recipe_app = typer.Typer(help="Create, show, check and compare recipes.", no_args_is_help=True)
+
+
+def _recipe_data(path: Path) -> dict[str, Any]:
+    try:
+        return migrate(tomllib.loads(path.read_text(encoding="utf-8")))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise CapaAnalyzeError(f"{path} cannot be read: {exc}") from exc
+
+
+def _named(value: str) -> Recipe:
+    """A recipe from a file, or ``default`` for the defaults."""
+    if value == "default":
+        return resolve()
+    if value.startswith("preset:"):
+        raise CapaAnalyzeError(
+            f"There are no presets; compare with 'default' or a recipe file instead of {value}."
+        )
+    return resolve(_recipe_data(Path(value)))
+
+
+@recipe_app.command("init")
+def recipe_init(
+    project: ProjectOpt,
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing recipe.")] = False,
+) -> None:
+    """Write the project recipe (recipes/default.toml) from the defaults, every value listed."""
+    try:
+        proj = Project.open(project)
+        if proj.recipe_path.is_file() and not force:
+            raise CapaAnalyzeError(
+                f"{proj.recipe_path} exists; add --force to replace it with the defaults."
+            )
+        recipe = resolve()
+        header = (
+            "# capa-analyze recipe: the defaults, every value listed. Remove a line to take\n"
+            "# the default instead.\n"
+        )
+        path = proj.write_recipe(header + recipe.to_toml())
+    except (CapaAnalyzeError, OSError, KeyError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Wrote {path}")
+
+
+@recipe_app.command("show")
+def recipe_show(
+    project: Annotated[
+        Path | None, typer.Option("--project", "-p", help="Project whose recipe to show.")
+    ] = None,
+    run: Annotated[
+        str | None, typer.Option("--run", help="Include this run's override decisions.")
+    ] = None,
+) -> None:
+    """Print the fully resolved recipe (defaults, project recipe, run decisions)."""
+    try:
+        proj = Project.open(project) if project else None
+        if run is not None:
+            if proj is None:
+                raise CapaAnalyzeError("--run needs --project (decisions live in the project).")
+            recipe, _ = processing.run_recipe(proj, run)
+        else:
+            recipe = resolve(proj.recipe_data() if proj else None)
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(recipe.to_toml(), nl=False)
+
+
+@recipe_app.command("validate")
+def recipe_validate(
+    file: Annotated[Path, typer.Argument(help="A recipe file (whole or partial).")],
+) -> None:
+    """Check a recipe file; print what is wrong, or that it is valid."""
+    try:
+        raw = tomllib.loads(file.read_text(encoding="utf-8"))
+        recipe = resolve(_recipe_data(file))
+    except (CapaAnalyzeError, OSError, tomllib.TOMLDecodeError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"{file}: valid (schema {recipe.schema_version})")
+    for key in obsolete_keys(raw):
+        what = f"preset = {raw[key]!r}" if key == "preset" else f"[{key}]"
+        typer.echo(f"{file}: {what} is not used and is ignored.")
+
+
+@recipe_app.command("diff")
+def recipe_diff(
+    a: Annotated[str, typer.Argument(help="A recipe file, or default.")],
+    b: Annotated[str, typer.Argument(help="A recipe file, or default.")],
+    as_json: JsonOpt = False,
+) -> None:
+    """Show the settings that differ between two recipes."""
+    try:
+        ra, rb = _named(a), _named(b)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        typer.echo(
+            json.dumps([{"setting": p, "a": x, "b": y} for p, x, y in diff(ra, rb)], indent=2)
+        )
+        return
+    text = diff_text(ra, rb, a, b)
+    typer.echo(text if text else "The recipes are the same.")

@@ -1,0 +1,74 @@
+---
+description: The QA codes capa-analyze reports, what each means and what to do about it.
+---
+
+# QA codes
+
+Every step reports what it noticed as QA items: a stable code, a severity
+(`info`, `warning` or `error`), a message in plain words, and where it applies
+the value and the limit. Codes are never reused for another meaning. The run
+list and the Review workspace show the worst severity of a run.
+
+Codes reported by this version:
+
+| Code | Severity | Raised by | Means | What to do |
+|---|---|---|---|---|
+| `BUNDLE_NOT_SEALED` | error | bundle | The bundle has no `manifest.sha256` or its status is not `sealed`. It may still be recording, or capa stopped before finishing it. | Run `capa finalize <bundle>` on the acquisition PC. The bundle can be inspected but not processed until then. |
+| `BUNDLE_HASH_MISMATCH` | error | bundle | capa's own check at sealing time did not pass (`integrity.status` is not `ok`). | Run `capa-analyze verify --full` to see which files differ. |
+| `BUNDLE_FILE_MISSING` | warning | bundle | A file the seal or the manifest lists is not on disk, for example a copy made without the video. | Usually nothing: the other streams stay usable. Copy the file back if it is needed. |
+| `BUNDLE_EXTRA_FILES` | info | bundle | Files are present that no seal covers, such as photos copied in by hand. | To keep them with the run, [add them after the run](addenda.md); they are adopted where they are. |
+| `BUNDLE_SQLITE_SIDE_FILES` | info or warning | bundle | `-shm` or `-wal` files sit beside a sealed database: a program opened it without the immutable flag. Empty write-ahead logs hold no run data (`info`); a non-empty one may mean the database was changed (`warning`). | Nothing for `info`. For a `warning`, run `verify` and find which program wrote it. |
+| `BUNDLE_ADDENDUM_INVALID` | error | bundle | An addition after the run cannot be trusted: it cannot be read, it was written for another copy of the run, or it covers a recorded file. Its files are reported as extra. | Check where the addition came from; add a correct one if needed. |
+| `BUNDLE_IR_PACKED` | info | bundle | The IR file was replaced by a verified packed copy (`repack.json`). | Nothing; the run is read from the packed copy. |
+| `RUN_ABORTED` | warning | bundle | The run ended early (`run_status` `aborted` or `crashed`). | Check the record covers what you need before using it. |
+| `EVENT_CLOCK_MISMATCH` | warning | bundle | An event during the run has a run time and a wall time more than 1 s apart. Events logged while capa connects to the devices, before the run starts, always sit on another clock origin (12 to 243.5 s away in the current data); they are expected, not used and not reported. | Report it with the run id. |
+| `WINDOW_UNMATCHED` | warning | bundle | A method window has a start without an end or an end without a start. | Expected in an aborted run. Otherwise check the method's events. |
+| `CAMERA_NOT_RECORDED` | info | bundle | The recording plan left a camera out. | Nothing. |
+| `IR_FRAMES_WITHOUT_CLOCK` | warning | ir | Frames in the IR file have no clock row: more than two at the end, or any inside the record. They stay in the index and are left out of the analysis. One or two frames after the last clock row are normal as recording stops (3 of 19 files) and are not reported. | Check the frame clock file is complete. |
+| `IR_CLOCK_ROWS_WITHOUT_FRAME` | warning | ir | The frame clock names frames the file does not hold. | Check the IR file is complete (`verify --full`). |
+| `IR_CLOCK_GAPS` | warning | ir | A step in the frame clock longer than 0.2 s where the camera's frame counter does not jump, so frames arrived late. Shutter recalibrations (the counter jumps, about every 5 min) are in every recording; they are drawn on the timeline and not reported. | Treat frame times near the gap with care. |
+| `IR_COUNTER_MISMATCH` | warning | ir | The camera's frame counter skips where the frame clock has no gap. Frames and clock rows may not line up there. | Report it with the run id. |
+| `IR_TRUNCATED_RECORD` | warning | ir | The IR file ends inside a frame, as after a crash. The frames before it are usable. | Nothing, unless the missing end matters. |
+| `IR_PROFILE_UNQUALIFIED` | warning | ir | The recording is outside the profile the direct reader was checked for (camera, lens, range, size, Atlas version, compression). It opens as raw counts only. | Qualify the profile against the FLIR SDK before temperatures are offered for it. |
+| `ROI_MANUAL` | info | region counts | The region was drawn by a person; the message names who and why. | Nothing; it records the decision. |
+| `CONTACT_SWITCH_DEAD` | warning | exposure | The contact switch never closed, so the exposure window comes from the next source in the recipe (the outer-wall temperature: its first sharp rise and fall). | Check the window on the Mass & MLR plot; drag it if it is wrong. |
+| `EXPOSURE_SOURCES_DISAGREE` | warning | exposure | The heater removal seen in the outer-wall temperature is more than 2 s from the switch opening (on all 15 bundles so far it is 0.3 to 1.3 s after), the wall shows no removal at all, or the switch times fall outside the method's `move_on` and `move_off` steps. When the wall removal comes first (a switch stuck closed) the window ends there, as in production. | Look at the window on the Mass & MLR plot; set it by hand if needed. |
+| `EXPOSURE_MANUAL` | info | exposure | The exposure window was set by hand; the message names who and why. | Nothing; it records the decision. |
+| `OPERATOR_ACK_DELAY` | info | exposure | The operator acknowledged the heater-on prompt more than 5 s after the switch closed (1.7 to 2.75 s is usual). The window comes from the switch, never from the prompt. | Nothing, unless the delay hides a problem with the run. |
+| `MASS_GLITCHES_DROPPED` | info | mass | Balance spikes (isolated samples about 344 g high, with no status flag) were dropped by the production rule: more than 5 g from the running median of 51 samples. The message gives the count. | Nothing. Raw exports keep every sample. |
+| `TARE_FALLBACK_USED` | warning | mass | The method's `baseline` window is missing or holds 100 balance samples or fewer, so the tare is the mean of the 3 s ending 0.5 s before contact. In bundle runs that reads 15 to 47 mg high, because the heater is sliding over the chamber then. | Check the run's method steps; set a manual tare in the recipe if the fallback is wrong. |
+| `HEATER_STEP_FORCE` | info | mass | The balance stepped more than 0.15 g when the heater slid on or off (0.06 to 0.08 g is usual). The step is force on the balance, not mass; it is reported and never removed. | Look at the mass plot around contact and removal. |
+| `DRY_MASS_SOURCE` | warning | mass | The dry mass does not come from the specimen database: it comes from an addition after the run or from the bundle (typed at the rig), or there is none, in which case the record is not shifted to the dry mass. | Add the specimen's weighings to the specimen database. |
+| `DIAMETER_SOURCE` | info or warning | mass | Where the diameter came from, and what the bundle profile says. Info when it is the specimen database (or set by hand); warning for an addition, the bundle profile or a nominal value, because the diameter sets the area and so the mass loss rate (RO-70: profile +0.16 %, nominal −2.6 %). | For a warning, add a caliper reading to the specimen database. |
+| `SPECIMEN_BUNDLE_DIFFERS` | info | mass | The dry mass typed into the bundle differs from the specimen database's by more than 10 mg. The database value is used. | Nothing, unless the database is the one that is wrong. |
+| `MASS_FIT_DIAGNOSTICS` | warning | mass | A stored Bayesian mass fit (made by an earlier version) may not have converged: R-hat above 1.01, effective sample size below 400, or divergent transitions. | Process the run again (the analytic fit); report it with the run id. |
+| `MASS_CLOSURE` | warning | mass | The integrated mass loss rate times the area differs from the mass drop by more than 0.001 g. | Look at the mass and rate plots; report it with the run id. |
+| `MLR_NEGATIVE_AT_EDGE` | info | mass | The mass loss rate is negative in the last 30 s of the record, where the spline has the least data. It is flagged, not altered. | Nothing; take care with the last seconds of the curve. |
+| `TC_TIMING_MODE_UNKNOWN` | warning | thermocouples | The bundle's configuration does not say which timing mode the NI thermocouple channels used, so only the cold-junction correction is applied to the walls (the high-speed offsets are not). | Check the run's `config.toml`; report it with the run id. |
+| `IR_CAL_RANGE_MISMATCH` | error | ir | The IR file was recorded on another temperature range block than the calibration was fitted on (its factory constants differ). Temperatures would be wrong, so none are computed; production skipped such runs too (RO_70kW_250522_R59). | Nothing for this run; record on the 0 to 650 °C range. |
+| `IR_TEMPERATURE_SKIPPED` | warning | ir | The back-face temperature was not computed; the message says why (no IR camera, an unqualified recording profile, a missing input). | Follow the message. |
+| `IR_SATURATED_PIXELS` | warning | ir | Some ROI pixels sit at the camera's raw limits in some frames. | Check the hot frames; consider a higher range block for future runs. |
+| `ROI_DETECTED` | info | ir | The region was found automatically from the variance image (production's detector), with its centre, axes and pixel count. | Check it in the IR workspace; draw one if it is wrong. |
+| `ROI_DEGENERATE` | warning | ir | The ellipse fit was degenerate (a semi-axis under 10 px or under 1000 px) or failed, and the region is the circle of the largest high-variance blob. | Check the region in the IR workspace; draw one if it is wrong. |
+| `REGION_EMPTY` | warning | ir | The run's filter left no pixel of the region, so there is no back-face temperature; the message gives each step's share removed. | Adjust the filter's steps for the run on the IR tab, or choose another filter (`ir.filter.name`). See [Filters](filters.md). |
+| `FILTER_STEP_SKIPPED` | info | ir | A step of the run's filter did not apply, and the message says why (the heater moves after the judged record, too few frames after heater-off, the exposure shorter than the step's start). | Nothing, unless the step matters for this run. |
+| `ATMOSPHERE_FALLBACK` | warning | ir | The room sensors or the baseline window are missing, so the air and mirror temperature come from the inner wall over the first 10 s of exposure (production's fallback). | Type the room values into the recipe (`ir.radiometry.atmosphere.source = "manual"`). |
+| `EPS_OUTSIDE_LOOKUP` | info | ir | Some frames are hotter or colder than the emissivity lookup covers; the end value is used and the frames are flagged (`TC beyond eps lookup`), their σ not inflated. | Nothing; take care with those frames. |
+| `BACKGROUND_UNMEASURED` | info | ir | The reflected background comes from the fraction table for every frame (no band table), so every row is marked ambient unmeasured. | For production numbers, import the run's band table (File, Import band tables…, or `inputs import-band-tables`) and process the run again. |
+| `BACKGROUND_FALLBACK_FRAMES` | info | ir | The band table does not cover some frames (before contact, after its end); those use the fraction table and are marked ambient unmeasured. | Nothing; production does the same. |
+| `BACKGROUND_RECEIVER_DIFFERS` | warning | ir | The band table's view factors were traced for another region than the one used (a drawn region). | Regenerate the band table for this region, or use the detected region. |
+| `GROUP_ONE_RUN` | warning | average | The group has one run, so its average is that run and every standard error is NaN. | Add replicates, or report the run on its own. |
+| `GROUP_TRUNCATED` | info | average | The average stops with the shortest run; the seconds the longer runs have beyond it are not in it (production's rule). | Nothing, or set `replicates.length = "available"` to keep them with their run count. |
+| `GROUP_MEMBER_QA` | warning | average | A member's own QA has an error. | Open that run and check it before using the average; leave it out of the group if it is bad. |
+| `GROUP_RUN_EXCLUDED` | info | average | A person left a run of the group out; the message gives who and why. | Nothing. |
+
+## Retired codes
+
+Codes of earlier versions are never used again with another meaning. Results
+made before keep them as text.
+
+| Code | Meant |
+|---|---|
+| `SEGMENTATION_CAL_DIFFERS` | The masks were made with another calibration than the temperature. |
+| `OXYGEN_UNKNOWN` | The oxygen fraction was not recorded, so the attached-region rule was applied. |
+| `ATTACHED_FRACTION_LOW` | Under 30 % of the region stayed attached in some frames, which had no temperature. |

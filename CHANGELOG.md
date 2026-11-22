@@ -1,0 +1,95 @@
+# Changelog
+
+Notable changes to capa-analyze. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions come from
+git tags through hatch-vcs, so there is no version number to edit by hand.
+
+Changes that alter numbers a user would see (mass, mass loss rate,
+temperature, uncertainty) are listed under **Numbers** and name the recipe
+option that controls them.
+
+## Unreleased
+
+The first version.
+
+### Added
+
+- **Reading runs.** Opens capa run bundles (schema 2) without changing them:
+  the manifest, channels by role, events and method windows, cameras, and a
+  health report of the seal. SQLite files are opened read-only and immutable.
+  `capa-analyze inspect` and `verify`.
+- **IR frames without the vendor SDK.** Reads the recorded `.csq` file
+  directly, with a frame index of physical and timed frames and the clock
+  gaps. The counts equal the FLIR SDK's on 304 RO-70 frames. Atlas-compressed
+  files open with the `jpegls` extra, as raw counts only until such a
+  recording has been checked against the SDK.
+- **Mass and mass loss rate.** The exposure window from the contact switch
+  (the wall temperature when the switch is dead), despike, tare, the
+  reference shift to the dry mass, and an analytic P-spline whose band is
+  widened for the balance's correlated noise; the mass loss rate with its band
+  on a 1 s grid.
+- **Back-face temperature.** A dated instrument registry (camera response,
+  mirror reflectance, paint emissivity, thermocouple corrections, the rig),
+  shipped with the UMD CAPA snapshot. The region is detected or drawn by
+  hand, and a filter chooses which of its pixels count: `whole_circle` (every
+  pixel, the default), `bonded_region`, or a project's own. Each pixel is
+  solved through the mirror path with its own ε(T), against the run's band
+  table or the fraction table, with a Monte Carlo uncertainty.
+- **Projects and revisions.** Results live in a project folder as immutable
+  revisions that keep the exact recipe. The mass fit and the IR passes are
+  stored and reused while their inputs are unchanged. Per-run changes are kept
+  with who made them and when.
+- **Specimens.** A lab-wide specimen database of weighings, caliper readings,
+  conditioning, mounting and tests, with importers for a specimen registry
+  (`.toml`) and a samples workbook (`.xlsx`).
+- **Groups.** Replicate groups by material, flux, oxygen and thickness, runs
+  left out or put back, the group average with its standard error, and
+  `batch` to process and average a project.
+- **Exports.** A run's Results (one row per second), Balance (every reading)
+  and IR frames, and a group's Average, each as Excel, CSV or Parquet with the
+  same columns. `<run_id>_detailed.csv` and `averaged.csv` keep the columns the
+  research code reads. Also figures, one-page reports (HTML and PDF), IR
+  temperature maps with radial profiles, a composite video, and IR clips.
+- **Packed IR files.** A lossless copy of a run's IR file at about a quarter
+  of its size, checked against the seal before it is kept; the original can be
+  restored byte for byte. Runs read from the copy with the same numbers.
+  `capa-analyze ir pack | unpack | verify | info | clip`.
+- **Calibration.** `capa-analyze calibrate blackbody` and `calibrate
+  emissivity` write new dated registry entries, never changing an existing one.
+  `capa-analyze instrument init | list | show | check`.
+- **Additions after the run.** Photos, masses and notes go into the bundle in
+  their own sealed folder (`capa-analyze add`).
+- **CAPA Analyzer**, the desktop application: a run list with one processing
+  queue; Review, Mass & MLR, Channels, IR (with the filter panel), Video,
+  Compare, Export, Specimens and Instruments; one time cursor across the
+  run's tabs; changes from every tab collected and applied together.
+- **Command line and Python API**: `capa-analyze` and `capa_analyze.api`.
+- **Lab-PC installer**: a per-user install from a locked set of wheels
+  (`tools/installer/`).
+
+### Numbers
+
+The defaults reproduce production's numbers except for the following.
+
+- The back-face temperature is the mean temperature of every pixel of the
+  region (`ir.radiometry.quantity = "mean_pixel_temperature"`). Production
+  removed the region's cold holes first and inverted the region's mean signal
+  once. On RO-70 `TC back 1` differs from production's by a median of −0.40 K
+  (−2.1 to +0.5 K). `"temperature_of_mean_signal"` gives production's
+  quantity; where production found no cold hole in a frame, the temperature
+  and its σ are then production's.
+- The spatial part of the temperature's σ counts the camera's native pixels
+  (`ir.uncertainty.spatial_pixels = "native"`): the displayed image upsamples
+  them 2 × 2, so production's count understated it by half.
+  `tc_sigma_spatial_k` doubles (RO-70: a median of 0.054 to 0.108 K);
+  `tc_back_1_sigma_k`, dominated by the shared terms, moves by 0.03 %.
+  `"displayed"` gives production's.
+- The mass and mass loss rate bands are the analytic P-spline's, widened by
+  each run's noise factor (`mass.smooth.noise = "psd_band"`): ×1.04 to ×1.65
+  the plain analytic band on the red oak 25 kW runs and ×1.71 to ×2.32 on the
+  Douglas fir 30 kW runs, where production's Bayesian band was ×1.03 to ×1.50.
+  The curves are production's. Production's stored Bayesian draws still read
+  and give its band exactly.
+- Options that change numbers when switched on: `mass.smooth.grid =
+  "evaluate_spline"`, `mass.smooth.axis = "exposure_seconds"` (about 1e-9
+  relative on RO-70) and `ir.frames.precision = "float64"`.

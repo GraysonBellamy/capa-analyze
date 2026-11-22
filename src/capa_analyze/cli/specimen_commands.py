@@ -1,0 +1,237 @@
+"""``specimens``: the lab's specimen database from the command line."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from typing import Annotated, Any
+
+import typer
+
+from capa_analyze.app.settings import Settings, user_name
+from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.export.specimens_excel import export_specimens
+from capa_analyze.specimens import SpecimenDatabase
+from capa_analyze.specimens.entries import MeasurementEntry
+from capa_analyze.specimens.importers import import_registry, import_samples_workbook
+
+specimens_app = typer.Typer(
+    help="The lab's specimen database: weighings, dimensions, conditioning, tests.",
+    no_args_is_help=True,
+)
+
+DbOpt = Annotated[
+    Path | None,
+    typer.Option("--db", help="The specimen database folder (default: your default database)."),
+]
+JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+
+
+def _fail(exc: Exception) -> typer.Exit:
+    typer.echo(str(exc), err=True)
+    return typer.Exit(code=2)
+
+
+def _db(path: Path | None) -> SpecimenDatabase:
+    chosen = path or Settings().specimen_database()
+    if chosen is None:
+        raise CapaAnalyzeError(
+            "No specimen database given. Use --db, or set a default with "
+            '"capa-analyze specimens use FOLDER".'
+        )
+    return SpecimenDatabase.open(chosen)
+
+
+@specimens_app.command("init")
+def init(
+    folder: Annotated[Path, typer.Argument(help="A new, empty folder (a shared drive is fine).")],
+    name: Annotated[str, typer.Option("--name", help="A name for the database.")] = "lab",
+    use: Annotated[bool, typer.Option("--use/--no-use", help="Make it your default.")] = True,
+) -> None:
+    """Create a specimen database for red oak (RO) and Douglas fir (DF)."""
+    try:
+        db = SpecimenDatabase.create(folder, name, materials={"Red Oak": "RO", "Douglas Fir": "DF"})
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    if use:
+        Settings().set_specimen_database(db.root)
+    typer.echo(f"Created the specimen database {db.root}")
+
+
+@specimens_app.command("use")
+def use(folder: Annotated[Path, typer.Argument(help="A specimen database folder.")]) -> None:
+    """Make a specimen database your default."""
+    try:
+        db = SpecimenDatabase.open(folder)
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    Settings().set_specimen_database(db.root)
+    typer.echo(f"Default specimen database: {db.root}")
+
+
+@specimens_app.command("import")
+def import_(
+    file: Annotated[Path, typer.Argument(help="specimens.toml or a samples .xlsx workbook.")],
+    db: DbOpt = None,
+    material: Annotated[
+        str | None,
+        typer.Option("--material", help='Material of a workbook, such as "Red Oak".'),
+    ] = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Import a specimen registry (.toml) or samples workbook (.xlsx, needs the excel extra).
+
+    Importing again writes nothing new; changed values are reported, not added.
+    """
+    try:
+        database = _db(db)
+        if file.suffix.lower() == ".toml":
+            report = import_registry(database, file, by=user_name())
+        else:
+            if material is None:
+                raise CapaAnalyzeError('A workbook needs --material, such as --material "Red Oak".')
+            report = import_samples_workbook(database, file, material, by=user_name())
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    out = {
+        "written": len(report.written),
+        "skipped": len(report.skipped),
+        "problems": list(report.problems),
+    }
+    if as_json:
+        typer.echo(json.dumps(out, indent=2))
+        return
+    typer.echo(f"{out['written']} entries written, {out['skipped']} already there.")
+    for problem in report.problems:
+        typer.echo(f"  check: {problem}")
+
+
+def _row(s: Any) -> dict[str, Any]:
+    dry = s.dry_mass()
+    dia = s.diameter()
+    return {
+        "id": s.id,
+        "material": s.material,
+        "status": s.status,
+        "tags": list(s.tags),
+        "dry_mass_g": None if dry is None else dry.value,
+        "diameter_mm": None if dia is None else dia.value,
+        "runs": list(s.run_ids()),
+    }
+
+
+@specimens_app.command("list")
+def list_(
+    db: DbOpt = None,
+    material: Annotated[str | None, typer.Option("--material", help="Only this material.")] = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """List specimens with their status, dry mass and diameter."""
+    try:
+        database = _db(db)
+        rows = [
+            _row(s)
+            for s in database.specimens()
+            if material is None or s.material.lower() == material.lower()
+        ]
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        typer.echo(json.dumps(rows, indent=2))
+        return
+    for r in rows:
+        dry = "—" if r["dry_mass_g"] is None else f"{r['dry_mass_g']:.5f} g"
+        dia = "—" if r["diameter_mm"] is None else f"{r['diameter_mm']:.4f} mm"
+        typer.echo(f"{r['id']:<8} {r['status']:<12} {dry:>12} {dia:>12}  {', '.join(r['runs'])}")
+    for problem in database.problems:
+        typer.echo(f"check: {problem}", err=True)
+
+
+@specimens_app.command("show")
+def show(
+    specimen: Annotated[str, typer.Argument(help="Specimen id, such as RO-70.")],
+    db: DbOpt = None,
+    as_json: JsonOpt = False,
+) -> None:
+    """Show one specimen's history and derived values."""
+    try:
+        s = _db(db).get(specimen)
+    except (CapaAnalyzeError, OSError, KeyError) as exc:
+        raise _fail(exc) from exc
+    history = [
+        {
+            "id": r.id,
+            "active": r.active,
+            **r.entry.model_dump(mode="json", exclude={"schema_version"}),
+        }
+        for r in s.entries
+    ]
+    if as_json:
+        typer.echo(json.dumps({**_row(s), "entries": history}, indent=2, default=str))
+        return
+    row = _row(s)
+    typer.echo(f"{s.id}  {s.material}  {s.status}  tags: {', '.join(s.tags) or '—'}")
+    for label, derived in (("Dry mass", s.dry_mass()), ("Diameter", s.diameter())):
+        if derived is not None:
+            typer.echo(f"{label:<10} {derived.value} {derived.unit}  ({derived.rule})")
+    typer.echo(f"Runs       {', '.join(row['runs']) or '—'}")
+    for h in history:
+        mark = " " if h["active"] else "x"
+        what = h["kind"]
+        if what == "measurement":
+            what = f"{h['quantity']} of {h['item']}: {h['readings']} {h['unit']}"
+        typer.echo(f" {mark} {h.get('at') or '—'!s:<26} {what}  {h.get('note') or ''}")
+
+
+@specimens_app.command("log")
+def log(
+    specimen: Annotated[str, typer.Argument(help="Specimen id, such as RO-70.")],
+    quantity: Annotated[str, typer.Argument(help="mass, diameter, thickness or moisture_content.")],
+    readings: Annotated[list[float], typer.Argument(help="One or more readings.")],
+    item: Annotated[str, typer.Option("--item", help="What was measured.")] = "wood",
+    instrument: Annotated[
+        str | None, typer.Option("--instrument", help="Balance or caliper used.")
+    ] = None,
+    phase: Annotated[
+        str | None, typer.Option("--phase", help="preparation, before_test or after_test.")
+    ] = None,
+    on: Annotated[
+        str | None, typer.Option("--on", help="Date measured, YYYY-MM-DD (default: today).")
+    ] = None,
+    note: Annotated[str | None, typer.Option("--note", help="A note.")] = None,
+    db: DbOpt = None,
+) -> None:
+    """Log a measurement (one entry; repeats as several readings)."""
+    try:
+        database = _db(db)
+        entry = MeasurementEntry.model_validate(
+            {
+                "specimen": specimen,
+                "quantity": quantity,
+                "item": item,
+                "readings": tuple(readings),
+                "instrument": instrument,
+                "phase": phase,
+                "at": date.fromisoformat(on) if on else date.today(),
+                "note": note,
+                "by": user_name(),
+            }
+        )
+        written = database.add(entry)
+    except (CapaAnalyzeError, OSError, ValueError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Logged {quantity} of {item} for {specimen} ({written.id})")
+
+
+@specimens_app.command("export")
+def export(
+    file: Annotated[Path, typer.Argument(help="The workbook to write (.xlsx).")],
+    db: DbOpt = None,
+) -> None:
+    """Write the whole database to an Excel workbook (a view; the database stays the record)."""
+    try:
+        written = export_specimens(_db(db), file)
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Wrote {written[0]}")
