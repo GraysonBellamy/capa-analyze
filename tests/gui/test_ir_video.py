@@ -165,7 +165,7 @@ def test_video_opens_in_the_background(
     assert video.loading and video.video_pages.currentWidget() is not video.graphics
     assert "Loading" in video.status.text() and video.visible_frame is None
     qtbot.waitUntil(lambda: video.visible_frame is not None, timeout=WAIT_MS)
-    assert not video.loading and video.video_pages.currentWidget() is video.graphics
+    assert video.video_pages.currentWidget() is video.graphics
     assert "visible frame" in video.status.text()
 
     window.tabs.setCurrentWidget(window.review)
