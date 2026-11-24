@@ -42,8 +42,8 @@ repos:
           - "--ignore-words-list=capa,alicat,watlow,sartorius,nidaq,pyqtgraph,parquet,iso,nin,inout,zensical,arange,psplines,te"
           - "--skip=uv.lock,site/*"
 
-  # Local hooks run at pre-push so the per-commit loop stays fast.
-  # CI runs the same checks on every pull request.
+  # The same commands CI runs, on every commit: mypy checks the tests too, and
+  # its cache keeps it under a second after the first run.
   - repo: local
     hooks:
       - id: lint-imports
@@ -52,14 +52,12 @@ repos:
         language: system
         pass_filenames: false
         files: ^src/
-        stages: [pre-push]
       - id: mypy
         name: mypy (matches CI typecheck env)
         entry: uv run --frozen --group type --group test --extra gui mypy
         language: system
         pass_filenames: false
         files: ^(src|tests)/
-        stages: [pre-push]
 
 ci:
   autoupdate_schedule: monthly

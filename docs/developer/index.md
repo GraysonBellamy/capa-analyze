@@ -10,8 +10,11 @@ This page is the working manual: how to set up, what must pass, and where a piec
 
 ```sh
 uv sync --group dev --extra gui
-uv run pre-commit install --hook-type pre-commit --hook-type pre-push
+uv run pre-commit install
 ```
+
+The hook runs on every commit: formatting, lint, the layer rules and mypy,
+the same as CI. Only the tests are left for you to run.
 
 Add `--group docs` to build this site locally with `uv run zensical serve`.
 
