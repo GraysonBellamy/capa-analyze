@@ -152,6 +152,31 @@ def test_ir_and_video_workspaces(
     assert differences(before, snapshot(bundle)) == []
 
 
+def test_video_opens_in_the_background(
+    qtbot: QtBot, window: MainWindow, bundle_factory: BundleFactory
+) -> None:
+    """The Video tab switches at once and says the video is loading; the frame follows.
+    A video that cannot be read says why instead of loading for ever."""
+    assert window.open_bundle(bundle_factory(ir_frames=320, real_video=True))
+    qtbot.waitUntil(lambda: window.model.ir_ready, timeout=WAIT_MS)
+    video = window.video
+    window.tabs.setCurrentWidget(video)
+    assert window.tabs.currentWidget() is video
+    assert video.loading and video.video_pages.currentWidget() is not video.graphics
+    assert "Loading" in video.status.text() and video.visible_frame is None
+    qtbot.waitUntil(lambda: video.visible_frame is not None, timeout=WAIT_MS)
+    assert not video.loading and video.video_pages.currentWidget() is video.graphics
+    assert "visible frame" in video.status.text()
+
+    window.tabs.setCurrentWidget(window.review)
+    assert window.open_bundle(bundle_factory(run_id="2026-01-06_120000_SYN_RO-02"))
+    assert video.visible_frame is None
+    window.tabs.setCurrentWidget(video)
+    qtbot.waitUntil(lambda: not video.loading, timeout=WAIT_MS)
+    assert "cannot be read as a video" in video.loading_label.text()
+    assert video.loading_bar.isHidden() and video.visible_frame is None
+
+
 def test_ir_modes_without_statistic_images(
     qtbot: QtBot, window: MainWindow, bundle_factory: BundleFactory, tmp_path: Path
 ) -> None:
