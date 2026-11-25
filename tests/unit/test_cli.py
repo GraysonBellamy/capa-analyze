@@ -87,6 +87,20 @@ def test_an_unexpected_error_prints_one_line(
         main(["doctor", "--debug"])
 
 
+def test_output_to_a_code_page_does_not_stop(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+    import sys
+
+    raw = io.BytesIO()
+    stdout = io.TextIOWrapper(raw, encoding="cp1252")
+    monkeypatch.setattr(sys, "stdout", stdout)
+    with pytest.raises(SystemExit):
+        main(["version"])
+    print("rho is ρ")  # a character cp1252 lacks
+    stdout.flush()
+    assert raw.getvalue().decode("cp1252").endswith("rho is ?\n")
+
+
 def test_take_debug() -> None:
     from capa_analyze.cli.common import take_debug
 

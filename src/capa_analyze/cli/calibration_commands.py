@@ -123,7 +123,9 @@ def blackbody(
         sigma = d["sigma"].get(k)
         typer.echo(f"  {k:<3} {v:.4f}" + ("" if sigma is None else f" ± {sigma:.4f}"))
     if d["mirror"]:
-        typer.echo(f"Mirror ρ = {d['mirror']['rho']:.4f} ± {d['mirror']['sigma_rho']:.4f}")
+        typer.echo(
+            f"Mirror reflectance rho = {d['mirror']['rho']:.4f} ± {d['mirror']['sigma_rho']:.4f}"
+        )
     for f in outcome.files:
         typer.echo(f"Wrote {f}")
     for e in outcome.entries:

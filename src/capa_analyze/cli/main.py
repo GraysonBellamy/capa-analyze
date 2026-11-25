@@ -7,6 +7,7 @@ here, so this file stays a short dispatcher.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import platform
 import sys
@@ -193,6 +194,13 @@ def main(argv: list[str] | None = None) -> None:
     Args:
         argv: Arguments without the program name. Defaults to ``sys.argv[1:]``.
     """
+    # Output redirected to a file on Windows uses the code page, which lacks some
+    # characters (Greek letters, say): print a stand-in rather than stop.
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            with contextlib.suppress(ValueError, OSError):
+                reconfigure(errors="replace")
     debug, args = common.take_debug(list(sys.argv[1:] if argv is None else argv))
     common.DEBUG = common.DEBUG or debug
     try:
