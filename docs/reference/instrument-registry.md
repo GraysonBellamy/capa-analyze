@@ -59,7 +59,7 @@ longer gives the same entries.
 
 ## In CAPA Analyzer
 
-Instruments, Instrument registry (or the Instruments tab) shows the registry
+View, Instrument registry (or the Instruments tab) shows the registry
 the open project uses: every entry with its kind, its two dates and its
 digest, and the selected entry's file. Without a project, or with a project
 that has no registry of its own, it is the package's registry and read only;

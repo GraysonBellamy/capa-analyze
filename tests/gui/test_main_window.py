@@ -23,7 +23,10 @@ def test_menus_exist(qtbot: QtBot) -> None:
     window = MainWindow()
     qtbot.addWidget(window)
     titles = [action.text() for action in window.menuBar().actions()]
-    assert titles == ["&File", "&Edit", "&View", "&Specimens", "&Instruments", "&Help"]
+    assert titles == ["&File", "&Edit", "&View", "&Run", "&Help"]
+    # What acts on the open run, or the project, is greyed until there is one.
+    assert not window.add_action.isEnabled() and not window.pack_action.isEnabled()
+    assert not window.export_action.isEnabled()
 
 
 def test_plots_take_the_window_colours(qtbot: QtBot) -> None:

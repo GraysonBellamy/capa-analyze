@@ -11,19 +11,17 @@ Mass & MLR tab and the region on the IR tab; changes collect in the bar above
 the tabs and are applied together. A new run is processed from here (or from
 the bar) with the detected window and region.
 
-Dialogs are opened through small methods (``ask_export_folder`` and friends)
-so tests can answer them.
+Dialogs are opened through small methods (``ask_addition`` and friends) so
+tests can answer them. Export opens the Export tab with the run chosen.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
 import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -51,9 +49,11 @@ class ReviewWorkspace(QWidget):
     Signals:
         processRequested: Process was pressed (the window asks for a project
             if needed, then applies the changes and processes the run).
+        exportRequested: Export was pressed (the Export tab opens with this run).
     """
 
     processRequested = Signal()
+    exportRequested = Signal()
 
     def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -111,9 +111,11 @@ class ReviewWorkspace(QWidget):
         self.process_button.setEnabled(False)
         self.process_button.clicked.connect(self.processRequested)
         self.export_button = QPushButton("Export…")
-        self.export_button.setToolTip("Write the results, one row per second, as Excel and CSV")
+        self.export_button.setToolTip(
+            "Choose what to export, with this run chosen: tables, formats, plots and report"
+        )
         self.export_button.setEnabled(False)
-        self.export_button.clicked.connect(self.request_export)
+        self.export_button.clicked.connect(self.exportRequested)
         note = QLabel(
             "To change the exposure window or the smoothing, use the Mass & MLR tab; to change "
             "the region, the IR tab. Changes are listed above the tabs and applied together. "
@@ -230,18 +232,6 @@ class ReviewWorkspace(QWidget):
 
     # Actions
 
-    def request_export(self) -> None:
-        """Ask for a folder and write the export files."""
-        folder = self.ask_export_folder(self.model.default_export_folder())
-        if folder is None:
-            return
-        try:
-            files = self.model.export(folder)
-        except CapaAnalyzeError as exc:
-            self.show_error("Export failed", str(exc))
-            return
-        self.show_info("Export written", "\n".join(str(p) for p in files))
-
     def request_pack(self) -> None:
         """Ask, then pack the open run's IR file beside the original as a job."""
         if not self.model.has_run:
@@ -293,13 +283,6 @@ class ReviewWorkspace(QWidget):
             "the original stays; it can be removed later from the command line "
             "(capa-analyze ir pack --replace). About two minutes for a 45 min run.",
         )
-
-    def ask_export_folder(self, start: Path | None) -> Path | None:
-        """A folder to export into, or None."""
-        path = QFileDialog.getExistingDirectory(
-            self, "Export into folder", str(start.parent if start else Path.home())
-        )
-        return Path(path) if path else None
 
     def ask_keep_mine(self, message: str) -> bool:
         """After a conflict: keep this result over the other person's?"""

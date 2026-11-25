@@ -220,15 +220,22 @@ def test_process_and_export_leave_the_bundle_unchanged(
     project = Project.open(tmp_path / "project")
     assert project.overrides.load(window.model.session.run.run_id)[0] is None  # type: ignore[union-attr]
 
-    out = tmp_path / "exports"
-    out.mkdir()
-    monkeypatch.setattr(review, "ask_export_folder", lambda start: out)
-    shown: list[str] = []
-    monkeypatch.setattr(review, "show_info", lambda title, message: shown.append(message))
+    # Export opens the Export tab with this run chosen: one way to export.
     review.export_button.click()
-    # The legacy CSV and the workbook, each with provenance.
-    assert len(list(out.iterdir())) == 4
-    assert shown and "_detailed.csv" in shown[0] and ".xlsx" in shown[0]
+    exports = window.exports
+    assert window.tabs.currentWidget() is exports
+    target = exports.target()
+    assert target is not None and target.kind == "run"
+    out = tmp_path / "exports"
+    exports.folder.setText(str(out))
+    exports.set_chosen(data=["results"], formats=["excel", "csv"], also=[])
+    exports.start_export()
+    qtbot.waitUntil(lambda: not window.export_model.busy, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: "Wrote" in exports.status.text(), timeout=10_000)
+    names = [p.name for p in out.iterdir()]
+    assert any(n.endswith("_detailed.csv") for n in names) and any(
+        n.endswith(".xlsx") for n in names
+    )
 
     window.close()
     assert differences(before, snapshot(bundle)) == []

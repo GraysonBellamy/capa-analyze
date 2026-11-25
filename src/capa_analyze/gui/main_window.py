@@ -176,6 +176,8 @@ class MainWindow(QMainWindow):
         self.review.processRequested.connect(self.apply_changes)
         self.mass.showFindingsRequested.connect(self.show_findings)
         self.mass.processRequested.connect(self.apply_changes)
+        self.review.exportRequested.connect(self.show_export)
+        self.mass.exportRequested.connect(self.show_export)
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -254,14 +256,9 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         self.export_action = QAction("&Export…", self)
         self.export_action.setShortcut("Ctrl+E")
-        self.export_action.triggered.connect(self.review.request_export)
+        self.export_action.setStatusTip("Choose what to export on the Export tab")
+        self.export_action.triggered.connect(self.show_export)
         file_menu.addAction(self.export_action)
-        self.add_action = QAction("&Add photos, masses or notes…", self)
-        self.add_action.triggered.connect(self.review.request_addition)
-        file_menu.addAction(self.add_action)
-        self.pack_action = QAction("&Pack IR file…", self)
-        self.pack_action.triggered.connect(self.review.request_pack)
-        file_menu.addAction(self.pack_action)
         file_menu.addSeparator()
         quit_action = QAction("&Quit", self)
         quit_action.setShortcut("Ctrl+Q")
@@ -284,15 +281,25 @@ class MainWindow(QMainWindow):
         refresh.setShortcut(QKeySequence.StandardKey.Refresh)
         refresh.triggered.connect(self.runs_model.refresh)
         view_menu.addAction(refresh)
-
-        specimens_menu = self.menuBar().addMenu("&Specimens")
+        view_menu.addSeparator()
         self.specimens_action = QAction("&Specimen database", self)
         self.specimens_action.triggered.connect(self.show_specimens)
-        specimens_menu.addAction(self.specimens_action)
-        instruments_menu = self.menuBar().addMenu("&Instruments")
+        view_menu.addAction(self.specimens_action)
         self.instruments_action = QAction("&Instrument registry", self)
         self.instruments_action.triggered.connect(self.show_instruments)
-        instruments_menu.addAction(self.instruments_action)
+        view_menu.addAction(self.instruments_action)
+
+        # What acts on the open run, greyed until one is open.
+        run_menu = self.menuBar().addMenu("&Run")
+        self.add_action = QAction("&Add photos, masses or notes…", self)
+        self.add_action.setStatusTip("Keep things made after the test with the run")
+        self.add_action.triggered.connect(self.review.request_addition)
+        run_menu.addAction(self.add_action)
+        self.pack_action = QAction("&Pack IR file…", self)
+        self.pack_action.setStatusTip("Write a lossless packed copy of the IR file into the run")
+        self.pack_action.triggered.connect(self.review.request_pack)
+        run_menu.addAction(self.pack_action)
+        self._enable_run_actions()
 
         help_menu = self.menuBar().addMenu("&Help")
         for text, slot, tip in (
@@ -392,11 +399,22 @@ class MainWindow(QMainWindow):
     def _enable_run_tabs(self, on: bool) -> None:
         for widget in self._run_tabs():
             self._enable_tab(widget, on, "Open a run to use this tab (File, Open run)")
+        self._enable_run_actions()
+
+    def _enable_run_actions(self) -> None:
+        """Grey what acts on the open run until one is open, and Export until a project is."""
+        if not hasattr(self, "add_action"):
+            return  # the menus are built after the tabs
+        has_run = self.model.has_run
+        for action in (self.add_action, self.pack_action):
+            action.setEnabled(has_run)
+        self.export_action.setEnabled(self.model.has_project())
 
     def _enable_project_tabs(self) -> None:
         on = self.model.has_project()
         for widget in self._project_tabs():
             self._enable_tab(widget, on, "Open a project to use this tab (File, Open project)")
+        self._enable_run_actions()
 
     def _enable_tab(self, widget: QWidget, on: bool, why_not: str) -> None:
         """Grey a tab or not; a greyed tab says on hover what it needs."""
@@ -413,6 +431,22 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.main_page)
         if self.model.session.run is None:
             self.tabs.setCurrentWidget(self.compare)
+
+    def show_export(self) -> None:
+        """The one way to export: the Export tab, with the open run chosen."""
+        if not self.model.has_project():
+            self.show_error(
+                "Nothing to export yet",
+                "Exports are made from a project's results. Open a project, or process a "
+                "run, first.",
+            )
+            return
+        self.pages.setCurrentWidget(self.main_page)
+        self.exports.load()
+        run = self.model.session.run
+        if run is not None:
+            self.exports.choose("run", run.run_id)
+        self.tabs.setCurrentWidget(self.exports)
 
     def show_findings(self) -> None:
         """Show the open run's findings, on Review."""

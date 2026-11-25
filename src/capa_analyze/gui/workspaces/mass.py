@@ -9,7 +9,7 @@ way, spikes included), the contact closure, the method steps, the mass band
 and a finite-difference comparison of the rate.
 
 Right: the smoothing controls (segments, and in Advanced the output
-grid and the spline axis), the exposure window, Export and the readout
+grid and the spline axis), the exposure window, Export (to the Export tab) and the readout
 (closure, peak, total loss, sources), and how many findings the result has,
 with a link to the list on Review.
 
@@ -111,10 +111,12 @@ class MassWorkspace(QWidget):
     Signals:
         showFindingsRequested: The user wants to read the findings (on Review).
         processRequested: Process was pressed (shown before the run has a result).
+        exportRequested: Export was pressed (the Export tab opens with this run).
     """
 
     showFindingsRequested = Signal()
     processRequested = Signal()
+    exportRequested = Signal()
 
     def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -317,9 +319,11 @@ class MassWorkspace(QWidget):
         self.reset_window_button.clicked.connect(self.request_reset_window)
         wform.addRow(self.reset_window_button)
 
-        self.export_button = QPushButton("Export CSV and Excel…")
-        self.export_button.setToolTip("Write the results, one row per second, as Excel and CSV")
-        self.export_button.clicked.connect(self.request_export)
+        self.export_button = QPushButton("Export…")
+        self.export_button.setToolTip(
+            "Choose what to export, with this run chosen: tables, formats, plots and report"
+        )
+        self.export_button.clicked.connect(self.exportRequested)
         self.status = QLabel("Not processed yet.")
         self.status.setWordWrap(True)
         self.readout = QLabel("")
@@ -667,26 +671,7 @@ class MassWorkspace(QWidget):
         """Go back to the detected window (listed with the changes; applied with them)."""
         self.model.use_detected_window()
 
-    def request_export(self) -> None:
-        """Write the accepted result's results, one row per second, as Excel and CSV."""
-        folder = self.ask_export_folder()
-        if folder is None:
-            return
-        try:
-            files = self.model.export(folder)
-        except CapaAnalyzeError as exc:
-            self.show_error("Export failed", str(exc))
-            return
-        self.show_info("Export written", "\n".join(str(p) for p in files))
-
     # Dialogs (small methods so tests can answer them)
-
-    def ask_export_folder(self) -> Any:
-        """A folder to export into, or None."""
-        parent = self.window()
-        review = getattr(parent, "review", None)
-        start = self.model.default_export_folder()
-        return None if review is None else review.ask_export_folder(start)
 
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""

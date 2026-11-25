@@ -699,24 +699,6 @@ class RunModel(QObject):
         self.runChanged.emit()
         return record.id
 
-    def export(self, folder: Path | None = None) -> list[Path]:
-        """Write the accepted result's results table as Excel and CSV.
-
-        Raises:
-            CapaAnalyzeError: No accepted result, or one without a mass result.
-        """
-        if self.has_result() and self.mass_result() is None:
-            raise CapaAnalyzeError(
-                "This result has no mass loss rate to export. Process the run again."
-            )
-        return self.session.export_as(folder)
-
-    def default_export_folder(self) -> Path | None:
-        """Where exports go by default."""
-        if self.session.project is None or self.session.run is None:
-            return None
-        return self.session.project.exports_dir / self.session.run.run_id
-
     def close(self) -> None:
         """Stop background work and close the session."""
         self._stop_ir_thread()

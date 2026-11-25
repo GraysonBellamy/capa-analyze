@@ -266,7 +266,7 @@ Keys look like `workbook:RO-70/Diam. (mm)`.
 
 ## Working with the database
 
-- **CAPA Analyzer**: the Specimens tab (also from the Specimens menu without a run open)
+- **CAPA Analyzer**: the Specimens tab (also from View, Specimen database, without a run open)
   lists the specimens with their derived dry mass and diameter, shows each
   one's history, and logs measurements, weighing sessions over several
   specimens, conditioning steps, mounting, photos and notes. A correction of a

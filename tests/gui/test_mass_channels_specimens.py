@@ -102,10 +102,14 @@ def test_open_process_check_window_and_export_without_a_shell(
     assert not window.model.changes and mass.window_state.text() == "From: set by hand"
 
     out = tmp_path / "exports"
-    monkeypatch.setattr(mass, "ask_export_folder", lambda: out)
-    shown: list[str] = []
-    monkeypatch.setattr(mass, "show_info", lambda title, message: shown.append(message))
     mass.export_button.click()
+    exports = window.exports
+    assert window.tabs.currentWidget() is exports
+    exports.folder.setText(str(out))
+    exports.set_chosen(data=["results"], formats=["excel", "csv"], also=[])
+    exports.start_export()
+    qtbot.waitUntil(lambda: not window.export_model.busy, timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: "Wrote" in exports.status.text(), timeout=10_000)
     xlsx = next(out.glob("*.xlsx"))
     assert load_workbook(xlsx).sheetnames == ["Summary", "Results", "QA", "Columns"]
     assert any(p.name.endswith("_detailed.csv") for p in out.iterdir())

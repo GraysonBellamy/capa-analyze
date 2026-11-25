@@ -12,7 +12,7 @@ the bundle.
 ## In CAPA Analyzer
 
 Open the run, then press **Add photos, masses or notes…** under the run facts
-(or File, Add photos, masses or notes…). Add any of the following, with an
+(or Run, Add photos, masses or notes…). Add any of the following, with an
 optional one-line reason:
 
 - files to copy in, such as photos from a phone;
