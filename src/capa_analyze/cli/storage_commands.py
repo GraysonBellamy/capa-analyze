@@ -161,7 +161,10 @@ def unpack(
     camera: CameraOpt = "ir_cam0",
     remove_packed: Annotated[
         bool,
-        typer.Option("--remove-packed", help="Also delete the packed copy and its record."),
+        typer.Option(
+            "--remove-packed",
+            help="Also delete the packed copy and its record, once the original matches the seal.",
+        ),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:
