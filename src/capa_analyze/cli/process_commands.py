@@ -114,6 +114,10 @@ def process(
 
     Progress goes to stderr, a line per stage and one as each run finishes; the
     results go to stdout. Exits non-zero if any run failed.
+
+    Example:
+
+        capa-analyze process RO-70 RO-71 -p ~/capa-analysis
     """
     try:
         proj = Project.open(project)
@@ -166,7 +170,12 @@ def accept(
     ],
     project: ProjectOpt,
 ) -> None:
-    """Make a revision the run's accepted result."""
+    """Make a revision the run's accepted result.
+
+    Example:
+
+        capa-analyze accept RO-70 2026-11-25T141440_0160d3 -p ~/capa-analysis
+    """
     try:
         proj = Project.open(project)
         run_id = common.known_run_id(proj, run)
@@ -182,7 +191,12 @@ def revisions(
     project: ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
-    """List a run's revisions, oldest first, with their findings and which is accepted."""
+    """List a run's revisions, oldest first, with their findings and which is accepted.
+
+    Example:
+
+        capa-analyze revisions RO-70 -p ~/capa-analysis
+    """
     try:
         proj = Project.open(project)
         run_id = common.known_run_id(proj, run)
@@ -285,6 +299,11 @@ def export(
     takes about 27 min for a 45 min run; ``--video-start``, ``--video-end`` and
     ``--video-speed`` render a window or a time-lapse. Files of the same name in
     the folder are replaced, and each one replaced is marked so.
+
+    Examples:
+
+        capa-analyze export RO-70 -p ~/capa-analysis
+        capa-analyze export red_oak/25kW_21O2 -p ~/capa-analysis --also plots,report
     """
 
     def split(value: str) -> list[str]:
@@ -364,7 +383,11 @@ def export(
         typer.echo(f"{n} file{'s' if n != 1 else ''} replaced an earlier export of the same name.")
 
 
-recipe_app = typer.Typer(help="Create, show, check and compare recipes.", no_args_is_help=True)
+recipe_app = typer.Typer(
+    rich_markup_mode="markdown",
+    help="Create, show, check and compare recipes.",
+    no_args_is_help=True,
+)
 
 
 def _recipe_data(path: Path) -> dict[str, Any]:
@@ -390,7 +413,12 @@ def recipe_init(
     project: ProjectOpt,
     force: Annotated[bool, typer.Option("--force", help="Replace an existing recipe.")] = False,
 ) -> None:
-    """Write the project recipe (recipes/default.toml) from the defaults, every value listed."""
+    """Write the project recipe (recipes/default.toml) from the defaults, every value listed.
+
+    Example:
+
+        capa-analyze recipe init -p ~/capa-analysis
+    """
     try:
         proj = Project.open(project)
         if proj.recipe_path.is_file() and not force:
@@ -417,7 +445,12 @@ def recipe_show(
         str | None, typer.Option("--run", help="Include this run's override decisions.")
     ] = None,
 ) -> None:
-    """Print the fully resolved recipe (defaults, project recipe, run decisions)."""
+    """Print the fully resolved recipe (defaults, project recipe, run decisions).
+
+    Example:
+
+        capa-analyze recipe show -p ~/capa-analysis --run RO-70
+    """
     try:
         proj = Project.open(project) if project else None
         if run is not None:
@@ -435,7 +468,12 @@ def recipe_show(
 def recipe_validate(
     file: Annotated[Path, typer.Argument(help="A recipe file (whole or partial).")],
 ) -> None:
-    """Check a recipe file; print what is wrong, or that it is valid."""
+    """Check a recipe file; print what is wrong, or that it is valid.
+
+    Example:
+
+        capa-analyze recipe validate ~/capa-analysis/recipes/default.toml
+    """
     try:
         raw = tomllib.loads(file.read_text(encoding="utf-8"))
         recipe = resolve(_recipe_data(file))
@@ -453,7 +491,12 @@ def recipe_diff(
     b: Annotated[str, typer.Argument(help="A recipe file, or default.")],
     as_json: JsonOpt = False,
 ) -> None:
-    """Show the settings that differ between two recipes."""
+    """Show the settings that differ between two recipes.
+
+    Example:
+
+        capa-analyze recipe diff default my-recipe.toml
+    """
     try:
         ra, rb = _named(a), _named(b)
     except CapaAnalyzeError as exc:

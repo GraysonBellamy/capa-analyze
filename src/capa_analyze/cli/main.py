@@ -25,10 +25,33 @@ from capa_analyze.cli.specimen_commands import specimens_app
 from capa_analyze.cli.storage_commands import ir_app
 from capa_analyze.core.errors import MissingCapabilityError
 
+USUAL_ORDER = """Analysis of CAPA run bundles: mass loss rate and back-face temperature, with
+their uncertainty.
+
+The usual order, with the results kept in a project folder:
+
+    capa-analyze project init ~/capa-analysis
+    capa-analyze project add <folder of run bundles> -p ~/capa-analysis
+    capa-analyze batch -p ~/capa-analysis
+    capa-analyze project status -p ~/capa-analysis
+    capa-analyze export <run or group> -p ~/capa-analysis
+
+batch processes each run that needs it and averages each group. Set
+CAPA_ANALYZE_PROJECT to the project folder to leave out -p. Each command has
+its own --help, with an example.
+"""
+
+RESULTS = "Runs and results"
+BUNDLE = "One run's bundle"
+LAB = "Lab data"
+INSTALL = "This install"
+
 app = typer.Typer(
+    rich_markup_mode="markdown",
     name="capa-analyze",
-    help=f"Analysis of CAPA run bundles.\n\ncapa-analyze {__version__}",
+    help=f"{USUAL_ORDER}\ncapa-analyze {__version__}",
     no_args_is_help=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
 )
 
 
@@ -62,13 +85,16 @@ def _root(
         common.DEBUG = True
 
 
-@app.command()
 def version() -> None:
-    """Print the capa-analyze version."""
+    """Print the capa-analyze version.
+
+    Example:
+
+        capa-analyze version
+    """
     typer.echo(f"capa-analyze {__version__}")
 
 
-@app.command()
 def doctor(
     as_json: Annotated[
         bool, typer.Option("--json", help="Print the report as JSON for scripts.")
@@ -105,7 +131,6 @@ def doctor(
             typer.echo(f"           {c.remedy}")
 
 
-@app.command()
 def gui(
     path: Annotated[
         Path | None,
@@ -114,7 +139,12 @@ def gui(
         ),
     ] = None,
 ) -> None:
-    """Open the CAPA Analyzer desktop application."""
+    """Open the CAPA Analyzer desktop application.
+
+    Example:
+
+        capa-analyze gui ~/capa-analysis
+    """
     try:
         capabilities.require("gui")
     except MissingCapabilityError as exc:
@@ -125,23 +155,28 @@ def gui(
     raise typer.Exit(code=run_gui(open_path=path))
 
 
-app.command()(bundle_commands.inspect)
-app.command()(bundle_commands.verify)
-app.command()(bundle_commands.add)
-app.command()(process_commands.process)
-app.command()(process_commands.accept)
-app.command()(process_commands.revisions)
-app.command()(process_commands.export)
-app.command("average")(campaign_commands.average_command)
-app.command("batch")(campaign_commands.batch_command)
-app.add_typer(campaign_commands.project_app, name="project")
-app.add_typer(campaign_commands.group_app, name="group")
-app.add_typer(recipe_app, name="recipe")
-app.add_typer(specimens_app, name="specimens")
-app.add_typer(instrument_app, name="instrument")
-app.add_typer(inputs_app, name="inputs")
-app.add_typer(ir_app, name="ir")
-app.add_typer(calibrate_app, name="calibrate")
+# In the order of use, under four headings. Typer lists a heading that holds only
+# command groups (Lab data) after those that hold commands.
+app.add_typer(campaign_commands.project_app, name="project", rich_help_panel=RESULTS)
+app.command("batch", rich_help_panel=RESULTS)(campaign_commands.batch_command)
+app.command(rich_help_panel=RESULTS)(process_commands.process)
+app.command("average", rich_help_panel=RESULTS)(campaign_commands.average_command)
+app.command(rich_help_panel=RESULTS)(process_commands.export)
+app.command(rich_help_panel=RESULTS)(process_commands.revisions)
+app.command(rich_help_panel=RESULTS)(process_commands.accept)
+app.add_typer(campaign_commands.group_app, name="group", rich_help_panel=RESULTS)
+app.add_typer(recipe_app, name="recipe", rich_help_panel=RESULTS)
+app.command(rich_help_panel=BUNDLE)(bundle_commands.inspect)
+app.command(rich_help_panel=BUNDLE)(bundle_commands.verify)
+app.command(rich_help_panel=BUNDLE)(bundle_commands.add)
+app.add_typer(ir_app, name="ir", rich_help_panel=BUNDLE)
+app.add_typer(specimens_app, name="specimens", rich_help_panel=LAB)
+app.add_typer(instrument_app, name="instrument", rich_help_panel=LAB)
+app.add_typer(inputs_app, name="inputs", rich_help_panel=LAB)
+app.add_typer(calibrate_app, name="calibrate", rich_help_panel=LAB)
+app.command(rich_help_panel=INSTALL)(gui)
+app.command(rich_help_panel=INSTALL)(doctor)
+app.command(rich_help_panel=INSTALL)(version)
 
 
 def main(argv: list[str] | None = None) -> None:

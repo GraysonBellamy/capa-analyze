@@ -95,6 +95,35 @@ def test_take_debug() -> None:
     assert take_debug(["add", "--", "--debug"]) == (False, ["add", "--", "--debug"])
 
 
+def _commands(group: object, prefix: tuple[str, ...] = ()) -> list[tuple[str, ...]]:
+    """Every leaf command of the command line, as its words."""
+    out: list[tuple[str, ...]] = []
+    for name, command in getattr(group, "commands", {}).items():
+        if hasattr(command, "commands"):
+            out += _commands(command, (*prefix, name))
+        else:
+            out.append((*prefix, name))
+    return out
+
+
+def test_the_help_shows_the_usual_order_and_each_command_an_example() -> None:
+    import typer
+
+    top = runner.invoke(app, ["-h"])
+    assert top.exit_code == 0
+    assert "The usual order" in top.output and "capa-analyze batch -p" in top.output
+    for heading in ("Runs and results", "One run's bundle", "Lab data", "This install"):
+        assert heading in top.output
+    no_example = []
+    for words in _commands(typer.main.get_command(app)):
+        if words in {("doctor",), ("calibrate", "emissivity")}:
+            continue
+        text = runner.invoke(app, [*words, "--help"]).output
+        if "Example" not in text:
+            no_example.append(" ".join(words))
+    assert no_example == []
+
+
 def test_errors_are_described_in_words() -> None:
     from typing import Literal
 

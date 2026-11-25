@@ -60,7 +60,12 @@ def inspect(
         ),
     ] = True,
 ) -> None:
-    """Show run facts, channels, windows, health and capabilities of a bundle."""
+    """Show run facts, channels, windows, health and capabilities of a bundle.
+
+    Example:
+
+        capa-analyze inspect D:/runs/2026-10-27_141500_RO-70
+    """
     try:
         report = inspect_run(bundle, frames=frames)
     except (CapaAnalyzeError, OSError) as exc:
@@ -191,6 +196,10 @@ def verify(
 
     Exit code 0 when sealed and every checked file matches with none missing,
     1 otherwise, 2 when the bundle cannot be read.
+
+    Example:
+
+        capa-analyze verify D:/runs/2026-10-27_141500_RO-70 --full
     """
     # Progress only on a terminal, and only once the check has run 5 s: a quick
     # verify (about a second) prints none, and a piped report stays clean.
@@ -286,6 +295,10 @@ def add(
 
     The recording's files and seal are not touched. The addition goes into its
     own sealed folder, addenda/<id>/, which verify checks.
+
+    Example:
+
+        capa-analyze add D:/runs/2026-10-27_141500_RO-70 --file residue.jpg --measure "residue mass=4.1234 g" --reason "weighed after cooling"
     """
     try:
         run = Run.open(bundle)

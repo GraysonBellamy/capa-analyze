@@ -14,10 +14,15 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
 instrument_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="The instrument registry: camera fits, mirror, emissivity, thermocouples, rig.",
     no_args_is_help=True,
 )
-inputs_app = typer.Typer(help="Inputs imported into a project (band tables).", no_args_is_help=True)
+inputs_app = typer.Typer(
+    rich_markup_mode="markdown",
+    help="Inputs imported into a project (band tables).",
+    no_args_is_help=True,
+)
 
 RegOpt = Annotated[
     Path | None,
@@ -33,7 +38,12 @@ _fail = common.fail
 
 @instrument_app.command("list")
 def list_(registry: RegOpt = None, as_json: JsonOpt = False) -> None:
-    """List the registry's entries."""
+    """List the registry's entries.
+
+    Example:
+
+        capa-analyze instrument list
+    """
     try:
         rows = app_inputs.registry_rows(app_inputs.registry(registry))
     except CapaAnalyzeError as exc:
@@ -66,6 +76,10 @@ def init(
     With --project the project's runs are processed with it. The copy holds the
     same entries, so no result moves until an entry is added that applies to a
     run.
+
+    Example:
+
+        capa-analyze instrument init -p ~/capa-analysis
     """
     try:
         if folder is None and project is None:
@@ -91,7 +105,12 @@ def show(
     entry: Annotated[str, typer.Argument(help="Entry id, such as mirror/2026-10-12.")],
     registry: RegOpt = None,
 ) -> None:
-    """Print one entry's file."""
+    """Print one entry's file.
+
+    Example:
+
+        capa-analyze instrument show mirror/2026-10-12
+    """
     try:
         loaded = app_inputs.registry(registry).get(entry)
     except CapaAnalyzeError as exc:
@@ -108,7 +127,12 @@ def check(
         typer.Option("--on", help="Also resolve the entries for a run date (YYYY-MM-DD)."),
     ] = None,
 ) -> None:
-    """Check every entry and, with --on, the set a run of that date gets."""
+    """Check every entry and, with --on, the set a run of that date gets.
+
+    Example:
+
+        capa-analyze instrument check --on 2026-10-27
+    """
     try:
         reg = app_inputs.registry(registry)
         problems = reg.check()
@@ -136,7 +160,12 @@ def import_band_table(
     ] = "",
     as_json: JsonOpt = False,
 ) -> None:
-    """Import a run's band table (the cavity model's reflection table)."""
+    """Import a run's band table (the cavity model's reflection table).
+
+    Example:
+
+        capa-analyze inputs import-band-table RO-70 RO-70.npz -p ~/capa-analysis
+    """
     try:
         stored = app_inputs.import_band_table(Project.open(project), run, table, reason=reason)
     except (CapaAnalyzeError, OSError) as exc:
@@ -163,6 +192,10 @@ def import_band_tables(
 
     Each imported table becomes its run's background, so the run's result is
     out of date until it is processed again.
+
+    Example:
+
+        capa-analyze inputs import-band-tables band-tables -p ~/capa-analysis
     """
     try:
         proj = Project.open(project)
@@ -197,7 +230,12 @@ def list_inputs(
     project: common.ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
-    """List a run's imported band tables."""
+    """List a run's imported band tables.
+
+    Example:
+
+        capa-analyze inputs list RO-70 -p ~/capa-analysis
+    """
     try:
         items = app_inputs.band_tables(Project.open(project), run)
     except CapaAnalyzeError as exc:

@@ -53,7 +53,9 @@ def _open(project: Path) -> Project:
 
 
 project_app = typer.Typer(
-    help="Create a project, add runs, see where things stand.", no_args_is_help=True
+    rich_markup_mode="markdown",
+    help="Create a project, add runs, see where things stand.",
+    no_args_is_help=True,
 )
 
 
@@ -64,7 +66,12 @@ def project_init(
         str | None, typer.Option("--name", help="Project name (default: folder name).")
     ] = None,
 ) -> None:
-    """Create a project folder."""
+    """Create a project folder.
+
+    Example:
+
+        capa-analyze project init ~/capa-analysis
+    """
     try:
         project = Project.create(path, name)
     except (CapaAnalyzeError, OSError) as exc:
@@ -86,6 +93,10 @@ def project_add(
     found again at its new place. Another copy of a run the project has is
     reported and left out, and so is a folder with no run in it. Exits 1 if a
     bundle could not be read.
+
+    Example:
+
+        capa-analyze project add D:/runs -p ~/capa-analysis
     """
     proj = _open(project)
     found: list[scan.Found] = []
@@ -165,6 +176,10 @@ def project_remove(
     so its groups can be averaged without it. Its revisions stay in the project
     folder and are its results again if the run is added back. The bundle is
     not touched.
+
+    Example:
+
+        capa-analyze project remove RO-72 -p ~/capa-analysis
     """
     proj = _open(project)
     try:
@@ -178,7 +193,12 @@ def project_remove(
 @project_app.command("status")
 def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
     """Every run with its accepted revision, whether it is up to date, its group and
-    whether its bundle is there; every group with its average."""
+    whether its bundle is there; every group with its average.
+
+    Example:
+
+        capa-analyze project status -p ~/capa-analysis
+    """
     proj = _open(project)
     found = status.project_status(proj)
     bundles = {run_id: status.bundle_state(proj, run_id) for run_id in found.runs}
@@ -212,12 +232,21 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
         typer.echo(f"  {run_id} is in no group: {why}")
 
 
-group_app = typer.Typer(help="See and change the project's replicate groups.", no_args_is_help=True)
+group_app = typer.Typer(
+    rich_markup_mode="markdown",
+    help="See and change the project's replicate groups.",
+    no_args_is_help=True,
+)
 
 
 @group_app.command("list")
 def group_list(project: ProjectOpt, as_json: JsonOpt = False) -> None:
-    """The groups and their members."""
+    """The groups and their members.
+
+    Example:
+
+        capa-analyze group list -p ~/capa-analysis
+    """
     proj = _open(project)
     found = proj.groups()
     if as_json:
@@ -233,7 +262,12 @@ def group_show(
     project: ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
-    """A group's rule, members, decisions and accepted average."""
+    """A group's rule, members, decisions and accepted average.
+
+    Example:
+
+        capa-analyze group show red_oak/25kW_21O2 -p ~/capa-analysis
+    """
     proj = _open(project)
     try:
         g = proj.group(group)
@@ -277,7 +311,12 @@ def group_exclude(
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
-    """Leave a run out of a group."""
+    """Leave a run out of a group.
+
+    Example:
+
+        capa-analyze group exclude red_oak/25kW_21O2 RO-72 -p ~/capa-analysis --reason "cracked"
+    """
     proj = _open(project)
     try:
         run_id = common.known_run_id(proj, run)
@@ -294,7 +333,12 @@ def group_include(
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
-    """Put a run into a group; a group id the project does not have makes a new group."""
+    """Put a run into a group; a group id the project does not have makes a new group.
+
+    Example:
+
+        capa-analyze group include red_oak/25kW_21O2 RO-72 -p ~/capa-analysis
+    """
     proj = _open(project)
     try:
         run_id = common.known_run_id(proj, run)
@@ -317,7 +361,12 @@ def group_remove(
     project: ProjectOpt,
 ) -> None:
     """Remove a group of hand-picked runs. The runs stay in the project, and averages
-    already made stay in the project folder."""
+    already made stay in the project folder.
+
+    Example:
+
+        capa-analyze group remove my_picks -p ~/capa-analysis
+    """
     proj = _open(project)
     try:
         proj.remove_group(group)
@@ -375,6 +424,10 @@ def average_command(project: ProjectOpt, group: GroupsOpt = None, as_json: JsonO
     """Average groups from their members' accepted results (all groups by default).
 
     Exits 1 if a group could not be averaged.
+
+    Example:
+
+        capa-analyze average -g red_oak/25kW_21O2 -p ~/capa-analysis
     """
     proj = _open(project)
     try:
@@ -421,6 +474,10 @@ def batch_command(
     A run is left as it is when its accepted revision was made with its current
     recipe, this version of capa-analyze and the same bundle copy. Progress goes
     to stderr; then one line per run and per group. Exits 1 if any failed.
+
+    Example:
+
+        capa-analyze batch -p ~/capa-analysis -j 2
     """
     proj = _open(project)
     say = common.progress_lines(quiet, as_json)

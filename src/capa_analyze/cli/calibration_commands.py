@@ -15,6 +15,7 @@ from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 calibrate_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="Calibration workflows: the camera from a blackbody session, the mirror, the paint.",
     no_args_is_help=True,
 )
@@ -81,6 +82,10 @@ def blackbody(
     calibration JSON. With
     --registry it adds a camera entry and a mirror entry, dated so that no
     existing run moves unless --applies-from says otherwise.
+
+    Example:
+
+        capa-analyze calibrate blackbody session.toml --out blackbody-2026-10
     """
     last = [0.0]
 

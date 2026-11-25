@@ -19,6 +19,7 @@ from capa_analyze.specimens.entries import QUANTITY_UNITS, MeasurementEntry
 from capa_analyze.specimens.importers import import_registry, import_samples_workbook
 
 specimens_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="The lab's specimen database: weighings, dimensions, conditioning, tests.",
     no_args_is_help=True,
 )
@@ -57,7 +58,12 @@ def init(
     name: Annotated[str, typer.Option("--name", help="A name for the database.")] = "lab",
     use: Annotated[bool, typer.Option("--use/--no-use", help="Make it your default.")] = True,
 ) -> None:
-    """Create a specimen database for red oak (RO) and Douglas fir (DF)."""
+    """Create a specimen database for red oak (RO) and Douglas fir (DF).
+
+    Example:
+
+        capa-analyze specimens init S:/lab/capa-specimens
+    """
     try:
         db = SpecimenDatabase.create(folder, name, materials={"Red Oak": "RO", "Douglas Fir": "DF"})
     except (CapaAnalyzeError, OSError) as exc:
@@ -69,7 +75,12 @@ def init(
 
 @specimens_app.command("use")
 def use(folder: Annotated[Path, typer.Argument(help="A specimen database folder.")]) -> None:
-    """Make a specimen database your default."""
+    """Make a specimen database your default.
+
+    Example:
+
+        capa-analyze specimens use S:/lab/capa-specimens
+    """
     try:
         db = SpecimenDatabase.open(folder)
     except (CapaAnalyzeError, OSError) as exc:
@@ -91,6 +102,10 @@ def import_(
     """Import a specimen registry (.toml) or samples workbook (.xlsx, needs the excel extra).
 
     Importing again writes nothing new; changed values are reported, not added.
+
+    Example:
+
+        capa-analyze specimens import samples.xlsx --material "Red Oak"
     """
     try:
         database = _db(db)
@@ -135,7 +150,12 @@ def list_(
     material: Annotated[str | None, typer.Option("--material", help="Only this material.")] = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """List specimens with their status, dry mass and diameter."""
+    """List specimens with their status, dry mass and diameter.
+
+    Example:
+
+        capa-analyze specimens list --material "Red Oak"
+    """
     try:
         database = _db(db)
         rows = [
@@ -162,7 +182,12 @@ def show(
     db: DbOpt = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """Show one specimen's history and derived values."""
+    """Show one specimen's history and derived values.
+
+    Example:
+
+        capa-analyze specimens show RO-70
+    """
     try:
         database = _db(db)
         s = database.get(specimen)
@@ -231,7 +256,12 @@ def log(
     note: Annotated[str | None, typer.Option("--note", help="A note.")] = None,
     db: DbOpt = None,
 ) -> None:
-    """Log a measurement (one entry; repeats as several readings)."""
+    """Log a measurement (one entry; repeats as several readings).
+
+    Example:
+
+        capa-analyze specimens log RO-70 mass 17.4769 17.4771 --phase before_test
+    """
     try:
         if quantity not in QUANTITY_UNITS and not unit:
             raise CapaAnalyzeError(
@@ -264,7 +294,12 @@ def export(
     file: Annotated[Path, typer.Argument(help="The workbook to write (.xlsx).")],
     db: DbOpt = None,
 ) -> None:
-    """Write the whole database to an Excel workbook (a view; the database stays the record)."""
+    """Write the whole database to an Excel workbook (a view; the database stays the record).
+
+    Example:
+
+        capa-analyze specimens export specimens.xlsx
+    """
     try:
         written = export_specimens(_db(db), file)
     except (CapaAnalyzeError, OSError) as exc:
