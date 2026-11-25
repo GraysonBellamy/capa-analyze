@@ -18,6 +18,10 @@ nav = [
         { "All commands" = "command-line/commands.md" },
     ] },
 
+    { "How-to" = [
+        { "Log a specimen" = "how-to/log-a-specimen.md" },
+    ] },
+
     { Reference = [
         "reference/index.md",
         { "QA codes" = "reference/qa-codes.md" },

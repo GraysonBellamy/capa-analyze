@@ -4,6 +4,9 @@ description: The lab-wide specimen database. Its folder and entry format, how co
 
 # Specimen database
 
+This page is the reference: the folder, the entry format and the rules. To
+log a measurement, see [Log a specimen](../how-to/log-a-specimen.md).
+
 The specimen database replaces the lab's samples spreadsheet. People log what
 happens to each specimen as it happens: receipt and preparation, conditioning
 and drying, dimensions and moisture, mounting, the test, and what was found
