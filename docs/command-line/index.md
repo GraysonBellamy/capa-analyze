@@ -79,7 +79,7 @@ fraction table for the reflected background. To use the measured background,
 import the table and process the run again:
 
 ```sh
-capa-analyze inputs import-band-tables $HOME/capa-analysis <folder of .npz>
+capa-analyze inputs import-band-tables <folder of .npz> -p $HOME/capa-analysis
 capa-analyze process <bundle> -p $HOME/capa-analysis
 ```
 

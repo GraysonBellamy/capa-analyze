@@ -30,8 +30,8 @@ it is for and what importing it would do; nothing is written until Import. The
 same from the command line, for a folder or for one table:
 
 ```sh
-capa-analyze inputs import-band-tables PROJECT FOLDER --reason "cavity field, pass 3"
-capa-analyze inputs import-band-table PROJECT RUN TABLE.npz --reason "cavity field, 4 iterations"
+capa-analyze inputs import-band-tables FOLDER -p PROJECT --reason "cavity field, pass 3"
+capa-analyze inputs import-band-table RUN TABLE.npz -p PROJECT --reason "cavity field, 4 iterations"
 ```
 
 A table is matched to the run it names (`meta.run`), else to its file name.

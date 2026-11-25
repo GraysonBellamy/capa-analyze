@@ -16,61 +16,173 @@ when it could not run at all (a wrong argument, a folder that is not a project).
 
 | Command | What it does |
 |---|---|
-| [`version`](#version) | Print the capa-analyze version. |
-| [`doctor`](#doctor) | Report the environment and which optional features are installed. |
-| [`gui`](#gui) | Open the CAPA Analyzer desktop application. |
+| [`batch`](#batch) | Process every run of the groups that needs it, then average each group. |
+| [`process`](#process) | Process runs: exposure, mass, mass loss rate; publish a revision for each. |
+| [`average`](#average) | Average groups from their members' accepted results (all groups by default). |
+| [`export`](#export) | Write a run's or a group's accepted (or a named) revision: tables, plots, reports. |
+| [`revisions`](#revisions) | List a run's revisions, oldest first, with their findings and which is accepted. |
+| [`accept`](#accept) | Make a revision the run's accepted result. |
 | [`inspect`](#inspect) | Show run facts, channels, windows, health and capabilities of a bundle. |
 | [`verify`](#verify) | Check a bundle against its seal (manifest.sha256). |
 | [`add`](#add) | Add photos, measurements or notes to a sealed bundle after the run. |
-| [`process`](#process) | Process runs: exposure, mass, mass loss rate; publish a revision for each. |
-| [`accept`](#accept) | Make a revision the run's accepted result. |
-| [`export`](#export) | Write a run's or a group's accepted (or a named) revision: tables, plots, reports. |
-| [`average`](#average) | Average groups from their members' accepted results (all groups by default). |
-| [`batch`](#batch) | Process every run of the groups that needs it, then average each group. |
+| [`gui`](#gui) | Open the CAPA Analyzer desktop application. |
+| [`doctor`](#doctor) | Report the environment and which optional features are installed. |
+| [`version`](#version) | Print the capa-analyze version. |
 | [`project`](#project) | Create a project, add runs, see where things stand. |
 | [`group`](#group) | See and change the project's replicate groups. |
 | [`recipe`](#recipe) | Create, show, check and compare recipes. |
+| [`ir`](#ir) | A run's IR file: pack it losslessly, restore it, check it against the seal. |
 | [`specimens`](#specimens) | The lab's specimen database: weighings, dimensions, conditioning, tests. |
 | [`instrument`](#instrument) | The instrument registry: camera fits, mirror, emissivity, thermocouples, rig. |
 | [`inputs`](#inputs) | Inputs imported into a project (band tables). |
-| [`ir`](#ir) | A run's IR file: pack it losslessly, restore it, check it against the seal. |
 | [`calibrate`](#calibrate) | Calibration workflows: the camera from a blackbody session, the mirror, the paint. |
 
-## capa-analyze version {#version}
+## capa-analyze batch {#batch}
 
-Print the capa-analyze version.
+Process every run of the groups that needs it, then average each group.
 
-```text
-capa-analyze version
-```
+A run is left as it is when its accepted revision was made with its current recipe, this version of capa-analyze and the same bundle copy. Progress goes to stderr; then one line per run and per group. Exits 1 if any failed.
 
-## capa-analyze doctor {#doctor}
+Example:
 
-Report the environment and which optional features are installed.
+capa-analyze batch -p ~/capa-analysis -j 2
 
 ```text
-capa-analyze doctor [OPTIONS]
-```
-
-| Argument or option | What it does |
-|---|---|
-| `--json` | Print the report as JSON for scripts. |
-
-## capa-analyze gui {#gui}
-
-Open the CAPA Analyzer desktop application.
-
-```text
-capa-analyze gui [PATH]
+capa-analyze batch [OPTIONS]
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `PATH` | A run bundle or a project folder to open at start. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--group`, `-g` | A group id; repeat for several (default: every group). |
+| `--jobs`, `-j` | Runs processed at once. Default: `1`. |
+| `--recipe` | A recipe file instead of the project recipe. |
+| `--specimens` | Specimen database folder. |
+| `--force` | Process every run, even those already current. |
+| `--quiet`, `-q` | Print no progress, only the results. |
+| `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze process {#process}
+
+Process runs: exposure, mass, mass loss rate; publish a revision for each.
+
+Every run given is processed again, even when nothing changed, and each one gets a new revision, accepted unless --no-accept is given. "capa-analyze batch" processes only the runs whose accepted result is out of date.
+
+Each run is added to the project first, even one that then fails; "capa-analyze project remove" takes such a run out again.
+
+Progress goes to stderr, a line per stage and one as each run finishes; the results go to stdout. Exits non-zero if any run failed.
+
+Example:
+
+capa-analyze process RO-70 RO-71 -p ~/capa-analysis
+
+```text
+capa-analyze process [OPTIONS] RUNS...
+```
+
+| Argument or option | What it does |
+|---|---|
+| `RUNS...` | Bundle folders, or run ids or sample ids the project knows. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--recipe` | A recipe file instead of the project recipe. |
+| `--specimens` | Specimen database folder (default: the project's). |
+| `--jobs`, `-j` | Runs processed at once. Default: `1`. |
+| `--accept` / `--no-accept` | Accept each new revision. Default: `--accept`. |
+| `--quiet`, `-q` | Print no progress, only the results. |
+| `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze average {#average}
+
+Average groups from their members' accepted results (all groups by default).
+
+Exits 1 if a group could not be averaged.
+
+Example:
+
+capa-analyze average -g red_oak/25kW_21O2 -p ~/capa-analysis
+
+```text
+capa-analyze average [OPTIONS]
+```
+
+| Argument or option | What it does |
+|---|---|
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--group`, `-g` | A group id; repeat for several (default: every group). |
+| `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze export {#export}
+
+Write a run's or a group's accepted (or a named) revision: tables, plots, reports.
+
+With neither `--data` nor `--also`, the results (a group: the average) as Excel and CSV. The video (`--also video`) renders the whole recording in real time by default, which takes about 27 min for a 45 min run; `--video-start`, `--video-end` and `--video-speed` render a window or a time-lapse. Files of the same name in the folder are replaced, and each one replaced is marked so.
+
+Examples:
+
+capa-analyze export RO-70 -p ~/capa-analysis capa-analyze export red_oak/25kW_21O2 -p ~/capa-analysis --also plots,report
+
+```text
+capa-analyze export [OPTIONS] TARGET
+```
+
+| Argument or option | What it does |
+|---|---|
+| `TARGET` | Bundle folder, run id, sample id, or group id (red_oak/25kW_21O2). Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--data` | Comma-separated tables. Runs: results, balance, ir_frames. Groups: average. Default: results (a group: average) unless --also is given. |
+| `--formats` | Comma-separated formats of the tables: excel, csv, parquet. Every format holds the same columns. Default: excel,csv (csv alone when Excel support is not installed). |
+| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video. Groups: plots, report. |
+| `--revision` | Revision to export (default: accepted). |
+| `--out` | Folder (default: the project's exports/&lt;run or group&gt;). |
+| `--video-start` | Composite video: first exposure second (default -10). |
+| `--video-end` | Composite video: last exposure second (default: end). |
+| `--video-speed` | Composite video: 1 is real time. Default: `1.0`. |
+| `--quiet`, `-q` | Print no progress, only the results. |
+| `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze revisions {#revisions}
+
+List a run's revisions, oldest first, with their findings and which is accepted.
+
+Example:
+
+capa-analyze revisions RO-70 -p ~/capa-analysis
+
+```text
+capa-analyze revisions [OPTIONS] RUN
+```
+
+| Argument or option | What it does |
+|---|---|
+| `RUN` | Bundle folder, run id or sample id. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze accept {#accept}
+
+Make a revision the run's accepted result.
+
+Example:
+
+capa-analyze accept RO-70 2026-11-25T141440_0160d3 -p ~/capa-analysis
+
+```text
+capa-analyze accept [OPTIONS] RUN REVISION
+```
+
+| Argument or option | What it does |
+|---|---|
+| `RUN` | Bundle folder, run id or sample id. Required. |
+| `REVISION` | The revision to accept; "capa-analyze revisions" lists them. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
 
 ## capa-analyze inspect {#inspect}
 
 Show run facts, channels, windows, health and capabilities of a bundle.
+
+Example:
+
+capa-analyze inspect D:/runs/2026-10-27_141500_RO-70
 
 ```text
 capa-analyze inspect [OPTIONS] BUNDLE
@@ -88,6 +200,10 @@ Check a bundle against its seal (manifest.sha256).
 
 Exit code 0 when sealed and every checked file matches with none missing, 1 otherwise, 2 when the bundle cannot be read.
 
+Example:
+
+capa-analyze verify D:/runs/2026-10-27_141500_RO-70 --full
+
 ```text
 capa-analyze verify [OPTIONS] BUNDLE
 ```
@@ -102,7 +218,11 @@ capa-analyze verify [OPTIONS] BUNDLE
 
 Add photos, measurements or notes to a sealed bundle after the run.
 
-The recording's files and seal are not touched. The addition goes into its own sealed folder, addenda/&lt;id&gt;/, which verify checks.
+The recording's files and seal are not touched. The addition goes into its own sealed folder, addenda/&lt;id&gt;/, which verify checks. It stays in the bundle for good: nothing removes it, so check it first with --dry-run. A note's run time must fall within the recording.
+
+Example:
+
+capa-analyze add D:/runs/2026-10-27_141500_RO-70 --file residue.jpg --measure "residue mass=4.1234 g" --reason "weighed after cooling"
 
 ```text
 capa-analyze add [OPTIONS] BUNDLE
@@ -118,101 +238,50 @@ capa-analyze add [OPTIONS] BUNDLE
 | `--observe` | A note; "312 s: text" ties it to a run time. |
 | `--reason` | Why, in one line (optional). |
 | `--author` | Who adds it; default the login name. |
+| `--dry-run` | Show what would be added; write nothing. |
 | `--json` | Print the report as JSON for scripts. |
 
-## capa-analyze process {#process}
+## capa-analyze gui {#gui}
 
-Process runs: exposure, mass, mass loss rate; publish a revision for each.
+Open the CAPA Analyzer desktop application.
 
-Exits non-zero if any run failed.
+Example:
+
+capa-analyze gui ~/capa-analysis
 
 ```text
-capa-analyze process [OPTIONS] RUNS...
+capa-analyze gui [PATH]
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `RUNS...` | Bundle folders or known run ids. Required. |
-| `--project`, `-p` | The project folder that holds the results. Required. |
-| `--recipe` | A recipe file instead of the project recipe. |
-| `--specimens` | Specimen database folder (default: the project's). |
-| `--jobs`, `-j` | Runs processed at once. Default: `1`. |
-| `--accept` / `--no-accept` | Accept each new revision. Default: `--accept`. |
-| `--json` | Print the result as JSON for scripts. |
+| `PATH` | A run bundle or a project folder to open at start. |
 
-## capa-analyze accept {#accept}
+## capa-analyze doctor {#doctor}
 
-Make a revision the run's accepted result.
+Report the environment and which optional features are installed.
+
+The desktop app copies the same report from Help, Copy diagnostics.
 
 ```text
-capa-analyze accept [OPTIONS] RUN REVISION
+capa-analyze doctor [OPTIONS]
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `RUN` | Bundle folder or known run id. Required. |
-| `REVISION` | The revision to accept. Required. |
-| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--json` | Print the report as JSON for scripts. |
 
-## capa-analyze export {#export}
+## capa-analyze version {#version}
 
-Write a run's or a group's accepted (or a named) revision: tables, plots, reports.
+Print the capa-analyze version.
 
-With neither `--data` nor `--also`, the results (a group: the average) as Excel and CSV. The video (`--also video`) renders the whole recording in real time by default, which takes about 27 min for a 45 min run; `--video-start`, `--video-end` and `--video-speed` render a window or a time-lapse.
+Example:
 
-```text
-capa-analyze export [OPTIONS] TARGET
-```
-
-| Argument or option | What it does |
-|---|---|
-| `TARGET` | Bundle folder, known run id, or group id (red_oak/25kW_21O2). Required. |
-| `--project`, `-p` | The project folder that holds the results. Required. |
-| `--data` | Comma-separated tables. Runs: results, balance, ir_frames. Groups: average. Default: results (a group: average) unless --also is given. |
-| `--formats` | Comma-separated formats of the tables: excel, csv, parquet. Every format holds the same columns. Default: `excel,csv`. |
-| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video. Groups: plots, report. |
-| `--revision` | Revision to export (default: accepted). |
-| `--out` | Folder (default: the project's exports/&lt;run or group&gt;). |
-| `--video-start` | Composite video: first exposure second (default -10). |
-| `--video-end` | Composite video: last exposure second (default: end). |
-| `--video-speed` | Composite video: 1 is real time. Default: `1.0`. |
-| `--json` | Print the result as JSON for scripts. |
-
-## capa-analyze average {#average}
-
-Average groups from their members' accepted results (all groups by default).
-
-Exits 1 if a group could not be averaged.
+capa-analyze version
 
 ```text
-capa-analyze average [OPTIONS]
+capa-analyze version
 ```
-
-| Argument or option | What it does |
-|---|---|
-| `--project`, `-p` | The project folder that holds the results. Required. |
-| `--group`, `-g` | A group id; repeat for several (default: every group). |
-| `--json` | Print the result as JSON for scripts. |
-
-## capa-analyze batch {#batch}
-
-Process every run of the groups that needs it, then average each group.
-
-A run is left as it is when its accepted revision was made with its current recipe, this version of capa-analyze and the same bundle copy. One line per run and per group; exits 1 if any failed.
-
-```text
-capa-analyze batch [OPTIONS]
-```
-
-| Argument or option | What it does |
-|---|---|
-| `--project`, `-p` | The project folder that holds the results. Required. |
-| `--group`, `-g` | A group id; repeat for several (default: every group). |
-| `--jobs`, `-j` | Runs processed at once. Default: `1`. |
-| `--recipe` | A recipe file instead of the project recipe. |
-| `--specimens` | Specimen database folder. |
-| `--force` | Process every run, even those already current. |
-| `--json` | Print the result as JSON for scripts. |
 
 ## capa-analyze project {#project}
 
@@ -225,6 +294,10 @@ capa-analyze project COMMAND [ARGS]...
 ### capa-analyze project init {#project-init}
 
 Create a project folder.
+
+Example:
+
+capa-analyze project init ~/capa-analysis
 
 ```text
 capa-analyze project init [OPTIONS] PATH
@@ -241,6 +314,10 @@ Add runs to the project: where each bundle is, its seal, the facts that group it
 
 A run the project has is not added again. A run whose bundle moved is found again at its new place. Another copy of a run the project has is reported and left out, and so is a folder with no run in it. Exits 1 if a bundle could not be read.
 
+Example:
+
+capa-analyze project add D:/runs -p ~/capa-analysis
+
 ```text
 capa-analyze project add [OPTIONS] PATHS...
 ```
@@ -251,9 +328,32 @@ capa-analyze project add [OPTIONS] PATHS...
 | `--project`, `-p` | The project folder that holds the results. Required. |
 | `--json` | Print the result as JSON for scripts. |
 
+### capa-analyze project remove {#project-remove}
+
+Take a run out of the project, such as one that cannot be processed.
+
+The project forgets where its bundle is and every group decision about it, so its groups can be averaged without it. Its revisions stay in the project folder and are its results again if the run is added back. The bundle is not touched.
+
+Example:
+
+capa-analyze project remove RO-72 -p ~/capa-analysis
+
+```text
+capa-analyze project remove [OPTIONS] RUN
+```
+
+| Argument or option | What it does |
+|---|---|
+| `RUN` | Bundle folder, run id or sample id. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+
 ### capa-analyze project status {#project-status}
 
 Every run with its accepted revision, whether it is up to date, its group and whether its bundle is there; every group with its average.
+
+Example:
+
+capa-analyze project status -p ~/capa-analysis
 
 ```text
 capa-analyze project status [OPTIONS]
@@ -276,6 +376,10 @@ capa-analyze group COMMAND [ARGS]...
 
 The groups and their members.
 
+Example:
+
+capa-analyze group list -p ~/capa-analysis
+
 ```text
 capa-analyze group list [OPTIONS]
 ```
@@ -288,6 +392,10 @@ capa-analyze group list [OPTIONS]
 ### capa-analyze group show {#group-show}
 
 A group's rule, members, decisions and accepted average.
+
+Example:
+
+capa-analyze group show red_oak/25kW_21O2 -p ~/capa-analysis
 
 ```text
 capa-analyze group show [OPTIONS] GROUP
@@ -303,6 +411,10 @@ capa-analyze group show [OPTIONS] GROUP
 
 Leave a run out of a group.
 
+Example:
+
+capa-analyze group exclude red_oak/25kW_21O2 RO-72 -p ~/capa-analysis --reason "cracked"
+
 ```text
 capa-analyze group exclude [OPTIONS] GROUP RUN
 ```
@@ -310,13 +422,17 @@ capa-analyze group exclude [OPTIONS] GROUP RUN
 | Argument or option | What it does |
 |---|---|
 | `GROUP` | Group id. Required. |
-| `RUN` | Run id. Required. |
+| `RUN` | Run id or sample id. Required. |
 | `--project`, `-p` | The project folder that holds the results. Required. |
 | `--reason` | Why (optional; kept with the decision). |
 
 ### capa-analyze group include {#group-include}
 
-Put a run into a group.
+Put a run into a group; a group id the project does not have makes a new group.
+
+Example:
+
+capa-analyze group include red_oak/25kW_21O2 RO-72 -p ~/capa-analysis
 
 ```text
 capa-analyze group include [OPTIONS] GROUP RUN
@@ -325,9 +441,26 @@ capa-analyze group include [OPTIONS] GROUP RUN
 | Argument or option | What it does |
 |---|---|
 | `GROUP` | Group id (a new id makes a hand-picked group). Required. |
-| `RUN` | Run id. Required. |
+| `RUN` | Run id or sample id. Required. |
 | `--project`, `-p` | The project folder that holds the results. Required. |
 | `--reason` | Why (optional; kept with the decision). |
+
+### capa-analyze group remove {#group-remove}
+
+Remove a group of hand-picked runs. The runs stay in the project, and averages already made stay in the project folder.
+
+Example:
+
+capa-analyze group remove my_picks -p ~/capa-analysis
+
+```text
+capa-analyze group remove [OPTIONS] GROUP
+```
+
+| Argument or option | What it does |
+|---|---|
+| `GROUP` | Id of a group of hand-picked runs. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
 
 ## capa-analyze recipe {#recipe}
 
@@ -340,6 +473,10 @@ capa-analyze recipe COMMAND [ARGS]...
 ### capa-analyze recipe init {#recipe-init}
 
 Write the project recipe (recipes/default.toml) from the defaults, every value listed.
+
+Example:
+
+capa-analyze recipe init -p ~/capa-analysis
 
 ```text
 capa-analyze recipe init [OPTIONS]
@@ -354,6 +491,10 @@ capa-analyze recipe init [OPTIONS]
 
 Print the fully resolved recipe (defaults, project recipe, run decisions).
 
+Example:
+
+capa-analyze recipe show -p ~/capa-analysis --run RO-70
+
 ```text
 capa-analyze recipe show [OPTIONS]
 ```
@@ -367,6 +508,10 @@ capa-analyze recipe show [OPTIONS]
 
 Check a recipe file; print what is wrong, or that it is valid.
 
+Example:
+
+capa-analyze recipe validate ~/capa-analysis/recipes/default.toml
+
 ```text
 capa-analyze recipe validate FILE
 ```
@@ -379,6 +524,10 @@ capa-analyze recipe validate FILE
 
 Show the settings that differ between two recipes.
 
+Example:
+
+capa-analyze recipe diff default my-recipe.toml
+
 ```text
 capa-analyze recipe diff [OPTIONS] A B
 ```
@@ -388,6 +537,117 @@ capa-analyze recipe diff [OPTIONS] A B
 | `A` | A recipe file, or default. Required. |
 | `B` | A recipe file, or default. Required. |
 | `--json` | Print the result as JSON for scripts. |
+
+## capa-analyze ir {#ir}
+
+A run's IR file: pack it losslessly, restore it, check it against the seal.
+
+```text
+capa-analyze ir COMMAND [ARGS]...
+```
+
+### capa-analyze ir info {#ir-info}
+
+Show a camera's IR file and whether it is packed, or a packed file's facts.
+
+Example:
+
+capa-analyze ir info D:/runs/2026-10-27_141500_RO-70
+
+```text
+capa-analyze ir info [OPTIONS] PATH
+```
+
+| Argument or option | What it does |
+|---|---|
+| `PATH` | A run bundle, or a packed file (.irpack.h5). Required. |
+| `--camera` | The IR camera. Default: `ir_cam0`. |
+| `--json` | Print the result as JSON for scripts. |
+
+### capa-analyze ir pack {#ir-pack}
+
+Pack the IR file losslessly and check the copy against the seal.
+
+The original is hashed while it is packed (a file that fails its seal is never packed), the original bytes are rebuilt from the packed copy and compared with the seal, and the pack is recorded in repack.json. Only with --replace is the original deleted. Exit code 0 on success, 2 otherwise.
+
+Example:
+
+capa-analyze ir pack D:/runs/2026-10-27_141500_RO-70 --replace
+
+```text
+capa-analyze ir pack [OPTIONS] BUNDLE
+```
+
+| Argument or option | What it does |
+|---|---|
+| `BUNDLE` | The run bundle folder. Required. |
+| `--camera` | The IR camera. Default: `ir_cam0`. |
+| `--out` | Write the packed copy to OUT/&lt;run_id&gt;/ instead of into the bundle. |
+| `--replace` | Delete the original once the packed copy has been rebuilt and matched the seal. |
+| `--json` | Print the result as JSON for scripts. |
+
+### capa-analyze ir unpack {#ir-unpack}
+
+Restore the original IR file from its packed copy, checked against the seal.
+
+Example:
+
+capa-analyze ir unpack D:/runs/2026-10-27_141500_RO-70
+
+```text
+capa-analyze ir unpack [OPTIONS] BUNDLE
+```
+
+| Argument or option | What it does |
+|---|---|
+| `BUNDLE` | The run bundle folder. Required. |
+| `--camera` | The IR camera. Default: `ir_cam0`. |
+| `--remove-packed` | Also delete the packed copy and its record, once the original matches the seal. |
+| `--json` | Print the result as JSON for scripts. |
+
+### capa-analyze ir verify {#ir-verify}
+
+Rebuild the original from its packed copy and compare it with the seal.
+
+Exit code 0 when it matches, 1 when it does not, 2 when it cannot be checked.
+
+Example:
+
+capa-analyze ir verify D:/runs/2026-10-27_141500_RO-70
+
+```text
+capa-analyze ir verify [OPTIONS] BUNDLE
+```
+
+| Argument or option | What it does |
+|---|---|
+| `BUNDLE` | The run bundle folder. Required. |
+| `--camera` | The IR camera. Default: `ir_cam0`. |
+| `--packed` | A packed copy made with --out (default: repack.json's). |
+| `--json` | Print the result as JSON for scripts. |
+
+### capa-analyze ir clip {#ir-clip}
+
+Write the IR frames of a time window as HDF5 or as a .csq clip.
+
+The frames with a clock row in [START, END] (run seconds) are taken, from the original or its packed copy. A .csq clip holds the original records byte for byte; whether FLIR's software opens it is not verified.
+
+Example:
+
+capa-analyze ir clip D:/runs/2026-10-27_141500_RO-70 --start 300 --end 320 --out clips
+
+```text
+capa-analyze ir clip [OPTIONS] BUNDLE
+```
+
+| Argument or option | What it does |
+|---|---|
+| `BUNDLE` | The run bundle folder. Required. |
+| `--start` | Start, run seconds. Required. |
+| `--end` | End, run seconds. Required. |
+| `--out` | Folder to write the clip into. Default: `.`. |
+| `--to` | h5 (counts, times, constants) or csq (the records). Default: `h5`. |
+| `--camera` | The IR camera. Default: `ir_cam0`. |
 
 ## capa-analyze specimens {#specimens}
 
@@ -399,7 +659,13 @@ capa-analyze specimens COMMAND [ARGS]...
 
 ### capa-analyze specimens init {#specimens-init}
 
-Create a specimen database for red oak (RO) and Douglas fir (DF).
+Create a specimen database, by default for red oak (RO) and Douglas fir (DF).
+
+It becomes your default database unless --no-use is given. To work with the lab's shared database instead, use "capa-analyze specimens use FOLDER".
+
+Example:
+
+capa-analyze specimens init S:/lab/capa-specimens
 
 ```text
 capa-analyze specimens init [OPTIONS] FOLDER
@@ -409,11 +675,16 @@ capa-analyze specimens init [OPTIONS] FOLDER
 |---|---|
 | `FOLDER` | A new, empty folder (a shared drive is fine). Required. |
 | `--name` | A name for the database. Default: `lab`. |
-| `--use` / `--no-use` | Make it your default. Default: `--use`. |
+| `--material` | A material and the prefix of its specimen ids, such as "Red Oak=RO". Repeat for more. Default: Red Oak=RO and Douglas Fir=DF. |
+| `--use` / `--no-use` | Make it your default (it is, unless --no-use is given). Default: `--use`. |
 
 ### capa-analyze specimens use {#specimens-use}
 
 Make a specimen database your default.
+
+Example:
+
+capa-analyze specimens use S:/lab/capa-specimens
 
 ```text
 capa-analyze specimens use FOLDER
@@ -428,6 +699,10 @@ capa-analyze specimens use FOLDER
 Import a specimen registry (.toml) or samples workbook (.xlsx, needs the excel extra).
 
 Importing again writes nothing new; changed values are reported, not added.
+
+Example:
+
+capa-analyze specimens import samples.xlsx --material "Red Oak"
 
 ```text
 capa-analyze specimens import [OPTIONS] FILE
@@ -444,6 +719,10 @@ capa-analyze specimens import [OPTIONS] FILE
 
 List specimens with their status, dry mass and diameter.
 
+Example:
+
+capa-analyze specimens list --material "Red Oak"
+
 ```text
 capa-analyze specimens list [OPTIONS]
 ```
@@ -457,6 +736,10 @@ capa-analyze specimens list [OPTIONS]
 ### capa-analyze specimens show {#specimens-show}
 
 Show one specimen's history and derived values.
+
+Example:
+
+capa-analyze specimens show RO-70
 
 ```text
 capa-analyze specimens show [OPTIONS] SPECIMEN
@@ -472,6 +755,10 @@ capa-analyze specimens show [OPTIONS] SPECIMEN
 
 Log a measurement (one entry; repeats as several readings).
 
+Example:
+
+capa-analyze specimens log RO-70 mass 17.4769 17.4771 --phase before_test
+
 ```text
 capa-analyze specimens log [OPTIONS] SPECIMEN QUANTITY READINGS...
 ```
@@ -483,7 +770,8 @@ capa-analyze specimens log [OPTIONS] SPECIMEN QUANTITY READINGS...
 | `READINGS...` | One or more readings. Required. |
 | `--item` | What was measured. Default: `wood`. |
 | `--instrument` | Balance or caliper used. |
-| `--phase` | preparation, before_test or after_test. |
+| `--unit` | Unit of the readings: needed for a quantity other than mass (g), diameter and thickness (mm) and moisture_content (%). |
+| `--phase` | When it was measured: preparation, before_test, after_test. |
 | `--on` | Date measured, YYYY-MM-DD (default: today). |
 | `--note` | A note. |
 | `--db` | The specimen database folder (default: your default database). |
@@ -491,6 +779,10 @@ capa-analyze specimens log [OPTIONS] SPECIMEN QUANTITY READINGS...
 ### capa-analyze specimens export {#specimens-export}
 
 Write the whole database to an Excel workbook (a view; the database stays the record).
+
+Example:
+
+capa-analyze specimens export specimens.xlsx
 
 ```text
 capa-analyze specimens export [OPTIONS] FILE
@@ -513,6 +805,10 @@ capa-analyze instrument COMMAND [ARGS]...
 
 List the registry's entries.
 
+Example:
+
+capa-analyze instrument list
+
 ```text
 capa-analyze instrument list [OPTIONS]
 ```
@@ -528,6 +824,10 @@ Copy the package's UMD CAPA registry into a folder that new entries can be added
 
 With --project the project's runs are processed with it. The copy holds the same entries, so no result moves until an entry is added that applies to a run.
 
+Example:
+
+capa-analyze instrument init -p ~/capa-analysis
+
 ```text
 capa-analyze instrument init [OPTIONS] [FOLDER]
 ```
@@ -535,11 +835,15 @@ capa-analyze instrument init [OPTIONS] [FOLDER]
 | Argument or option | What it does |
 |---|---|
 | `FOLDER` | An empty or new folder (default PROJECT/instrument). |
-| `--project` | Make it this project's registry from now on. |
+| `--project`, `-p` | Make it this project's registry from now on. |
 
 ### capa-analyze instrument show {#instrument-show}
 
 Print one entry's file.
+
+Example:
+
+capa-analyze instrument show mirror/2026-10-12
 
 ```text
 capa-analyze instrument show [OPTIONS] ENTRY
@@ -553,6 +857,10 @@ capa-analyze instrument show [OPTIONS] ENTRY
 ### capa-analyze instrument check {#instrument-check}
 
 Check every entry and, with --on, the set a run of that date gets.
+
+Example:
+
+capa-analyze instrument check --on 2026-10-27
 
 ```text
 capa-analyze instrument check [OPTIONS]
@@ -575,15 +883,19 @@ capa-analyze inputs COMMAND [ARGS]...
 
 Import a run's band table (the cavity model's reflection table).
 
+Example:
+
+capa-analyze inputs import-band-table RO-70 RO-70.npz -p ~/capa-analysis
+
 ```text
-capa-analyze inputs import-band-table [OPTIONS] PROJECT RUN TABLE
+capa-analyze inputs import-band-table [OPTIONS] RUN TABLE
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `PROJECT` | The project folder. Required. |
 | `RUN` | The run: its id or its bundle folder. Required. |
 | `TABLE` | The run's band table (.npz). Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
 | `--reason` | One line: where the table came from. |
 | `--json` | Print the result as JSON for scripts. |
 
@@ -593,14 +905,18 @@ Import the band tables in a folder, each for the project's run it names.
 
 Each imported table becomes its run's background, so the run's result is out of date until it is processed again.
 
+Example:
+
+capa-analyze inputs import-band-tables band-tables -p ~/capa-analysis
+
 ```text
-capa-analyze inputs import-band-tables [OPTIONS] PROJECT FOLDER
+capa-analyze inputs import-band-tables [OPTIONS] FOLDER
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `PROJECT` | The project folder. Required. |
 | `FOLDER` | A folder of band tables, one .npz per run (not searched deeper). Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
 | `--reason` | One line: where the tables came from. |
 | `--json` | Print the result as JSON for scripts. |
 
@@ -608,106 +924,19 @@ capa-analyze inputs import-band-tables [OPTIONS] PROJECT FOLDER
 
 List a run's imported band tables.
 
+Example:
+
+capa-analyze inputs list RO-70 -p ~/capa-analysis
+
 ```text
-capa-analyze inputs list [OPTIONS] PROJECT RUN
+capa-analyze inputs list [OPTIONS] RUN
 ```
 
 | Argument or option | What it does |
 |---|---|
-| `PROJECT` | The project folder. Required. |
 | `RUN` | The run: its id or its bundle folder. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
 | `--json` | Print the result as JSON for scripts. |
-
-## capa-analyze ir {#ir}
-
-A run's IR file: pack it losslessly, restore it, check it against the seal.
-
-```text
-capa-analyze ir COMMAND [ARGS]...
-```
-
-### capa-analyze ir info {#ir-info}
-
-Show a camera's IR file and whether it is packed, or a packed file's facts.
-
-```text
-capa-analyze ir info [OPTIONS] PATH
-```
-
-| Argument or option | What it does |
-|---|---|
-| `PATH` | A run bundle, or a packed file (.irpack.h5). Required. |
-| `--camera` | The IR camera. Default: `ir_cam0`. |
-| `--json` | Print the result as JSON for scripts. |
-
-### capa-analyze ir pack {#ir-pack}
-
-Pack the IR file losslessly and check the copy against the seal.
-
-The original is hashed while it is packed (a file that fails its seal is never packed), the original bytes are rebuilt from the packed copy and compared with the seal, and the pack is recorded in repack.json. Only with --replace is the original deleted. Exit code 0 on success, 2 otherwise.
-
-```text
-capa-analyze ir pack [OPTIONS] BUNDLE
-```
-
-| Argument or option | What it does |
-|---|---|
-| `BUNDLE` | The run bundle folder. Required. |
-| `--camera` | The IR camera. Default: `ir_cam0`. |
-| `--out` | Write the packed copy to OUT/&lt;run_id&gt;/ instead of into the bundle. |
-| `--replace` | Delete the original once the packed copy has been rebuilt and matched the seal. |
-| `--json` | Print the result as JSON for scripts. |
-
-### capa-analyze ir unpack {#ir-unpack}
-
-Restore the original IR file from its packed copy, checked against the seal.
-
-```text
-capa-analyze ir unpack [OPTIONS] BUNDLE
-```
-
-| Argument or option | What it does |
-|---|---|
-| `BUNDLE` | The run bundle folder. Required. |
-| `--camera` | The IR camera. Default: `ir_cam0`. |
-| `--remove-packed` | Also delete the packed copy and its record. |
-| `--json` | Print the result as JSON for scripts. |
-
-### capa-analyze ir verify {#ir-verify}
-
-Rebuild the original from its packed copy and compare it with the seal.
-
-Exit code 0 when it matches, 1 when it does not, 2 when it cannot be checked.
-
-```text
-capa-analyze ir verify [OPTIONS] BUNDLE
-```
-
-| Argument or option | What it does |
-|---|---|
-| `BUNDLE` | The run bundle folder. Required. |
-| `--camera` | The IR camera. Default: `ir_cam0`. |
-| `--packed` | A packed copy made with --out (default: repack.json's). |
-| `--json` | Print the result as JSON for scripts. |
-
-### capa-analyze ir clip {#ir-clip}
-
-Write the IR frames of a time window as HDF5 or as a .csq clip.
-
-The frames with a clock row in [START, END] (run seconds) are taken, from the original or its packed copy. A .csq clip holds the original records byte for byte; whether FLIR's software opens it is not verified.
-
-```text
-capa-analyze ir clip [OPTIONS] BUNDLE
-```
-
-| Argument or option | What it does |
-|---|---|
-| `BUNDLE` | The run bundle folder. Required. |
-| `--start` | Start, run seconds. Required. |
-| `--end` | End, run seconds. Required. |
-| `--out` | Folder to write the clip into. Default: `.`. |
-| `--to` | h5 (counts, times, constants) or csq (the records). Default: `h5`. |
-| `--camera` | The IR camera. Default: `ir_cam0`. |
 
 ## capa-analyze calibrate {#calibrate}
 
@@ -722,6 +951,10 @@ capa-analyze calibrate COMMAND [ARGS]...
 Fit the camera's response and measure the mirror from a blackbody session.
 
 Reads each recording (the aperture, the ROI signal, the reference and wall thermocouples), fits (R1, O) and (R1, O, B) and chooses one by the F-test, measures the mirror from its pairs, and writes runs.csv, summary.md and the calibration JSON. With --registry it adds a camera entry and a mirror entry, dated so that no existing run moves unless --applies-from says otherwise.
+
+Example:
+
+capa-analyze calibrate blackbody session.toml --out blackbody-2026-10
 
 ```text
 capa-analyze calibrate blackbody [OPTIONS] [SESSION]

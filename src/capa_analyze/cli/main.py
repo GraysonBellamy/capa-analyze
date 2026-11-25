@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import platform
 import sys
 from pathlib import Path
 from typing import Annotated
@@ -17,7 +16,7 @@ from typing import Annotated
 import typer
 
 from capa_analyze import __version__
-from capa_analyze.app import capabilities
+from capa_analyze.app import capabilities, diagnostics
 from capa_analyze.cli import bundle_commands, campaign_commands, common, process_commands
 from capa_analyze.cli.calibration_commands import calibrate_app
 from capa_analyze.cli.ir_commands import inputs_app, instrument_app
@@ -106,35 +105,15 @@ def doctor(
         bool, typer.Option("--json", help="Print the report as JSON for scripts.", metavar="")
     ] = False,
 ) -> None:
-    """Report the environment and which optional features are installed."""
-    found = capabilities.detect()
-    report = {
-        "capa_analyze": __version__,
-        "python": platform.python_version(),
-        "platform": platform.platform(),
-        "executable": sys.executable,
-        "capabilities": [
-            {
-                "name": c.name,
-                "purpose": c.purpose,
-                "available": c.available,
-                "remedy": None if c.available else c.remedy,
-            }
-            for c in found
-        ],
-    }
+    """Report the environment and which optional features are installed.
+
+    The desktop app copies the same report from Help, Copy diagnostics.
+    """
+    report = diagnostics.report()
     if as_json:
         typer.echo(json.dumps(report, indent=2))
         return
-    typer.echo(f"capa-analyze {report['capa_analyze']}")
-    typer.echo(f"Python       {report['python']} ({report['executable']})")
-    typer.echo(f"Platform     {report['platform']}")
-    typer.echo("Optional features:")
-    for c in found:
-        state = "installed" if c.available else "not installed"
-        typer.echo(f"  {c.name:<8} {state:<14} {c.purpose}")
-        if not c.available:
-            typer.echo(f"           {c.remedy}")
+    typer.echo(diagnostics.report_text(report))
 
 
 def gui(
