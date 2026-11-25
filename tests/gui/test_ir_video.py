@@ -87,6 +87,11 @@ def test_ir_and_video_workspaces(
     assert ir.temperature.getPlotItem().listDataItems()
     assert ir.budget.getPlotItem().listDataItems()
     assert ir.curve.getPlotItem().listDataItems()
+    # Plain names, in keys outside the plots: nothing covers the curves.
+    names = [item.name() for item in ir.temperature.getPlotItem().listDataItems()]
+    assert "Back-face temperature (IR)" in names and "TC back 1" not in names
+    assert ir.temperature.getPlotItem().legend is None and ir.budget.getPlotItem().legend is None
+    assert "Calibration" in ir.budget_key.text() and "Surroundings" in ir.budget_key.toolTip()
     offered = _offered(ir)
     assert all(enabled for key, (enabled, _) in offered.items() if key != "filter")
     assert not offered["filter"][0] and "Show map" in offered["filter"][1]

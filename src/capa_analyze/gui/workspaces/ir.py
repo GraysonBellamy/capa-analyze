@@ -78,12 +78,40 @@ BUDGET_COLOURS = {
     "camera": colours.MAGENTA,
 }
 """Each part of the uncertainty: its series colour (an index into the fixed order)."""
+BUDGET_LABELS = {
+    "shared": (
+        "Calibration",
+        "the camera calibration's constants, reflectance and path length, shared with the "
+        "emissivity curve",
+    ),
+    "emissivity": ("Emissivity curve", "the emissivity curve's own uncertainty"),
+    "spatial": (
+        "Spread over the region",
+        "how much the region's pixels differ (the standard error of their mean)",
+    ),
+    "reflected": (
+        "Surroundings",
+        "this run's air and mirror temperature, humidity, wall thermocouple and band offset",
+    ),
+    "camera": ("Camera state", "half the change for a ±2 % scale on the emissivity transfer"),
+}
+"""Each part of the uncertainty: its name on screen and what it comes from."""
+TEMPERATURE_NAME = "Back-face temperature (IR)"
 
 
 def _plot(left: str, bottom: str = "Exposure time (s)") -> pg.PlotWidget:
     widget = pg.PlotWidget()
     style_plot(widget.getPlotItem(), left, bottom)
     return widget
+
+
+def _budget_key(budget_colours: dict[str, int] = BUDGET_COLOURS) -> str:
+    """The uncertainty plot's key, as a line of coloured squares and names."""
+    parts = [
+        f"<span style='color:{colours.series(slot)}'>■</span> {BUDGET_LABELS[key][0]}"
+        for key, slot in budget_colours.items()
+    ]
+    return "&nbsp;&nbsp;".join([*parts, "— Total"])
 
 
 class IrWorkspace(QWidget):
@@ -149,8 +177,18 @@ class IrWorkspace(QWidget):
         self.time_cursor = TimeCursor(label="exposure {value:.1f} s", parent=self)
         for widget in (self.temperature, self.signal, self.budget):
             self.time_cursor.attach(widget.getPlotItem())
-        self.temperature.getPlotItem().addLegend(offset=(5, 5))
-        self.budget.getPlotItem().addLegend(offset=(5, 5))
+        # Keys sit outside the plots, so nothing covers the curves.
+        self.temperature.getPlotItem().setTitle(
+            f"{TEMPERATURE_NAME} with its 1 σ band; dashed: the filter's preview", size="9pt"
+        )
+        self.budget_key = QLabel(_budget_key())
+        self.budget_key.setWordWrap(True)
+        self.budget_key.setToolTip(
+            "What each part of the uncertainty comes from:\n"
+            + "\n".join(f"{name}: {what}." for name, what in BUDGET_LABELS.values())
+            + "\nTotal: all parts together (the line)."
+        )
+        self.budget.setToolTip(self.budget_key.toolTip())
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Show"))
@@ -180,8 +218,14 @@ class IrWorkspace(QWidget):
         left_layout.addWidget(self.legend)
         left_layout.addLayout(scrub)
         left_layout.addLayout(region_row)
+        budget = QWidget()
+        budget_layout = QVBoxLayout(budget)
+        budget_layout.setContentsMargins(0, 0, 0, 0)
+        budget_layout.setSpacing(0)
+        budget_layout.addWidget(self.budget, 1)
+        budget_layout.addWidget(self.budget_key)
         plots = QSplitter(Qt.Orientation.Vertical)
-        for w in (self.temperature, self.signal, self.budget, self.curve):
+        for w in (self.temperature, self.signal, budget, self.curve):
             plots.addWidget(w)
         self.side_tabs = QTabWidget()
         self.side_tabs.addTab(plots, "Temperature")
@@ -556,7 +600,7 @@ class IrWorkspace(QWidget):
                     pg.FillBetweenItem(upper, lower, brush=pg.mkBrush(red + "40"))
                 )
             self.temperature.plot(
-                t, temp, pen=pg.mkPen(red, width=2), connect="finite", name="TC back 1"
+                t, temp, pen=pg.mkPen(red, width=2), connect="finite", name=TEMPERATURE_NAME
             )
             self.signal.plot(
                 t,
@@ -574,13 +618,15 @@ class IrWorkspace(QWidget):
                 values = np.nan_to_num(budget[key] ** 2)
                 top = base + values
                 lo = pg.PlotDataItem(t, np.sqrt(base), pen=None)
-                hi = pg.PlotDataItem(t, np.sqrt(top), pen=pg.mkPen(colour), name=key)
+                hi = pg.PlotDataItem(
+                    t, np.sqrt(top), pen=pg.mkPen(colour), name=BUDGET_LABELS[key][0]
+                )
                 self.budget.addItem(lo)
                 self.budget.addItem(hi)
                 self.budget.addItem(pg.FillBetweenItem(lo, hi, brush=pg.mkBrush(colour + "60")))
                 base = top
             self.budget.plot(
-                t, budget["total"], pen=pg.mkPen(colours.ink(), width=1.5), name="total"
+                t, budget["total"], pen=pg.mkPen(colours.ink(), width=1.5), name="Total"
             )
         curve = self.model.emissivity()
         if curve is not None:
