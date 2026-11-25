@@ -11,6 +11,7 @@ pytest.importorskip("PySide6")
 from pytestqt.qtbot import QtBot
 
 from capa_analyze.gui.numbers import describe_readings, parse_number, parse_readings
+from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog
 from capa_analyze.gui.widgets.specimen_dialogs import MeasurementDialog, WeighingSessionDialog
 
@@ -135,3 +136,33 @@ def test_a_long_list_scrolls_and_copies(qtbot: QtBot) -> None:
     assert dialog.list.count() == 40
     dialog.copy()
     assert QGuiApplication.clipboard().text().splitlines() == lines
+
+
+def test_specimen_forms_show_units_and_plain_names(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.specimen_dialogs import stored
+
+    dialog = MeasurementDialog("RO-70")
+    qtbot.addWidget(dialog)
+    assert dialog.quantity.currentText() == "Mass" and stored(dialog.quantity) == "mass"
+    assert dialog.unit.text() == "g" and dialog.unit.isReadOnly()
+    label = dialog.form.labelForField(dialog.readings)
+    assert label is not None and label.text() == "Readings (g)"  # type: ignore[attr-defined]
+    dialog.quantity.setCurrentIndex(dialog.quantity.findData("diameter"))
+    assert dialog.unit.text() == "mm"
+    dialog.readings.setText("69.04")
+    assert dialog.understood.text() == "1 reading: 69.04 mm"
+    assert dialog.item.currentText() == "Wood" and stored(dialog.item) == "wood"
+    # A quantity typed in asks for its unit.
+    dialog.quantity.setEditText("Bulk density")
+    assert not dialog.unit.isReadOnly() and dialog.unit.text() == ""
+    dialog.accept()
+    assert "unit of Bulk density" in dialog.error.text()
+    dialog.unit.setText("kg/m³")
+    dialog.accept()
+    value = _result(dialog)
+    assert value is not None and value.quantity == "bulk_density" and value.unit == "kg/m³"
+
+
+def _result(dialog: MeasurementDialog) -> MeasurementInput | None:
+    """The form's result (a call, so mypy keeps no narrowing from before)."""
+    return dialog.result_value

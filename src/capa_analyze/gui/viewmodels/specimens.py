@@ -45,6 +45,7 @@ class MeasurementInput:
         instrument: Balance or caliper, or None.
         phase: ``preparation``, ``before_test``, ``after_test`` or None.
         note: A note, or None.
+        unit: The readings' unit; None takes the known quantity's own.
     """
 
     quantity: str
@@ -54,6 +55,7 @@ class MeasurementInput:
     instrument: str | None = None
     phase: str | None = None
     note: str | None = None
+    unit: str | None = None
 
     def entry(self, specimen: str) -> MeasurementEntry:
         """The measurement entry for one specimen."""
@@ -67,6 +69,7 @@ class MeasurementInput:
                 "instrument": self.instrument,
                 "phase": self.phase,
                 "note": self.note,
+                "unit": self.unit,
                 "by": user_name(),
             }
         )
@@ -175,7 +178,14 @@ class SpecimensModel(QObject):
         db = self._require()
         entries = [
             MeasurementInput(
-                value.quantity, value.item, r, value.at, value.instrument, value.phase, value.note
+                value.quantity,
+                value.item,
+                r,
+                value.at,
+                value.instrument,
+                value.phase,
+                value.note,
+                value.unit,
             ).entry(specimen)
             for specimen, r in readings
         ]

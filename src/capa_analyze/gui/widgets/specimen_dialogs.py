@@ -29,35 +29,66 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.gui.numbers import describe_readings, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
+from capa_analyze.specimens import QUANTITY_UNITS
 
-QUANTITIES = ("mass", "diameter", "thickness", "moisture_content")
-ITEMS = (
-    "wood",
-    "wood_foil_adhesive",
-    "mounted",
-    "assembly",
-    "residue",
-    "foil",
-    "insulation",
-    "specimen_holder",
-    "retainer",
-    "wood_oven_dry",
+# Each list: the name on screen and the name stored in the database.
+QUANTITIES = (
+    ("Mass", "mass"),
+    ("Diameter", "diameter"),
+    ("Thickness", "thickness"),
+    ("Moisture content", "moisture_content"),
 )
-INSTRUMENTS = ("analytical", "high_capacity", "caliper", "micrometer")
+ITEMS = (
+    ("Wood", "wood"),
+    ("Wood, foil and adhesive", "wood_foil_adhesive"),
+    ("Mounted specimen", "mounted"),
+    ("Assembly", "assembly"),
+    ("Residue", "residue"),
+    ("Foil", "foil"),
+    ("Insulation", "insulation"),
+    ("Specimen holder", "specimen_holder"),
+    ("Retainer", "retainer"),
+    ("Wood, oven-dry", "wood_oven_dry"),
+)
+INSTRUMENTS = (
+    ("", ""),
+    ("Analytical balance", "analytical"),
+    ("High-capacity balance", "high_capacity"),
+    ("Caliper", "caliper"),
+    ("Micrometer", "micrometer"),
+)
 PHASES = (
     ("preparation", "preparation"),
     ("before test", "before_test"),
     ("after test", "after_test"),
     ("unknown", None),
 )
-METHODS = ("oven", "vacuum_oven", "desiccator", "room", "other")
+METHODS = (
+    ("Oven", "oven"),
+    ("Vacuum oven", "vacuum_oven"),
+    ("Desiccator", "desiccator"),
+    ("Room", "room"),
+    ("Other", "other"),
+)
 
 
-def _editable(values: tuple[str, ...]) -> QComboBox:
+def _editable(values: tuple[tuple[str, str], ...]) -> QComboBox:
+    """A list of plain names that also takes a name typed in."""
     box = QComboBox()
     box.setEditable(True)
-    box.addItems(list(values))
+    for label, code in values:
+        box.addItem(label, code)
     return box
+
+
+def stored(box: QComboBox) -> str:
+    """The name to store: the chosen item's, or one typed in (``Bulk density`` as
+    ``bulk_density``)."""
+    text = box.currentText().strip()
+    index = box.findText(text)
+    if index >= 0:
+        return str(box.itemData(index))
+    return text.lower().replace(" ", "_")
 
 
 def _today() -> QDateEdit:
@@ -76,12 +107,12 @@ def _buttons(dialog: QDialog, do: str) -> QDialogButtonBox:
     return box
 
 
-def _understood(text: str) -> str:
+def _understood(text: str, unit: str = "") -> str:
     """What typed readings are read as, or why they cannot be read."""
     if not text.strip():
         return ""
     try:
-        return describe_readings(parse_readings(text))
+        return describe_readings(parse_readings(text), unit)
     except ValueError as exc:
         return str(exc)
 
@@ -91,29 +122,64 @@ class _CommonFields:
 
     def build(self, form: QFormLayout) -> None:
         self.quantity = _editable(QUANTITIES)
+        self.quantity.setToolTip("Choose one, or type another quantity and give its unit")
+        self.unit = QLineEdit()
+        self.unit.setToolTip("The unit of a quantity typed in; the listed ones have their own")
         self.item = _editable(ITEMS)
-        self.instrument = _editable(("", *INSTRUMENTS))
+        self.instrument = _editable(INSTRUMENTS)
         self.phase = QComboBox()
         for label, value in PHASES:
             self.phase.addItem(label, value)
         self.when = _today()
         self.note = QLineEdit()
         form.addRow("Quantity", self.quantity)
+        form.addRow("Unit", self.unit)
         form.addRow("Item", self.item)
         form.addRow("Instrument", self.instrument)
         form.addRow("Phase", self.phase)
         form.addRow("Date", self.when)
         form.addRow("Note", self.note)
+        self.quantity.currentTextChanged.connect(lambda _t: self._unit_changed())
+        self.unit.textChanged.connect(lambda _t: self.unit_shown())
+        self._unit_changed()
+
+    def unit_of(self) -> str:
+        """The unit of the quantity chosen or typed in, or "" when none is given yet."""
+        known = QUANTITY_UNITS.get(stored(self.quantity))
+        return known if known is not None else self.unit.text().strip()
+
+    def _unit_changed(self) -> None:
+        known = QUANTITY_UNITS.get(stored(self.quantity))
+        was_known = self.unit.isReadOnly()
+        self.unit.setReadOnly(known is not None)
+        if known is not None:
+            self.unit.setText(known)
+        elif was_known:
+            self.unit.clear()  # a quantity typed in: its unit is asked for
+        self.unit_shown()
+
+    def unit_shown(self) -> None:
+        """The forms show the unit beside the readings; each says how."""
 
     def common(self, readings: tuple[float, ...]) -> MeasurementInput:
+        """The fields as a measurement.
+
+        Raises:
+            ValueError: A quantity typed in has no unit.
+        """
+        quantity = stored(self.quantity)
+        unit = self.unit_of()
+        if not unit:
+            raise ValueError(f"Give the unit of {self.quantity.currentText().strip()}.")
         return MeasurementInput(
-            quantity=self.quantity.currentText().strip(),
-            item=self.item.currentText().strip(),
+            quantity=quantity,
+            item=stored(self.item),
             readings=readings,
             at=self.when.date().toPython(),  # type: ignore[arg-type]
-            instrument=self.instrument.currentText().strip() or None,
+            instrument=stored(self.instrument) or None,
             phase=self.phase.currentData(),
             note=self.note.text().strip() or None,
+            unit=unit,
         )
 
 
@@ -132,7 +198,10 @@ class MeasurementDialog(QDialog, _CommonFields):
         self.understood.setWordWrap(True)
         form.insertRow(3, "", self.understood)
         self.readings.textChanged.connect(self._show_understood)
+        self.form = form
+        self.unit_shown()
         self.error = QLabel("")
+        self.error.setStyleSheet("color: #c03030;")
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error)
@@ -141,7 +210,17 @@ class MeasurementDialog(QDialog, _CommonFields):
 
     def _show_understood(self, text: str) -> None:
         """Say what the readings were read as, before anything is saved."""
-        self.understood.setText(_understood(text))
+        self.understood.setText(_understood(text, self.unit_of()))
+
+    def unit_shown(self) -> None:
+        """The readings' label carries the unit: "Readings (g)"."""
+        if not hasattr(self, "form"):
+            return  # the readings box is made after the common fields
+        label = self.form.labelForField(self.readings)
+        unit = self.unit_of()
+        if isinstance(label, QLabel):
+            label.setText(f"Readings ({unit})" if unit else "Readings")
+        self._show_understood(self.readings.text())
 
     def accept(self) -> None:
         """Check the readings before closing."""
@@ -171,7 +250,9 @@ class WeighingSessionDialog(QDialog, _CommonFields):
             self.table.setItem(row, 2, shown)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.itemChanged.connect(self._show_understood)
+        self.unit_shown()
         self.error = QLabel("")
+        self.error.setStyleSheet("color: #c03030;")
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.table, 1)
@@ -188,7 +269,15 @@ class WeighingSessionDialog(QDialog, _CommonFields):
             return
         shown = self.table.item(item.row(), 2)
         if shown is not None:
-            shown.setText(_understood(item.text()) if item.text().strip() else "")
+            shown.setText(_understood(item.text(), self.unit_of()))
+
+    def unit_shown(self) -> None:
+        """The readings column carries the unit: "Readings, g (blank: skip)"."""
+        if not hasattr(self, "table"):
+            return  # the table is made after the common fields
+        unit = self.unit_of()
+        title = f"Readings, {unit} (blank: skip)" if unit else "Readings (blank: skip)"
+        self.table.setHorizontalHeaderLabels(["Specimen", title, "Read as"])
 
     def accept(self) -> None:
         """Collect the filled rows."""
@@ -205,7 +294,12 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         if not rows:
             self.error.setText("Fill in at least one row.")
             return
-        self.result_value = (self.common((0.0,)), rows)
+        try:
+            common = self.common((0.0,))
+        except ValueError as exc:
+            self.error.setText(str(exc))
+            return
+        self.result_value = (common, rows)
         super().accept()
 
 
@@ -270,7 +364,8 @@ class ConditioningDialog(QDialog):
         self.setWindowTitle(f"Log conditioning of {specimen}")
         form = QFormLayout()
         self.method = QComboBox()
-        self.method.addItems(list(METHODS))
+        for label, code in METHODS:
+            self.method.addItem(label, code)
         self.temperature = QDoubleSpinBox()
         self.temperature.setRange(-50.0, 300.0)
         self.temperature.setSuffix(" °C")
@@ -293,7 +388,7 @@ class ConditioningDialog(QDialog):
         """Collect the fields."""
         start: date = self.when.date().toPython()  # type: ignore[assignment]
         self.result_value = {
-            "method": self.method.currentText(),
+            "method": self.method.currentData(),
             "temperature_c": self.temperature.value(),
             "duration_h": self.duration.value() or None,
             "at": start,
