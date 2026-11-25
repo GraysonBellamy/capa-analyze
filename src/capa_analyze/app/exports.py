@@ -88,6 +88,16 @@ def default_folder(project: Project, target: Target) -> Path:
     return project.exports_dir / name
 
 
+def existing_files(folder: Path) -> set[Path]:
+    """The files already in an export folder (and its subfolders), to tell which an export replaces."""
+    return {p for p in folder.rglob("*") if p.is_file()} if folder.is_dir() else set()
+
+
+def replaced(folder: Path, planned: Sequence[PlannedFile]) -> list[str]:
+    """The names of planned files that would replace a file already in ``folder``."""
+    return [f.name for f in planned if (folder / f.name).is_file()]
+
+
 def plan(
     project: Project,
     target: Target,
@@ -139,7 +149,9 @@ __all__ = [
     "available",
     "choices",
     "default_folder",
+    "existing_files",
     "plan",
+    "replaced",
     "revision",
     "write",
 ]

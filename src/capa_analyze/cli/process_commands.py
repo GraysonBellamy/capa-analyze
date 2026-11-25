@@ -16,6 +16,7 @@ import typer
 
 from capa_analyze.app import processing
 from capa_analyze.app.batch import process_runs
+from capa_analyze.app.exports import existing_files
 from capa_analyze.app.groups import GroupResult
 from capa_analyze.app.results import Result
 from capa_analyze.app.settings import Settings
@@ -223,7 +224,8 @@ def export(
     Excel and CSV. The video
     (``--also video``) renders the whole recording in real time by default, which
     takes about 27 min for a 45 min run; ``--video-start``, ``--video-end`` and
-    ``--video-speed`` render a window or a time-lapse.
+    ``--video-speed`` render a window or a time-lapse. Files of the same name in
+    the folder are replaced, and each one replaced is marked so.
     """
 
     def split(value: str) -> list[str]:
@@ -234,6 +236,7 @@ def export(
     def default_tables(kind: str) -> list[str]:
         return [] if chosen_also else list(DEFAULT_DATA[kind])
 
+    before: set[Path] = set()
     try:
         proj = Project.open(project)
         is_run = (Path(target) / "manifest.json").is_file() or proj.location(target) is not None
@@ -249,6 +252,7 @@ def export(
             folder = out or proj.exports_dir / opened.run_id
             settings = VideoSettings(speed=video_speed, start_s=video_start, end_s=video_end)
             tables = split(data) if data is not None else default_tables("run")
+            before = existing_files(folder)
             files = result.export(folder, tables, chosen_formats, chosen_also, video=settings)
             written = [str(p) for p in files]
         else:
@@ -260,15 +264,22 @@ def export(
             group_result = GroupResult(store.load(rev_id), proj)
             folder = out or proj.exports_dir / file_stem(group.id)
             tables = split(data) if data is not None else default_tables("group")
+            before = existing_files(folder)
             files = group_result.export(folder, tables, chosen_formats, chosen_also)
             written = [str(p) for p in files]
     except (CapaAnalyzeError, OSError, ValueError) as exc:
         raise _fail(exc) from exc
+    replaced = [p for p in written if Path(p) in before]
     if as_json:
-        typer.echo(json.dumps({"revision": rev_id, "files": written}, indent=2))
+        typer.echo(
+            json.dumps({"revision": rev_id, "files": written, "replaced": replaced}, indent=2)
+        )
         return
     for path in written:
-        typer.echo(path)
+        typer.echo(f"{path}  (replaced)" if path in replaced else path)
+    if replaced:
+        n = len(replaced)
+        typer.echo(f"{n} file{'s' if n != 1 else ''} replaced an earlier export of the same name.")
 
 
 recipe_app = typer.Typer(help="Create, show, check and compare recipes.", no_args_is_help=True)

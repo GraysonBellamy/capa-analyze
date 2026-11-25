@@ -34,10 +34,14 @@ def test_process_export_and_accept(bundle: Path, tmp_path: Path) -> None:
     assert lines[0]["smoother"] == "pspline_analytic" and lines[0]["fit_reused"] is False
     rev = lines[0]["revision"]
     out = json.loads(_ok(["export", str(bundle), "-p", str(project), "--json"]))
-    assert out["revision"] == rev
+    assert out["revision"] == rev and out["replaced"] == []
     names = {Path(f).name for f in out["files"]}
     run_id = lines[0]["run_id"]
     assert {f"{run_id}_detailed.csv", f"{run_id}.xlsx"} <= names
+    # The same export again says which files it replaced.
+    again_text = _ok(["export", str(bundle), "-p", str(project)])
+    assert f"{run_id}_detailed.csv  (replaced)" in again_text
+    assert "replaced an earlier export of the same name" in again_text
     assert f"{run_id}_detailed.csv.provenance.json" in names
     csv_path = next(Path(f) for f in out["files"] if f.endswith("_detailed.csv"))
     with csv_path.open(newline="") as fh:
@@ -224,3 +228,17 @@ def test_an_unexpected_error_fails_only_its_run(
         "FAILED: an unexpected error stopped it (RuntimeError: boom). "
         "Run the same command again with --debug for the details." in result.output
     )
+
+
+def test_planned_files_that_would_replace_others(tmp_path: Path) -> None:
+    from capa_analyze.app.exports import existing_files, replaced
+    from capa_analyze.export.plan import PlannedFile
+
+    (tmp_path / "plots").mkdir()
+    (tmp_path / "plots" / "mass.png").write_bytes(b"")
+    (tmp_path / "a.csv").write_text("")
+    planned = [PlannedFile("results", "a.csv"), PlannedFile("plots", "plots/mass.png")]
+    planned.append(PlannedFile("results", "b.csv"))
+    assert replaced(tmp_path, planned) == ["a.csv", "plots/mass.png"]
+    assert existing_files(tmp_path) == {tmp_path / "a.csv", tmp_path / "plots" / "mass.png"}
+    assert existing_files(tmp_path / "none") == set()
