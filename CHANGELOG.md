@@ -62,8 +62,13 @@ The first version.
 - **CAPA Analyzer**, the desktop application: a run list with one processing
   queue; Review, Mass & MLR, Channels, IR (with the filter panel), Video,
   Compare, Export, Specimens and Instruments; one time cursor across the
-  run's tabs; changes from every tab collected and applied together.
-- **Command line and Python API**: `capa-analyze` and `capa_analyze.api`.
+  run's tabs; changes from every tab collected and applied together. A
+  welcome screen and a Help menu lead to a guide to a first run; every export
+  goes through the Export tab; temperatures show in K or °C, and the window
+  keeps its layout between sessions.
+- **Command line and Python API**: `capa-analyze` and `capa_analyze.api`,
+  with `revisions`, `project remove` and `group remove`, examples in every
+  command's help, and one line per failed run instead of a traceback.
 - **Lab-PC installer**: a per-user install from a locked set of wheels
   (`tools/installer/`).
 
