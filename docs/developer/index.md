@@ -6,6 +6,23 @@ description: Developer guide for capa-analyze. Setup, the five checks, where cod
 
 This page is the working manual: how to set up, what must pass, and where a piece of code belongs.
 
+## The ideas the design rests on
+
+1. Sealed bundle content is never changed. Results live in a separate project
+   folder.
+2. A recipe file describes the processing. The application edits it and the
+   command line runs it.
+3. Every accepted result is a complete, immutable revision that keeps the
+   exact settings that made it.
+4. Only the three expensive products are cached: the mass fit, the per-frame
+   IR signal table and the IR solution.
+5. Numerical methods are pure functions with no file access.
+6. Apparatus facts such as calibrations are dated data, not code defaults.
+7. IR frames are read straight from the recorded file, with no vendor SDK.
+
+Defaults reproduce the current production pipeline. A change of method is
+always a separate, named option.
+
 ## Install from a checkout
 
 Requires [uv](https://docs.astral.sh/uv/). uv fetches a suitable Python

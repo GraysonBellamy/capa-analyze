@@ -1,0 +1,21 @@
+---
+description: Which reference page to open for which question - findings, output columns, specimens, filters, inputs, storage, settings, calibrations and the Python API.
+---
+
+# Reference
+
+The exact details, one subject per page.
+
+| Open this when | Page |
+|---|---|
+| A run shows a finding and you want to know what it means and what to do | [QA codes](qa-codes.md) |
+| You use an exported column and need its exact meaning and unit | [Output and uncertainty fields](uncertainty-fields.md) |
+| You log or look up a specimen's weighings, dimensions or history | [Specimen database](specimen-database.md) |
+| You choose which pixels of the region count for the back-face temperature | [Filters](filters.md) |
+| You add photos, weighings or notes to a run after the test | [Adding to a run after the test](addenda.md) |
+| You import a run's band table for the reflected background | [Band tables](band-table.md) |
+| You pack an IR file to save space, or restore it | [Packed IR files](ir-pack.md) |
+| You look up a camera fit, the mirror, the paint emissivity or a rig value | [Instrument registry](instrument-registry.md) |
+| You remake a calibration from new measurements | [Calibration workflows](calibration.md) |
+| You call capa-analyze from Python | [Python API](api.md) |
+| You want to know what has changed | [Changelog](changelog.md) |
