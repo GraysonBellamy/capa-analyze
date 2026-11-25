@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import typer
 
 DEBUG = False
@@ -24,6 +26,21 @@ def say_failed(name: str, error: str | None, detail: str | None = None) -> None:
         typer.echo(detail.rstrip(), err=True)
 
 
+def findings_text(worst: str | None, codes: Sequence[str] = ()) -> str:
+    """``no findings``, or the codes found with the worst severity, for a result line."""
+    if worst is None:
+        return "no findings"
+    listed = f": {', '.join(codes)}" if codes else ""
+    return f"findings{listed} (worst: {worst})"
+
+
+def accepted_text(accepted: bool, conflict: str | None) -> str:
+    """``accepted``, or ``not accepted`` with the reason when there is one."""
+    if accepted:
+        return "accepted"
+    return f"not accepted ({conflict})" if conflict else "not accepted"
+
+
 def unexpected(exc: BaseException) -> str:
     """One line for an error nothing expected, such as a fault in a library."""
     text = str(exc).strip()
@@ -39,4 +56,13 @@ def take_debug(args: list[str]) -> tuple[bool, list[str]]:
     return len(head) != end, head + args[end:]
 
 
-__all__ = ["DEBUG", "DEBUG_HINT", "fail", "say_failed", "take_debug", "unexpected"]
+__all__ = [
+    "DEBUG",
+    "DEBUG_HINT",
+    "accepted_text",
+    "fail",
+    "findings_text",
+    "say_failed",
+    "take_debug",
+    "unexpected",
+]

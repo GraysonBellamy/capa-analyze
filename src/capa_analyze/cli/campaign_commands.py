@@ -175,9 +175,11 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
     typer.echo(f"Project {found.name}: {len(found.runs)} runs")
     for r in found.runs.values():
         bundle = "" if bundles[r.run_id] == "found" else f"  bundle {bundles[r.run_id]}"
+        findings = "" if r.accepted is None else f"  {common.findings_text(r.worst_qa, r.qa)}"
+        group = f"group {', '.join(r.groups)}" if r.groups else "in no group"
         typer.echo(
-            f"  {r.run_id}  {r.accepted or 'not processed'}{_state_text(r.state, r.why)}  "
-            f"QA {r.worst_qa}  group {', '.join(r.groups) or None}{bundle}"
+            f"  {r.run_id}  {r.accepted or 'not processed'}{_state_text(r.state, r.why)}"
+            f"{findings}  {group}{bundle}"
         )
     for g in found.groups.values():
         excluded = f", {len(g.excluded)} left out" if g.excluded else ""
@@ -299,25 +301,26 @@ def _group_line(group_id: str, outcome: GroupOutcome | None, error: str | None) 
         "peak_mean_mlr_kg_m2_s": summary.get("peak_mean_mlr_kg_m2_s"),
         "peak_mean_mlr_time_s": summary.get("peak_mean_mlr_time_s"),
         "worst_qa": outcome.result.qa.worst,
+        "qa": list(outcome.result.qa.codes),
     }
 
 
 def _say_group(line: dict[str, Any]) -> None:
     if "error" in line:
-        typer.echo(f"{line['group']}: FAILED: {line['error']}")
+        common.say_failed(line["group"], line["error"])
         return
     state = "reused" if line["reused"] else "new"
     if not line["accepted"]:
-        state += f", not accepted ({line['conflict']})"
+        state += ", " + common.accepted_text(False, line["conflict"])
     peak = line["peak_mean_mlr_kg_m2_s"]
     peak_text = (
         "no MLR"
         if peak is None
-        else f"peak mean MLR {peak:.5f} kg/m2/s at {line['peak_mean_mlr_time_s']:.0f} s"
+        else f"peak mean MLR {peak:.5f} kg/m²/s at {line['peak_mean_mlr_time_s']:.0f} s of exposure"
     )
     typer.echo(
         f"{line['group']}: average {line['revision']} ({state}); {line['runs']} runs, "
-        f"{line['rows']} s; {peak_text}; worst QA {line['worst_qa']}"
+        f"{line['rows']} s; {peak_text}; {common.findings_text(line['worst_qa'], line['qa'])}"
     )
 
 
@@ -396,6 +399,7 @@ def batch_command(
             line["revision"] = r.outcome.result.rev_id
             line["accepted"] = r.outcome.accepted
             line["worst_qa"] = r.outcome.result.qa.worst
+            line["qa"] = list(r.outcome.result.qa.codes)
         runs.append(line)
     groups = [_group_line(g.group_id, g.outcome, g.error) for g in report.groups]
     if as_json:
@@ -410,7 +414,8 @@ def batch_command(
             else:
                 typer.echo(
                     f"{line['run_id']}: revision {line['revision']}"
-                    f"{'' if line['accepted'] else ' (not accepted)'}; worst QA {line['worst_qa']}"
+                    f"{'' if line['accepted'] else ' (not accepted)'}; "
+                    f"{common.findings_text(line['worst_qa'], line['qa'])}"
                 )
         for line in groups:
             _say_group(line)

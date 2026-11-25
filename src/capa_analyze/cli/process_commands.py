@@ -125,7 +125,7 @@ def process(
         accept=accept,
         say=say,
     )
-    results = [
+    results: list[dict[str, Any]] = [
         _line(o.run_id, o.outcome)
         if o.outcome is not None
         else {"run_id": o.run_id, "error": o.error}
@@ -141,12 +141,12 @@ def process(
                 run_id = str(r["run_id"])
                 common.say_failed(run_id, r["error"], details.get(run_id))
                 continue
-            state = "accepted" if r["accepted"] else f"not accepted ({r['conflict']})"
+            state = common.accepted_text(r["accepted"], r["conflict"])
             peak = r["peak_mlr_kg_m2_s"]
             typer.echo(
                 f"{r['run_id']}: revision {r['revision']} {state}; peak MLR "
-                f"{peak:.5f} kg/m2/s at {r['peak_mlr_time_s']:.0f} s; total loss "
-                f"{r['total_mass_loss_g']:.3f} g; worst QA {r['worst_qa']}"
+                f"{peak:.5f} kg/m²/s at {r['peak_mlr_time_s']:.0f} s of exposure; total loss "
+                f"{r['total_mass_loss_g']:.3f} g; {common.findings_text(r['worst_qa'], r['qa'])}"
             )
     if failed:
         raise typer.Exit(code=1)

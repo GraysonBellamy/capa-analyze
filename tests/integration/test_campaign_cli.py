@@ -105,6 +105,11 @@ def test_batch_average_export(campaign: tuple[Path, Path, list[str]], tmp_path: 
     }
     text = _run(["project", "status", "-p", str(project)])
     assert "in no group" in text
+    assert "None" not in text and "QA" not in text
+    assert "findings: " in text and "(worst: warning)" in text
+    batch_text = _run(["batch", "-p", str(project), "--force"])
+    assert "None" not in batch_text and "worst QA" not in batch_text
+    assert "kg/m²/s at" in batch_text and "s of exposure" in batch_text
 
 
 def test_exit_codes(campaign: tuple[Path, Path, list[str]]) -> None:

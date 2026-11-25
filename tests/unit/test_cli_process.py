@@ -68,6 +68,10 @@ def test_process_says_each_stage_once(bundle: Path, tmp_path: Path) -> None:
     lines = _ok(["process", str(bundle), "-p", str(project)]).splitlines()
     assert len(lines) == len(set(lines))  # the Monte Carlo used to print one line per tick
     assert sum(line.endswith(": Monte Carlo") for line in lines) == 1
+    # The result line names the findings and never prints None.
+    last = _ok(["process", str(bundle), "-p", str(project), "--no-accept"]).splitlines()[-1]
+    assert "not accepted;" in last and "None" not in last
+    assert "kg/m²/s at" in last and "findings: " in last and "(worst: " in last
 
 
 def test_process_several_runs_in_parallel(bundle_factory: BundleFactory, tmp_path: Path) -> None:
