@@ -42,9 +42,7 @@ def _why(reason: str | None) -> str:
     return f": {reason}" if reason else ""
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _open(project: Path) -> Project:

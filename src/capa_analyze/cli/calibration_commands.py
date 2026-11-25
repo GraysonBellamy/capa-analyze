@@ -11,6 +11,7 @@ from typing import Annotated
 import typer
 
 from capa_analyze.app import calibration as app_cal
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 calibrate_app = typer.Typer(
@@ -36,18 +37,11 @@ AppliesOpt = Annotated[
 ]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
-def _date(text: str | None) -> date | None:
-    if text is None:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError as exc:
-        raise typer.BadParameter(f"{text!r} is not a date (YYYY-MM-DD)") from exc
+def _date(text: str | None, option: str = "--on") -> date | None:
+    return None if text is None else common.read_date(text, option)
 
 
 @calibrate_app.command("blackbody")

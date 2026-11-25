@@ -11,16 +11,20 @@ import typer
 
 from capa_analyze.app.processing import DEFAULT_DATABASE
 from capa_analyze.app.settings import Settings, user_name
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError, SpecimenError
 from capa_analyze.export.specimens_excel import export_specimens
 from capa_analyze.specimens import SpecimenDatabase
-from capa_analyze.specimens.entries import MeasurementEntry
+from capa_analyze.specimens.entries import QUANTITY_UNITS, MeasurementEntry
 from capa_analyze.specimens.importers import import_registry, import_samples_workbook
 
 specimens_app = typer.Typer(
     help="The lab's specimen database: weighings, dimensions, conditioning, tests.",
     no_args_is_help=True,
 )
+
+PHASES = ("preparation", "before_test", "after_test")
+"""When a measurement can be said to have been made."""
 
 DbOpt = Annotated[
     Path | None,
@@ -29,9 +33,7 @@ DbOpt = Annotated[
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _db(path: Path | None) -> SpecimenDatabase:
@@ -162,8 +164,16 @@ def show(
 ) -> None:
     """Show one specimen's history and derived values."""
     try:
-        s = _db(db).get(specimen)
-    except (CapaAnalyzeError, OSError, KeyError) as exc:
+        database = _db(db)
+        s = database.get(specimen)
+    except KeyError as exc:
+        raise _fail(
+            CapaAnalyzeError(
+                f"There is no specimen {specimen} in the database at {database.root}. "
+                '"capa-analyze specimens list" lists them.'
+            )
+        ) from exc
+    except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     history = [
         {
@@ -199,8 +209,21 @@ def log(
     instrument: Annotated[
         str | None, typer.Option("--instrument", help="Balance or caliper used.")
     ] = None,
+    unit: Annotated[
+        str | None,
+        typer.Option(
+            "--unit",
+            help="Unit of the readings: needed for a quantity other than mass (g), diameter "
+            "and thickness (mm) and moisture_content (%).",
+        ),
+    ] = None,
     phase: Annotated[
-        str | None, typer.Option("--phase", help="preparation, before_test or after_test.")
+        str | None,
+        typer.Option(
+            "--phase",
+            help=f"When it was measured: {', '.join(PHASES)}.",
+            callback=common.one_of(PHASES),
+        ),
     ] = None,
     on: Annotated[
         str | None, typer.Option("--on", help="Date measured, YYYY-MM-DD (default: today).")
@@ -210,6 +233,11 @@ def log(
 ) -> None:
     """Log a measurement (one entry; repeats as several readings)."""
     try:
+        if quantity not in QUANTITY_UNITS and not unit:
+            raise CapaAnalyzeError(
+                f"{quantity!r} is not one of {', '.join(QUANTITY_UNITS)}. For another quantity, "
+                "give its unit with --unit."
+            )
         database = _db(db)
         entry = MeasurementEntry.model_validate(
             {
@@ -218,8 +246,9 @@ def log(
                 "item": item,
                 "readings": tuple(readings),
                 "instrument": instrument,
+                "unit": unit or "",
                 "phase": phase,
-                "at": date.fromisoformat(on) if on else date.today(),
+                "at": common.read_date(on) if on else date.today(),
                 "note": note,
                 "by": user_name(),
             }

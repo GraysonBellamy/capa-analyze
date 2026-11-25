@@ -69,7 +69,7 @@ def test_process_export_and_accept(bundle: Path, tmp_path: Path) -> None:
     assert f"{rev}  peak MLR" in text and "(accepted)" in text
     # A wrong revision lists the right ones; a wrong run names the run, not the revision.
     wrong = runner.invoke(app, ["accept", run_id, "nope", "-p", str(project)])
-    assert wrong.exit_code == 2 and f"Its revisions: {rev}," in wrong.output
+    assert wrong.exit_code == 2 and "Its revisions: " in wrong.output and rev in wrong.output
     wrong = runner.invoke(app, ["accept", "SYN_XX-99", rev, "-p", str(project)])
     assert wrong.exit_code == 2 and "SYN_XX-99 is not a bundle folder, a run" in wrong.output
     wrong = runner.invoke(app, ["export", "SYN_XX-99", "-p", str(project)])
@@ -205,6 +205,18 @@ def test_specimens_commands(tmp_path: Path) -> None:
     entries = list(book["Entries"].iter_rows(values_only=True))
     assert any(r[5] == "diameter" and r[8] == pytest.approx(69.05) for r in entries[1:])
     assert (tmp_path / "specimens.xlsx.provenance.json").is_file()
+    # Mistakes are told in words.
+    log = ["specimens", "log", "RO-70", "mass", "17.4", "--db", str(db)]
+    for args, said in (
+        (["specimens", "show", "RO-99", "--db", str(db)], "There is no specimen RO-99"),
+        ([*log, "--on", "2026-13-01"], "'2026-13-01' is not a date"),
+        ([*log, "--phase", "before"], "'before' is not one of preparation"),
+        (["specimens", "log", "RO-70", "masss", "1", "--db", str(db)], "give its unit with"),
+    ):
+        result = runner.invoke(app, args)
+        assert result.exit_code == 2 and said in result.output, result.output
+        assert "http" not in result.output and "validation error" not in result.output
+    _ok(["specimens", "log", "RO-70", "colour", "3", "--unit", "grade", "--db", str(db)])
 
 
 def test_the_default_specimen_database_works_from_any_folder(

@@ -41,9 +41,7 @@ ProjectOpt = common.ProjectOpt
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _open_run(project: Project, value: str) -> Run:
@@ -205,6 +203,8 @@ def revisions(
             )
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
+    # Ids made in the same second differ only in a random suffix: order by time made.
+    lines.sort(key=lambda line: (str(line["created_utc"] or ""), line["revision"]))
     if as_json:
         typer.echo(json.dumps({"run_id": run_id, "revisions": lines}, indent=2))
         return

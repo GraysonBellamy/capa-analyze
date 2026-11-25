@@ -5,10 +5,12 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 
 import typer
+from pydantic import ValidationError
 
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
@@ -69,10 +71,69 @@ def step_progress(quiet: bool, as_json: bool) -> Callable[[int, int, str], None]
     return report
 
 
-def fail(exc: Exception) -> typer.Exit:
+def describe(exc: BaseException) -> str:
+    """Why something failed, in words: no library class names, codes or web addresses."""
+    if isinstance(exc, ValidationError):
+        parts = []
+        for error in exc.errors(include_url=False):
+            where = ".".join(str(p) for p in error.get("loc", ()))
+            message = str(error.get("msg", "")).removeprefix("Value error, ")
+            got = error.get("input")
+            if error.get("type") == "literal_error" and isinstance(got, str):
+                message += f", not {got!r}"
+            parts.append(f"{where}: {message}" if where else message)
+        return "; ".join(parts) or "The values given are not valid."
+    if isinstance(exc, KeyError) and exc.args:
+        return f"{exc.args[0]} was not found."
+    if isinstance(exc, OSError) and exc.filename is not None:
+        name = exc.filename
+        if isinstance(exc, FileExistsError):
+            return f"{name} already exists."
+        if isinstance(exc, FileNotFoundError):
+            return f"{name} does not exist."
+        if isinstance(exc, NotADirectoryError):
+            return f"{name} cannot be used: part of the path is a file, not a folder."
+        if isinstance(exc, IsADirectoryError):
+            return f"{name} is a folder, not a file."
+        if isinstance(exc, PermissionError):
+            return (
+                f"{name} cannot be used: permission denied. Check that you may write there and "
+                "that no other program has the file open."
+            )
+        return f"{name} cannot be used: {exc.strerror or exc}."
+    return str(exc)
+
+
+def fail(exc: BaseException) -> typer.Exit:
     """Print why a command could not run and return the exit for it (code 2)."""
-    typer.echo(str(exc), err=True)
+    typer.echo(describe(exc), err=True)
     return typer.Exit(code=2)
+
+
+def one_of(choices: Sequence[str]) -> Callable[[str | None], str | None]:
+    """An option callback that accepts only ``choices`` (or no value)."""
+
+    def check(value: str | None) -> str | None:
+        if value is not None and value not in choices:
+            raise typer.BadParameter(f"{value!r} is not one of {', '.join(choices)}.")
+        return value
+
+    return check
+
+
+def read_date(text: str, option: str = "--on") -> date:
+    """A date given as YYYY-MM-DD.
+
+    Raises:
+        typer.BadParameter: It is not one; the message says what was given.
+    """
+    try:
+        return date.fromisoformat(text)
+    except ValueError as exc:
+        raise typer.BadParameter(
+            f"{text!r} is not a date; give it as YYYY-MM-DD, such as 2026-10-27.",
+            param_hint=option,
+        ) from exc
 
 
 def say_failed(name: str, error: str | None, detail: str | None = None) -> None:
@@ -177,12 +238,15 @@ __all__ = [
     "ProjectOpt",
     "QuietOpt",
     "accepted_text",
+    "describe",
     "fail",
     "find_run_id",
     "findings_text",
     "known_revision",
     "known_run_id",
+    "one_of",
     "progress_lines",
+    "read_date",
     "say_failed",
     "step_progress",
     "take_debug",

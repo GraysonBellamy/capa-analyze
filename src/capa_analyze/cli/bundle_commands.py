@@ -21,6 +21,7 @@ from capa_analyze.app.services import (
 )
 from capa_analyze.bundle import Run
 from capa_analyze.bundle.addenda import NewFile
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 BundleArg = Annotated[
@@ -29,9 +30,7 @@ BundleArg = Annotated[
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the report as JSON for scripts.")]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 STATUS_NOTES = {

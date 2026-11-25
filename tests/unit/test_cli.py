@@ -95,6 +95,28 @@ def test_take_debug() -> None:
     assert take_debug(["add", "--", "--debug"]) == (False, ["add", "--", "--debug"])
 
 
+def test_errors_are_described_in_words() -> None:
+    from typing import Literal
+
+    from pydantic import BaseModel, ValidationError
+
+    from capa_analyze.cli.common import describe
+
+    class Entry(BaseModel):
+        phase: Literal["preparation", "after_test"]
+
+    with pytest.raises(ValidationError) as caught:
+        Entry.model_validate({"phase": "before"})
+    text = describe(caught.value)
+    assert text == "phase: Input should be 'preparation' or 'after_test', not 'before'"
+    assert "http" not in text and "validation error" not in text
+    assert describe(KeyError("RO-99")) == "RO-99 was not found."
+    assert describe(FileExistsError(17, "File exists", "db")) == "db already exists."
+    assert describe(FileNotFoundError(2, "No such file", "x.toml")) == "x.toml does not exist."
+    assert "permission denied" in describe(PermissionError(13, "Permission denied", "out.csv"))
+    assert describe(ValueError("plain")) == "plain"
+
+
 def test_step_progress(capsys: pytest.CaptureFixture[str]) -> None:
     from capa_analyze.cli.common import step_progress
 

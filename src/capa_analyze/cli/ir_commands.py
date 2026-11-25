@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 from typing import Annotated
 
@@ -29,9 +28,7 @@ RegOpt = Annotated[
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 @instrument_app.command("list")
@@ -116,7 +113,7 @@ def check(
         reg = app_inputs.registry(registry)
         problems = reg.check()
         if on is not None:
-            ins = reg.resolve(date.fromisoformat(on))
+            ins = reg.resolve(common.read_date(on))
             problems += ins.problems()
             for kind, d in ins.digests().items():
                 typer.echo(f"{kind:14s} {d['id']}")

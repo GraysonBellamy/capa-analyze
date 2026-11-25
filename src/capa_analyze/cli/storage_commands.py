@@ -10,6 +10,7 @@ from typing import Annotated, Any
 import typer
 
 from capa_analyze.app import storage
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 ir_app = typer.Typer(
@@ -22,9 +23,7 @@ CameraOpt = Annotated[str, typer.Option("--camera", help="The IR camera.")]
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _progress(quiet: bool) -> storage.StepProgress:
