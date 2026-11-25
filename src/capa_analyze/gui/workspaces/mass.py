@@ -110,9 +110,11 @@ class MassWorkspace(QWidget):
 
     Signals:
         showFindingsRequested: The user wants to read the findings (on Review).
+        processRequested: Process was pressed (shown before the run has a result).
     """
 
     showFindingsRequested = Signal()
+    processRequested = Signal()
 
     def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -185,6 +187,23 @@ class MassWorkspace(QWidget):
         plots_layout.addWidget(self.mass_widget, 3)
         plots_layout.addWidget(self.residual_widget, 1)
         plots_layout.addWidget(self.mlr_widget, 3)
+        # Before a result: what to do, in place of two empty plots.
+        self.empty = QWidget()
+        empty_layout = QVBoxLayout(self.empty)
+        empty_label = QLabel(
+            "Process the run to see the smoothed mass, its residuals and the mass loss rate. "
+            "The exposure window above can be changed first."
+        )
+        empty_label.setWordWrap(True)
+        empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_process = QPushButton("Process")
+        self.empty_process.setToolTip("Process the run with the window shown and any changes")
+        self.empty_process.clicked.connect(self.processRequested)
+        empty_layout.addStretch(1)
+        empty_layout.addWidget(empty_label)
+        empty_layout.addWidget(self.empty_process, alignment=Qt.AlignmentFlag.AlignCenter)
+        empty_layout.addStretch(1)
+        plots_layout.addWidget(self.empty, 4)
         key = QLabel(
             "Blue: smoothed mass. Shaded blue: the exposure window; drag its edges, then Apply "
             "above the tabs. Green: mass loss rate and its band. Show, above the plots, adds "
@@ -448,6 +467,13 @@ class MassWorkspace(QWidget):
 
     def _draw(self) -> None:
         v = self.view
+        processed = v is not None
+        self.residual_widget.setVisible(processed)
+        self.mlr_widget.setVisible(processed)
+        self.empty.setVisible(not processed and self.model.has_run)
+        label_bottom_only(
+            [self.mass_plot, self.residual_plot, self.mlr_plot] if processed else [self.mass_plot]
+        )
         for curve in (
             self.sample_curve,
             self.smooth_curve,
@@ -597,6 +623,7 @@ class MassWorkspace(QWidget):
         ready = m.has_run and m.can_process()
         pending = m.changes
         self.export_button.setEnabled(ready and self.view is not None and not running)
+        self.empty_process.setEnabled(ready and not running)
         source = (
             self.view.window_source
             if self.view is not None

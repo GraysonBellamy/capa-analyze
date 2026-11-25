@@ -167,6 +167,7 @@ def test_channels_stacked_by_unit_with_kelvin(
     assert set(channels.plot_items) == {"V", "°C"}
     channels.kelvin.setChecked(True)
     assert set(channels.plot_items) == {"V", "K"}
+    assert channels.view.currentWidget() is channels.plots
     items = channels.plot_items["K"].listDataItems()
     _, y = items[0].getData()
     assert y is not None and float(y.min()) > 270.0
@@ -260,6 +261,9 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     assert mass.window_region.isVisible() and "contact switch" in mass.window_state.text()
     x, _ = _data(mass.sample_curve)
     assert x is not None and x.size > 100  # the balance record, to place the window on
+    # In place of two empty plots: what to do, with Process.
+    assert not mass.empty.isHidden() and mass.mlr_widget.isHidden()
+    assert mass.empty_process.isEnabled()
 
     # A start after the end is refused at the box and not recorded.
     mass.start_box.setValue(base[1] + 1.0)
@@ -273,6 +277,7 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     _wait_job(qtbot, window)
     assert mass.view is not None and mass.view.window_source == "manual"
     assert mass.view.window[0] == pytest.approx(base[0] + 1.0, abs=0.01)
+    assert mass.empty.isHidden() and not mass.mlr_widget.isHidden()
 
 
 def test_every_smoothing_control_is_labelled_and_explained(

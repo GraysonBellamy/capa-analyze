@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -97,9 +98,19 @@ class InstrumentsWorkspace(QWidget):
         right_layout.addWidget(self.affected, 1)
         right_layout.addWidget(self.save_button, alignment=Qt.AlignmentFlag.AlignRight)
 
+        # Until an entry is selected, the right side says what it is for.
+        empty = QLabel(
+            "Select an entry on the left to see its file, change the date it applies from or "
+            "its description, and see which of the project's runs that would change."
+        )
+        empty.setWordWrap(True)
+        empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.detail = QStackedWidget()
+        self.detail.addWidget(empty)
+        self.detail.addWidget(right)
         split = QSplitter()
         split.addWidget(self.table)
-        split.addWidget(right)
+        split.addWidget(self.detail)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
         self.status = QLabel()
@@ -161,6 +172,7 @@ class InstrumentsWorkspace(QWidget):
 
     def _show(self, entry_id: str) -> None:
         self._current = entry_id
+        self.detail.setCurrentIndex(1)
         loaded = self.model.entry(entry_id)
         self.file.setPlainText(self.model.text(entry_id))
         self.applies.blockSignals(True)

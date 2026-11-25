@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QRadioButton,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -78,9 +79,15 @@ class ChannelsWorkspace(QWidget):
         left_layout.addLayout(unit_row)
 
         self.plots = pg.GraphicsLayoutWidget()
+        self.empty = QLabel("Tick channels on the left to plot them against run time.")
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.view = QStackedWidget()
+        self.view.addWidget(self.plots)
+        self.view.addWidget(self.empty)
         splitter = QSplitter()
         splitter.addWidget(left)
-        splitter.addWidget(self.plots)
+        splitter.addWidget(self.view)
         splitter.setStretchFactor(1, 4)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -158,6 +165,7 @@ class ChannelsWorkspace(QWidget):
         groups: dict[str, list[str]] = defaultdict(list)
         for name, unit in self.ticked():
             groups[self._shown_unit(unit)].append(name)
+        self.view.setCurrentWidget(self.plots if groups else self.empty)
         first: pg.PlotItem | None = None
         for row, (unit, names) in enumerate(sorted(groups.items())):
             plot = self.plots.addPlot(row=row, col=0)

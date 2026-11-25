@@ -48,6 +48,7 @@ def test_the_registry_editor(qtbot: QtBot, tmp_path: Path) -> None:
     assert "read only" in ws.where.text()
     assert not ws.save_button.isEnabled() and not ws.make_button.isEnabled()
     assert ws.table.rowCount() == len(Registry.builtin().entries())
+    assert ws.detail.currentIndex() == 0  # says to select an entry, not a blank form
 
     project = Project.create(tmp_path / "project")
     project.add(Run.open(make_bundle(tmp_path / "bundles")))  # a run on 2026-01-05

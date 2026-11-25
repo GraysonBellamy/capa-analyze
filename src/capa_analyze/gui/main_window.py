@@ -175,6 +175,7 @@ class MainWindow(QMainWindow):
         self.changes.discardRequested.connect(self.discard_changes)
         self.review.processRequested.connect(self.apply_changes)
         self.mass.showFindingsRequested.connect(self.show_findings)
+        self.mass.processRequested.connect(self.apply_changes)
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
