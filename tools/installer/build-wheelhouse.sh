@@ -5,7 +5,9 @@
 #
 #     tools/installer/build-wheelhouse.sh [OUT_DIR]
 #
-# OUT_DIR (default dist/lab-install) then holds everything the lab PC needs:
+# OUT_DIR (default dist/lab-install) must be new, empty, or an earlier build;
+# any other folder is refused, never deleted. It then holds everything the lab
+# PC needs:
 #   wheels/                    capa-analyze and every dependency, win_amd64, Python 3.13
 #   constraints.txt            the exact versions, from uv.lock
 #   SHA256SUMS.txt             hash of every wheel, checked before installing
@@ -22,9 +24,20 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 ABI="cp${PY_VERSION/./}"
 
+# Marks a folder this script built, so a later build may replace it.
+MARKER=".capa-analyze-lab-install"
+
 cd "$ROOT"
+# Replace only a folder this script built before. Anything else (a USB stick,
+# the lab share, a folder with other files) is left alone.
+if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT")" ] && [ ! -f "$OUT/$MARKER" ]; then
+    echo "Stopped: $OUT is not empty and is not an earlier build of the install folder." >&2
+    echo "Nothing was deleted. Give a new or empty folder, or remove that one yourself." >&2
+    exit 1
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT/wheels"
+touch "$OUT/$MARKER"
 
 echo "Building the capa-analyze wheel"
 uv build --wheel --out-dir "$OUT/wheels"
