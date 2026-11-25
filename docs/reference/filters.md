@@ -14,7 +14,7 @@ capa-analyze ships two filters:
 | Filter | What it keeps |
 |---|---|
 | `whole_circle` (the default) | every pixel of the region (detected or drawn) |
-| `bonded_region` | the foil still bonded to the coupon at the end of the record (the research repo's rules) |
+| `bonded_region` | the foil still bonded to the coupon at the end of the record |
 
 Choose one for a run, a group or the whole project with the setting
 `ir.filter.name`. Change one number for one run with
@@ -178,16 +178,15 @@ record was bonded throughout. The region is judged at heater-off by default
 (`judge_at = "heater_off"` in the file).
 
 When the coupon lifts off the foil before the heater moves (70 kW/m²), judge
-the region earlier for that run with `ir.filter.judge_at_s`. The research
-repo used 360 s for Douglas fir and 280 s for red oak. The record then ends
+the region earlier for that run with `ir.filter.judge_at_s`. The lab has
+used 360 s for Douglas fir and 280 s for red oak. The record then ends
 there: the back-face temperature and its σ are empty after it.
 
 ## The bonded region on air runs
 
-The research repo built its bonded regions for the nitrogen runs. On the air
-runs (all the run bundles so far) its rules removed nearly all the foil: the
-heater-off step finds heat lost almost everywhere. Its notes call those
-regions "sheets only, not adopted". A filter that leaves no pixel gives
+The bonded region's rules were made for the nitrogen runs. On the air runs
+(all the run bundles so far) they remove nearly all the foil: the heater-off
+step finds heat lost almost everywhere. A filter that leaves no pixel gives
 `REGION_EMPTY` and no temperature. The run's frames are still made over the
 whole region, without the uncertainty band, so the IR tab can show its
 object temperature and preview the filter while you adjust its steps. Or

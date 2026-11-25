@@ -18,8 +18,8 @@ umd_capa/
 └── timeline.toml                                dated apparatus facts
 ```
 
-The snapshot is written by `tools/registry/build_umd_capa.py` from the files
-production used, so every value is the one production read.
+The snapshot is written by `tools/registry/build_umd_capa.py` from the lab's
+calibration files, value for value.
 
 ## Fields every entry has
 
@@ -43,8 +43,8 @@ capa-analyze instrument check --registry my_project/instrument
 With `--project` the project's runs are processed with its copy from then on
 (`registry = "instrument"` in `capa-project.toml`). The copy holds the same
 entries with the same digests, so nothing is reprocessed. The calibration
-workflows ([calibration workflows](calibration.md)) and the GUI's Instruments
-workspace add entries to such a folder; the package's own snapshot is never
+workflows ([calibration workflows](calibration.md)) and CAPA Analyzer's Instruments
+tab add entries to such a folder; the package's own snapshot is never
 written.
 
 New entries are added, never edited in place: a new calibration is a new
@@ -57,7 +57,7 @@ and the digests of the entries it was made with; the IR maps and the
 composite video reopen that registry, and refuse with a message if it no
 longer gives the same entries.
 
-## In the application
+## In CAPA Analyzer
 
 Instruments, Instrument registry (or the Instruments tab) shows the registry
 the open project uses: every entry with its kind, its two dates and its
@@ -82,7 +82,7 @@ For each kind, the entry with the latest `applies_from` on or before the run
 date. A camera entry must also match the IR camera's serial number. A recipe
 can pin an entry by id instead (`ir.radiometry.calibration`, for example).
 `applies_from` is chosen by whoever adds the entry and can be earlier than `measured_on`:
-production applies the 2026-10 blackbody fit to every run.
+the snapshot's 2026-10 blackbody fit applies to every run.
 
 The chosen set must be consistent: the emissivity extraction must have been
 made with the chosen calibration and the chosen mirror reflectance. Otherwise
@@ -118,12 +118,10 @@ type and the high-speed offset in µV.
 
 **rig.** `[optical_path]` (`kind` mirror or direct, total `distance_m`,
 defaults for humidity and air temperature), `[segmentation_imager]` (the
-direct FLIR model of the variance image the region is detected on; production
-thresholded its masks on it) and
+direct FLIR model of the variance image the region is detected on) and
 `[fraction_table]` (extension fractions against sample temperature and the
 view factors of the fraction-table background), `[image_scale]` (`mm_per_px`:
-a displayed pixel on the foil, 0.485 mm from the research repo's aperture
-fits) and `[foil]` (the copper under the coupons: `thickness_um`,
+a displayed pixel on the foil, 0.485 mm from fits of the aperture) and `[foil]` (the copper under the coupons: `thickness_um`,
 `density_kg_m3`, `cp_j_kgk`, `k_293_w_mk`), which the [filters](filters.md)
 read. An older rig file without the last two takes the UMD CAPA values.
 

@@ -46,8 +46,8 @@ aoi_deg = 51
 pair = "D_300C"                                 # the direct run it is compared with
 ```
 
-`[settings]` changes any of the defaults for a `blackbody_calibration` run
-(production's): cavity ε 0.996 ± 0.003, the ROI at 0.4 × the aperture radius
+`[settings]` changes any of the defaults for a `blackbody_calibration` run:
+cavity ε 0.996 ± 0.003, the ROI at 0.4 × the aperture radius
 (0.2 and 0.6 for the sensitivity check), the aperture from the first 300
 frames, the reference thermocouple reading 0.45 ± 0.15 °C high at 22 °C as a
 fixed emf on the Type S curve, the walls as the air, 30 % humidity when none
@@ -69,14 +69,15 @@ both models (R1, O) and (R1, O, B) are fitted with effective-variance
 weights, and the F-test chooses (3-parameter when p < 0.05). The method and
 its equations are in `methods.calibration.blackbody`.
 
-Outputs, as production wrote them: `runs.csv` (one row per recording; it reads
+Outputs: `runs.csv` (one row per recording; it reads
 back with `--from-extraction`), `mirror_reflectance.csv`, `summary.md` (the
 fit, the points and their residuals, the checks, the ROI sensitivity, the
 uncertainty budget, the mirror) and `blackbody_calibration_<name>.json`
-(production's layout, with the covariance).
+(with the covariance).
 
-`--from-extraction` refits an earlier extraction, such as production's. On the October 2026
-folder it gives production's fit (R1 15296.0109, B 1368.1406, O −7694.2581,
+`--from-extraction` refits an earlier extraction, such as the lab's October 2026
+one (made with capa-tools, the lab's earlier analysis package). It gives that
+fit again (R1 15296.0109, B 1368.1406, O −7694.2581,
 rms 0.280 K over 9 points) and ρ = 0.97834 ± 0.00171 to the last digit.
 
 ## New entries and the runs they apply to
@@ -113,15 +114,16 @@ background. Its 1 sigma propagates the ROI signal's standard error, the
 thermocouples, the mirror's reflectance and its 1 sigma, the path and the
 calibration's covariance (in 60 blocks of the record), combined with the
 cavity surfaces' term. These are the defaults for an `emissivity_slug`
-run, production's.
+run.
 
 The MDH slug runs are TDMS and FLIR `.seq` recordings, which capa-analyze
-does not read, and the effective background comes from the research repo's
-cavity field. So the command takes production's per-sample rows, or an
+does not read, and the effective background comes from the lab's cavity
+model. So the command takes the per-sample rows of an earlier extraction (the
+lab's MDH_5 extraction is in its research code, `charts/capa/mdh5`), or an
 existing entry's rows:
 
 ```sh
-# Production's MDH_5 extraction, with the October 2026 camera and mirror:
+# The lab's MDH_5 extraction, with the October 2026 camera and mirror:
 capa-analyze calibrate emissivity \
     --from-extraction oxidative_pyrolysis/charts/capa/mdh5/extract_emissivity.csv \
     --measured-on 2026-08-19 --camera E40_49033158/2026-10_blackbody --mirror mirror/2026-10-12
@@ -132,8 +134,8 @@ capa-analyze calibrate emissivity --from-entry emissivity/paint_mdh5 \
     --mirror mirror/2027-03-02 --write
 ```
 
-With production's rows and the October entries, it gives production's
-extraction: every emissivity and transmission to the last bit, the same
+With those rows and the October entries, it gives the same extraction
+again: every emissivity and transmission to the last bit, the same
 6 525 valid rows, the 1 sigma to 1e-10, and so the registry's `paint_mdh5`
 table value for value.
 

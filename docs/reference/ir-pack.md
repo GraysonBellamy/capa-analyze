@@ -30,10 +30,10 @@ from the original or the packed copy: as HDF5 (`/counts` raw counts,
 seal entry in the attributes), or as a `.csq` of the original records byte
 for byte (whether FLIR's software opens such a clip is not verified).
 
-In the application, File, Pack IR file… packs the open run's file beside the
-original as a job, with progress and cancel. The original stays: replacing it
-is left to the command line until packing has been tried on Windows and on
-the lab's storage.
+In CAPA Analyzer, File, Pack IR file… packs the open run's file beside the
+original as a job, with progress and cancel. The original stays. Replacing it,
+which deletes the original, is only on the command line (`ir pack --replace`)
+until that has been tried on Windows and on the lab's storage.
 
 `ir pack` refuses a bundle without a seal, a file the seal does not list, and
 a missing file. It hashes the original while it packs it: a file that fails

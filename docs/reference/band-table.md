@@ -24,7 +24,7 @@ rest.
 
 ## Importing
 
-In the window, File, Import band tables… picks a folder (the cavity model writes
+In CAPA Analyzer, File, Import band tables… picks a folder (the cavity model writes
 one `.npz` per run, named by run id) and lists each table with the project's run
 it is for and what importing it would do; nothing is written until Import. The
 same from the command line, for a folder or for one table:

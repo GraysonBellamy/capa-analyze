@@ -6,8 +6,7 @@ description: What every mass and mass loss rate column of capa-analyze's outputs
 
 The same word has meant different things in earlier outputs, so every column
 is defined here. Times are on **exposure time**: seconds from the first
-balance sample inside the exposure window (production's time zero; it is
-0.2 s plus at most one balance period, 20 ms, after the heater closed the
+balance sample inside the exposure window (it is 0.2 s plus at most one balance period, 20 ms, after the heater closed the
 contact switch).
 
 The mass fit is the analytic P-spline: the curve is the penalized
@@ -18,8 +17,8 @@ over the white-noise level, never below 1 (`mass.smooth.noise`). `k`, the
 10 s batch-means figure and the residuals' lag-1 autocorrelation are in the
 summary's `fit`.
 
-A revision made by an earlier version with the Bayesian fit, and production's
-stored draws, keep their meaning: the
+A revision made by an earlier version with the Bayesian fit keeps its
+meaning: the
 curve is the posterior mean and the band edges are the 2.5 % and 97.5 %
 posterior percentiles.
 
@@ -34,23 +33,22 @@ posterior percentiles.
 | `mlr_p2_5`, `mlr_p97_5` | kg/m²/s | Lower and upper edges of the 95 % band of the mass loss rate (after the sign change, so `mlr_p2_5 ≤ mlr ≤ mlr_p97_5`). |
 | `mlr_sd` | kg/m²/s | Standard error of the mass loss rate: the noise-corrected delta-method error (over the posterior draws, `ddof = 0`, for a stored Bayesian fit). |
 | `mlr_se` | kg/m²/s | The legacy `MLR SE`: `(mlr_p97_5 − mlr) / 1.96`. Half the upper band width; **not a standard deviation** and not symmetric. Kept exactly for compatibility. |
-| `tc_back_1_k` | K | Back-face temperature: the mean temperature of the region's pixels. At about 2 Hz each native pixel (2 × 2 block of the displayed image) is solved through the mirror path with its own ε(T) and the background at its own temperature, and they are averaged; between those frames the mean is carried by its difference to the temperature of the region's mean signal (`t_mean_pixel_k` per frame); interpolated from the exposure frames to the second, NaN after the last valid frame. Production's `TC back 1` was the temperature of the region's mean raw signal, after removing its cold holes (in inert runs, its detached part); `ir.radiometry.quantity = "temperature_of_mean_signal"` gives that quantity, over every pixel. Where the foil is uneven the mean signal reads hotter than the mean temperature, because the signal grows faster than the temperature. |
+| `tc_back_1_k` | K | Back-face temperature: the mean temperature of the region's pixels. At about 2 Hz each native pixel (2 × 2 block of the displayed image) is solved through the mirror path with its own ε(T) and the background at its own temperature, and they are averaged; between those frames the mean is carried by its difference to the temperature of the region's mean signal (`t_mean_pixel_k` per frame); interpolated from the exposure frames to the second, NaN after the last valid frame. `ir.radiometry.quantity = "temperature_of_mean_signal"` reports instead the temperature of the region's mean raw signal, over every pixel, the quantity the lab's results reported before. Where the foil is uneven the mean signal reads hotter than the mean temperature, because the signal grows faster than the temperature. |
 | `inner_wall_k`, `outer_wall_k` | K | Wall thermocouples on the grid, NI 9214 corrections removed (cold-junction emf; high-speed offsets in high-speed mode). |
 | `heater_k` | K | The heater controller's reading on the grid (not an NI channel; no correction). |
 | `tc_back_1_sigma_k` | K | Total 1 sigma of `tc_back_1_k` per frame: the Monte Carlo standard deviation over all roots (`ddof = 1`), with the calibration's lack-of-fit rms and the camera-state term added in quadrature. A marginal of an almost fully run-correlated error: only the spatial part is frame-independent. With the `gum` method, the first-order equivalent. |
 | `tc_sigma_shared_k` | K | Part from the roots shared with the emissivity extraction (response constants, reflectance, path length), drawn on both sides, so their cancellation is included. |
 | `tc_sigma_emis_ind_k` | K | Part from the emissivity curve's independent uncertainty (the calibration thermocouple's smooth bias and the per-bin rest). |
-| `tc_sigma_spatial_k` | K | Part from the spatial standard error of the region's mean signal (`sd / √n`, n the region's native pixel count: a quarter of the displayed one, which upsamples it; production counted the displayed pixels, `ir.uncertainty.spatial_pixels = "displayed"`). |
+| `tc_sigma_spatial_k` | K | Part from the spatial standard error of the region's mean signal (`sd / √n`, n the region's native pixel count: a quarter of the displayed one, which upsamples it; `ir.uncertainty.spatial_pixels = "displayed"` counts the displayed pixels instead). |
 | `tc_sigma_reflected_k` | K | Part from this run's air and mirror temperature, humidity, wall thermocouple and band offset. |
 | `tc_sigma_naive_k` | K | What independent quadrature of the published σ_ε with the other terms would claim. For comparison only; never for fitting. |
 | `tc_sigma_camera_k` | K | The camera-state term: half the temperature change for a ±2 % scale on the emissivity transfer. |
 | `tc_beyond_eps_lookup` | 0 or 1 | 1 where the temperature is outside the emissivity lookup's range (the end value was used; σ not inflated). |
 | `tc_ambient_unmeasured` | 0 or 1 | 1 where the reflected background came from the fraction table (no band table, or outside its coverage). |
-| `tc_back_1_spread_k` | K | Standard deviation of the region's pixel temperatures (`ddof = 0`): how uneven the foil is, not how well its mean is known (that is `tc_sigma_spatial_k`). NaN with production's quantity. |
+| `tc_back_1_spread_k` | K | Standard deviation of the region's pixel temperatures (`ddof = 0`): how uneven the foil is, not how well its mean is known (that is `tc_sigma_spatial_k`). NaN with `temperature_of_mean_signal`. |
 
 With the default output grid (`interpolate_samples`) every column is evaluated
-at each balance sample and then interpolated to whole seconds, as production
-did. The `evaluate_spline` option evaluates the spline directly on the grid.
+at each balance sample and then interpolated to whole seconds. The `evaluate_spline` option evaluates the spline directly on the grid.
 
 ## Every balance sample (`product_mass_samples.parquet`)
 
@@ -67,8 +65,9 @@ did. The `evaluate_spline` option evaluates the spline directly on the grid.
 
 Excel, CSV and Parquet hold the same columns under the same names, in this
 order; the workbook's Columns sheet says what each holds. The results and the
-average start with the columns of `<run_id>_detailed.csv` and `averaged.csv`
-as the research repo has always read them, formatted the same way: in the
+average start with a fixed set of columns, so scripts that read
+`<run_id>_detailed.csv` and `averaged.csv` by name keep working, formatted the
+same way: in the
 results `Time (s)` is whole seconds and the two flags print as 0 or 1; in the
 average every column is a float. The columns after them were added later;
 code that reads these files by column name is not affected. Yes/no columns
@@ -211,8 +210,8 @@ components above without the `tc_` prefix (`sigma_total`,
 `sigma_total_no_camera`, `sigma_camera`, `sigma_shared`, `sigma_emis_ind`,
 `sigma_spatial`, `sigma_reflected`, `sigma_naive`), and `t_mean_pixel_k`
 (the mean pixel temperature, the reported back-face temperature; NaN with
-production's quantity). The raw statistics are float32 arithmetic by default,
-as production's (`ir.frames.precision`).
+`temperature_of_mean_signal`). The raw statistics are float32 arithmetic by
+default (`ir.frames.precision`).
 
 ## The filter's maps (`filter_region.npz`)
 
@@ -234,10 +233,10 @@ in 0.02 K steps.
 
 The members' 1 s products, in run-id order, aligned by row (every run starts
 at exposure time 0 on the same grid). By default the average stops with the
-shortest run (`replicates.length = "truncate"`, production's); `available`
+shortest run (`replicates.length = "truncate"`, the default); `available`
 keeps every second any run has, and the `n` columns say how many runs each
-row averages. Production's arithmetic exactly (`average.py`): NumPy's
-NaN-aware mean and `std(ddof = 1)` over the runs with a value.
+row averages. The arithmetic is NumPy's NaN-aware mean and `std(ddof = 1)`
+over the runs with a value.
 
 | Column | Unit | Definition |
 |---|---|---|
@@ -248,7 +247,7 @@ NaN-aware mean and `std(ddof = 1)` over the runs with a value.
 | `mass_n`, `mlr_n`, `tc_n` | | Runs with a value at the row. |
 | `tc_sigma_mean_k` | K | Mean of the runs' `tc_back_1_sigma_k`. Mostly the shared calibration: it does **not** average down with more runs. |
 | `tc_sigma_shared_mean_k` | K | Mean of the runs' `tc_sigma_shared_k`, the part shared with the emissivity extraction. |
-| `tc_combined_se_k` | K | `√(SEM² + tc_sigma_mean_k²)`, each missing term taken as 0; NaN where the mean is NaN. Production's combined figure. |
+| `tc_combined_se_k` | K | `√(SEM² + tc_sigma_mean_k²)`, each missing term taken as 0; NaN where the mean is NaN. |
 
 ## Group summary (`summary.json` of a group revision, Excel "Runs" sheet)
 

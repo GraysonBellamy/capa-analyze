@@ -5,7 +5,7 @@ description: How to use the capa-analyze command line - the specimen database, a
 # Command line
 
 `capa-analyze` does what CAPA Analyzer does, for many runs at once and from
-scripts. On a lab PC it is installed with the app: open a **new** PowerShell
+scripts. On a lab PC it is installed with CAPA Analyzer: open a **new** PowerShell
 window after installing and type `capa-analyze --help`. In a checkout of the
 code, put `uv run` in front of every command.
 
