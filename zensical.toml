@@ -33,6 +33,8 @@ nav = [
         { "Packed IR files" = "reference/ir-pack.md" },
         { "Instrument registry" = "reference/instrument-registry.md" },
         { "Calibration workflows" = "reference/calibration.md" },
+        { "Recipe and settings" = "reference/settings.md" },
+        { "All recipe settings" = "reference/recipe-settings.md" },
         { "Python API" = "reference/api.md" },
         { Changelog = "reference/changelog.md" },
     ] },

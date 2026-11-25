@@ -18,5 +18,6 @@ The exact details, one subject per page.
 | You pack an IR file to save space, or restore it | [Packed IR files](ir-pack.md) |
 | You look up a camera fit, the mirror, the paint emissivity or a rig value | [Instrument registry](instrument-registry.md) |
 | You remake a calibration from new measurements | [Calibration workflows](calibration.md) |
+| You change a processing setting, or look one up | [Recipe and settings](settings.md), [All recipe settings](recipe-settings.md) |
 | You call capa-analyze from Python | [Python API](api.md) |
 | You want to know what has changed | [Changelog](changelog.md) |

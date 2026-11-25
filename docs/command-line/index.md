@@ -122,5 +122,5 @@ the 800-draw Monte Carlo for the temperature band: about 5 to 10 minutes on
 4 threads and 1 GB of memory on a recent laptop. `process` says so before it
 starts. The IR overview, frame counts and IR solution are stored and reused
 while their inputs are unchanged, so processing again after a small change is
-quicker. The thread count is the setting `ir_threads` (by default half the
-processors, at most 4).
+quicker. The thread count is the preference `ir_threads` (by default half
+the processors, at most 4); see [Recipe and settings](../reference/settings.md#preferences).

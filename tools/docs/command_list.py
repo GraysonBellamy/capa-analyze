@@ -4,7 +4,7 @@ Run after changing a command, its help or its options:
 
     uv run python tools/docs/command_list.py
 
-``tests/unit/test_command_list_page.py`` fails while the page is out of date.
+``tests/unit/test_docs_pages.py`` fails while the page is out of date.
 """
 
 from __future__ import annotations
