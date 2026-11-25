@@ -31,7 +31,9 @@ lists every item and kind of entry.
 2. For a new specimen, choose **Register specimen…**.
 3. Select the specimen in the list, choose **Log measurement…**, and pick the
    quantity, the item and the phase. Type the readings with a point for
-   decimals and a space between repeat readings.
+   decimals and a space between repeat readings; the form shows what it read,
+   with the unit, before anything is saved. For a quantity not in the list,
+   type its name and give its unit.
 4. To weigh several specimens at once, choose **Weighing session…**.
 5. To fix a wrong entry, select it in the history and choose
    **Correct selected entry…**. The old entry stays, struck through, and no

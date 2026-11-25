@@ -313,3 +313,17 @@ def test_the_tabs_show_their_three_groups(qtbot: QtBot) -> None:
     # The first tab of a group is wider by the room for the group's name.
     review = window.tabs.indexOf(window.review)
     assert bar.tabSizeHint(review).width() > bar.fontMetrics().horizontalAdvance("RunReview")
+
+
+def test_the_app_links_to_pages_that_exist() -> None:
+    from capa_analyze.core.quality import QaCode
+    from capa_analyze.gui import links
+
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    root = links.docs()
+    for url in (links.user_guide(), links.first_run(), links.finding()):
+        page = url.removeprefix(root).strip("/")
+        assert (docs / page / "index.md").is_file() or (docs / f"{page}.md").is_file(), url
+    qa_page = (docs / "reference" / "qa-codes.md").read_text(encoding="utf-8")
+    missing = [c.name for c in QaCode if f"{{#{c.name.lower()}}}" not in qa_page]
+    assert not missing, missing

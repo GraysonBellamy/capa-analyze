@@ -32,6 +32,7 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.core.frames import ClockGap
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.core.windows import Window
+from capa_analyze.gui import names
 from capa_analyze.gui.jobs import QtJobObserver
 from capa_analyze.gui.viewmodels.runs import ProcessQueue
 from capa_analyze.gui.widgets.addendum_dialog import AdditionInput
@@ -667,7 +668,7 @@ class RunModel(QObject):
         if not self._is_open(run_id):
             return
         if result.get("accepted"):
-            parts = [f"Saved revision {result['rev_id']}"]
+            parts = [f"Processed {names.run_name(self.session.project, run_id)}"]
             summary = result.get("summary") or {}
             if summary.get("peak_mlr_kg_m2_s") is not None:
                 parts.append(

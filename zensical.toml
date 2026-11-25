@@ -18,8 +18,11 @@ nav = [
         { "All commands" = "command-line/commands.md" },
     ] },
 
-    { "How-to" = [
+    { "Using CAPA Analyzer" = [
+        "using/index.md",
+        { "Your first run" = "using/first-run.md" },
         { "Log a specimen" = "how-to/log-a-specimen.md" },
+        { "Words used" = "using/words.md" },
     ] },
 
     { Reference = [
