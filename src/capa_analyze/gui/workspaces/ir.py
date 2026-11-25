@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.gui import colours
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.filter import FilterModel
 from capa_analyze.gui.viewmodels.ir import MODE_HELP, MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
@@ -297,6 +298,7 @@ class IrWorkspace(QWidget):
         review.cursorChanged.connect(self._cursor_changed)
         self.time_cursor.moved.connect(self._cursor_dragged)
         self.filter_panel.showMap.connect(self.show_map)
+        TEMPERATURE.changed.connect(self._result_changed)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(300)
@@ -554,7 +556,7 @@ class IrWorkspace(QWidget):
         t, temp = found
         origin = self._exposure_origin()
         keep = t >= 0 if origin is not None else np.ones(t.shape, bool)
-        self.preview_curve.setData(t[keep], temp[keep])
+        self.preview_curve.setData(t[keep], TEMPERATURE.show(temp[keep]))
         plot.addItem(self.preview_curve)
 
     def _roi_changed(self, roi: EllipseRoi | None) -> None:
@@ -600,7 +602,14 @@ class IrWorkspace(QWidget):
 
     # Result
 
+    def _show_units(self) -> None:
+        unit = TEMPERATURE.symbol
+        self.temperature.getPlotItem().setLabel("left", f"Back-face temperature ({unit})")
+        self.budget.getPlotItem().setLabel("left", f"Uncertainty, 1 σ ({unit})")
+        self.curve.getPlotItem().setLabel("bottom", f"Temperature ({unit})")
+
     def _result_changed(self) -> None:
+        self._show_units()
         self._update_region()
         if self.review.cursor_s is not None:
             self._cursor_changed(self.review.cursor_s)  # the exposure origin may have moved
@@ -615,7 +624,7 @@ class IrWorkspace(QWidget):
         series = self.model.temperature_series()
         if series is not None:
             t = series["time_s"]
-            temp, sigma = series["t_back_k"], series["sigma"]
+            temp, sigma = TEMPERATURE.show(series["t_back_k"]), series["sigma"]
             upper = pg.PlotDataItem(t, temp + sigma, pen=None, connect="finite")
             lower = pg.PlotDataItem(t, temp - sigma, pen=None, connect="finite")
             if np.isfinite(sigma).any():
@@ -654,7 +663,9 @@ class IrWorkspace(QWidget):
         curve = self.model.emissivity()
         if curve is not None:
             t_k, eps, span = curve
+            t_k = TEMPERATURE.show(t_k)
             if span is not None:
+                span = (TEMPERATURE.show_one(span[0]), TEMPERATURE.show_one(span[1]))
                 region = pg.LinearRegionItem(
                     values=span, movable=False, brush=pg.mkBrush(red + "30")
                 )

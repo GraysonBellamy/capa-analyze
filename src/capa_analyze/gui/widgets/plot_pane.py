@@ -34,6 +34,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QVBoxLayout, QWid
 from capa_analyze.core.frames import CLOCK_GAP_NS, ClockGap
 from capa_analyze.core.windows import Window
 from capa_analyze.gui import colours
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.widgets.hint import hint
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
@@ -352,8 +353,11 @@ class TimePlots(QWidget):
         (raw counts), broken where frames are missing."""
         set_title(self.result, TEMPERATURE_TITLE if kelvin else COUNTS_TITLE)
         self.result.setLabel(
-            "left", "Back-face temperature (K)" if kelvin else "Region mean (counts)"
+            "left",
+            f"Back-face temperature ({TEMPERATURE.symbol})" if kelvin else "Region mean (counts)",
         )
+        if kelvin:
+            values = TEMPERATURE.show(values)
         x, y = broken_at_gaps(t_ns / 1e9, values, CLOCK_GAP_NS / 1e9)
         self.result_curve.setData(x, y, connect="finite", skipFiniteCheck=False)
         self.result_widget.setVisible(x.size > 0)

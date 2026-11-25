@@ -40,6 +40,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QAction,
+    QActionGroup,
     QCloseEvent,
     QDragEnterEvent,
     QDropEvent,
@@ -78,6 +79,7 @@ from capa_analyze.gui.colours import apply_plot_colours
 from capa_analyze.gui.icon import app_icon
 from capa_analyze.gui.main import log_file
 from capa_analyze.gui.messages import LOG
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.compare import CompareModel
 from capa_analyze.gui.viewmodels.export import ExportModel
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
@@ -310,6 +312,17 @@ class MainWindow(QMainWindow):
         refresh.setShortcut(QKeySequence.StandardKey.Refresh)
         refresh.triggered.connect(self.runs_model.refresh)
         view_menu.addAction(refresh)
+        units = view_menu.addMenu("&Temperatures")
+        group = QActionGroup(self)
+        self.unit_actions: dict[bool, QAction] = {}
+        for kelvin, text in ((True, "In &kelvin (K)"), (False, "In degrees &Celsius (°C)")):
+            action = QAction(text, self, checkable=True)
+            action.setChecked(TEMPERATURE.kelvin == kelvin)
+            action.triggered.connect(lambda _on=False, k=kelvin: TEMPERATURE.set_kelvin(k))
+            group.addAction(action)
+            units.addAction(action)
+            self.unit_actions[kelvin] = action
+        TEMPERATURE.changed.connect(self._unit_changed)  # a method: disconnected on close
         messages = QAction("&Messages", self)
         messages.setStatusTip("Every message of this session, including those that have gone")
         messages.triggered.connect(self.show_messages)
@@ -1127,6 +1140,9 @@ class MainWindow(QMainWindow):
 
     # Help
 
+    def _unit_changed(self) -> None:
+        self.unit_actions[TEMPERATURE.kelvin].setChecked(True)
+
     def _go_to_tab(self, index: int) -> None:
         if self.tabs.isTabEnabled(index):
             self.pages.setCurrentWidget(self.main_page)
@@ -1244,7 +1260,7 @@ class MainWindow(QMainWindow):
         ):
             for key, action in actions.items():
                 store.setValue(f"marks/{name}/{key}", action.isChecked())
-        store.setValue("units/kelvin", self.channels.kelvin.isChecked())
+        store.setValue("units/kelvin", TEMPERATURE.kelvin)
         store.sync()
 
     def restore_layout(self) -> None:
@@ -1276,6 +1292,4 @@ class MainWindow(QMainWindow):
                     action.setChecked(str(shown).lower() == "true")
         kelvin = store.value("units/kelvin")
         if kelvin is not None:
-            (
-                self.channels.kelvin if str(kelvin).lower() == "true" else self.channels.celsius
-            ).setChecked(True)
+            TEMPERATURE.set_kelvin(str(kelvin).lower() == "true")  # Channels follows it

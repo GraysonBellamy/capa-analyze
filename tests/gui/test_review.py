@@ -674,3 +674,25 @@ def test_the_time_line_says_run_and_exposure_time(
     label = window.mass.time_cursor.lines[0].childItems()
     texts = [c.toPlainText() for c in label if hasattr(c, "toPlainText")]
     assert any("exposure 5.0 s" in t for t in texts), texts
+
+
+def test_one_temperature_unit_for_the_whole_app(
+    qtbot: QtBot, window: MainWindow, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from capa_analyze.gui.units import TEMPERATURE
+
+    _open(qtbot, window, bundle)
+    _process(qtbot, window, tmp_path, monkeypatch)
+    plots = window.review.plots
+    _, kelvin = plots.result_curve.getData()
+    assert "(K)" in plots.result.getAxis("left").labelText
+    window.unit_actions[False].trigger()  # View, Temperatures, in °C
+    assert TEMPERATURE.symbol == "°C" and window.channels.celsius.isChecked()
+    _, celsius = plots.result_curve.getData()
+    assert kelvin is not None and celsius is not None
+    assert np.nanmax(celsius) == pytest.approx(np.nanmax(kelvin) - 273.15)
+    assert "(°C)" in plots.result.getAxis("left").labelText
+    assert "°C" in window.review.result_label.text()
+    assert "(°C)" in window.ir.temperature.getPlotItem().getAxis("left").labelText
+    window.channels.kelvin.setChecked(True)  # the Channels switch sets it for every tab
+    assert TEMPERATURE.symbol == "K" and window.unit_actions[True].isChecked()

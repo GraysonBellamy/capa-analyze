@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours, names
 from capa_analyze.gui.messages import StatusLine
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 
@@ -95,6 +96,7 @@ class CompareWorkspace(QWidget):
         layout.setContentsMargins(4, 4, 4, 4)
         layout.addWidget(splitter)
         model.changed.connect(self.load)
+        TEMPERATURE.changed.connect(self.redraw)
         self.load()
 
     # Listing
@@ -236,6 +238,7 @@ class CompareWorkspace(QWidget):
 
     def redraw(self) -> None:
         """Draw the ticked runs and group means."""
+        self.plot_items["tc"].setLabel("left", f"Back-face temperature ({TEMPERATURE.symbol})")
         for plot in self.plot_items.values():
             plot.clear()
         slots = self.colour_slots()
@@ -252,7 +255,7 @@ class CompareWorkspace(QWidget):
             slot = slots[(kind, group, run)]
             pen_colour = colours.series(slot)
             for key, _, _, _, _ in QUANTITIES:
-                values = curve.values[key]
+                values = TEMPERATURE.show(curve.values[key]) if key == "tc" else curve.values[key]
                 plot = self.plot_items[key]
                 width = 2.5 if curve.band is not None else 1.0
                 plot.plot(curve.time, values, pen=colours.series_pen(slot, width), name=curve.label)

@@ -35,3 +35,11 @@ def _failures_as_errors(monkeypatch: pytest.MonkeyPatch) -> None:
         "show_failures",
         lambda self, lines: self.show_error("Some runs were not processed", "\n".join(lines)),
     )
+
+
+@pytest.fixture(autouse=True)
+def _kelvin_to_start() -> None:
+    """Each test starts with temperatures in kelvin (the app keeps one unit for all)."""
+    from capa_analyze.gui.units import TEMPERATURE
+
+    TEMPERATURE.set_kelvin(True)

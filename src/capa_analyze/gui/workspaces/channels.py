@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
@@ -81,11 +82,13 @@ class ChannelsWorkspace(QWidget):
         self.channel_list.itemChanged.connect(lambda _item: self.redraw())
         self.kelvin = QRadioButton("K")
         self.celsius = QRadioButton("°C")
-        self.celsius.setChecked(True)
+        # The app's one temperature unit (also in View): these follow it and set it.
+        (self.kelvin if TEMPERATURE.kelvin else self.celsius).setChecked(True)
         units = QButtonGroup(self)
         units.addButton(self.kelvin)
         units.addButton(self.celsius)
-        self.kelvin.toggled.connect(lambda _on: self.redraw())
+        self.kelvin.toggled.connect(TEMPERATURE.set_kelvin)
+        TEMPERATURE.changed.connect(self._unit_changed)
         unit_row = QHBoxLayout()
         unit_row.addWidget(QLabel("Temperatures in"))
         unit_row.addWidget(self.celsius)
@@ -177,6 +180,12 @@ class ChannelsWorkspace(QWidget):
             item.setIcon(colours.swatch(i) if ticked else QIcon())
         self.channel_list.blockSignals(False)
         return slots
+
+    def _unit_changed(self) -> None:
+        button = self.kelvin if TEMPERATURE.kelvin else self.celsius
+        if not button.isChecked():
+            button.setChecked(True)
+        self.redraw()
 
     def redraw(self) -> None:
         """Draw the ticked channels, one plot per unit."""

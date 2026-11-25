@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.messages import LOG
 from capa_analyze.gui.names import when_processed
+from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInput
 from capa_analyze.gui.widgets.ask import ask
@@ -90,6 +91,7 @@ class ReviewWorkspace(QWidget):
         model.jobEnded.connect(self._job_ended)
         model.queue.changed.connect(self._update_actions)
         model.conflict.connect(self._conflict)
+        TEMPERATURE.changed.connect(self._result_changed)
         self.plots.cursorMoved.connect(model.set_time)
         self.plots.time_cursor.describe = model.time_text
 
@@ -193,7 +195,8 @@ class ReviewWorkspace(QWidget):
         if temperature is not None:
             kelvin = temperature[1][np.isfinite(temperature[1])]
             if kelvin.size:
-                lines.append(f"Back-face temperature up to {float(kelvin.max()):.0f} K.")
+                peak = TEMPERATURE.show_one(float(kelvin.max()))
+                lines.append(f"Back-face temperature up to {peak:.0f} {TEMPERATURE.symbol}.")
         if counts is not None:
             lines.append(f"Region {m.region_state()}; {counts[0].size} frames.")
         findings = m.result_findings()

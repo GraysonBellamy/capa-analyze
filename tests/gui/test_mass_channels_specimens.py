@@ -168,6 +168,8 @@ def test_channels_stacked_by_unit_with_kelvin(
     channels = window.channels
     names = [n for n, _ in channels.ticked()]
     assert {"outer_wall_temperature", "contact_switch", "heater.pv"} <= set(names)
+    assert set(channels.plot_items) == {"V", "K"}  # the app shows kelvin to start
+    channels.celsius.setChecked(True)
     assert set(channels.plot_items) == {"V", "°C"}
     channels.kelvin.setChecked(True)
     assert set(channels.plot_items) == {"V", "K"}
