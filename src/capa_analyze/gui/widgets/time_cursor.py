@@ -10,6 +10,8 @@ connects :attr:`TimeCursor.moved` to ``RunModel.set_time``; the run model's
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Signal
 
@@ -19,6 +21,21 @@ from capa_analyze.gui import colours
 def cursor_pen(hover: bool = False) -> pg.QtGui.QPen:
     """The cursor's line, the same on every workspace (thicker under the mouse)."""
     return pg.mkPen(colours.ink(), width=4 if hover else 2)
+
+
+class _Label(pg.InfLineLabel):  # type: ignore[misc]
+    """The time line's label, worded by a function of its value."""
+
+    def __init__(self, line: pg.InfiniteLine, describe: Callable[[float], str], **kw: object):
+        self._describe = describe
+        super().__init__(line, text="", **kw)
+
+    def valueChanged(self) -> None:
+        """Say the time in words when the line moves."""
+        if not self.isVisible():
+            return
+        self.setText(self._describe(float(self.line.value())))
+        self.updatePosition()
 
 
 class TimeCursor(QObject):
@@ -33,9 +50,15 @@ class TimeCursor(QObject):
 
     moved = Signal(float)
 
-    def __init__(self, label: str = "{value:.1f} s", parent: QObject | None = None) -> None:
+    def __init__(
+        self,
+        label: str = "{value:.1f} s",
+        parent: QObject | None = None,
+        describe: Callable[[float], str] | None = None,
+    ) -> None:
         super().__init__(parent)
         self.label = label
+        self.describe = describe or (lambda value: label.format(value=value))
         self.lines: list[pg.InfiniteLine] = []
         self._value: float | None = None
         self._mute = False
@@ -50,7 +73,7 @@ class TimeCursor(QObject):
         plot.addItem(line, ignoreBounds=True)
         line.sigDragged.connect(self._dragged)
         if not self.lines:
-            pg.InfLineLabel(line, text=self.label, position=0.06, color=colours.ink(), movable=True)
+            _Label(line, self.describe, position=0.06, color=colours.ink(), movable=True)
         self.lines.append(line)
         self._show()
 

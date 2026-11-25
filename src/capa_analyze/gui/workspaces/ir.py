@@ -184,7 +184,12 @@ class IrWorkspace(QWidget):
         self.budget.setXLink(self.temperature)
         label_bottom_only([w.getPlotItem() for w in (self.temperature, self.signal, self.budget)])
         # The shared time cursor, on exposure time here.
-        self.time_cursor = TimeCursor(label="exposure {value:.1f} s", parent=self)
+        self.time_cursor = TimeCursor(
+            parent=self,
+            describe=lambda exposure_s: self.review.time_text(
+                exposure_s + (self._exposure_origin() or 0.0)
+            ),
+        )
         for widget in (self.temperature, self.signal, self.budget):
             self.time_cursor.attach(widget.getPlotItem())
         # Keys sit outside the plots, so nothing covers the curves.

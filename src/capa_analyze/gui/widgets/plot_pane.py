@@ -199,7 +199,7 @@ class TimePlots(QWidget):
         self._decorations: list[tuple[pg.PlotItem, pg.GraphicsObject, str]] = []
         self._mass: tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]] | None
         self._mass = None
-        self.time_cursor = TimeCursor(parent=self)
+        self.time_cursor = TimeCursor(parent=self)  # worded by the workspace (both times)
         for plot in (self.mass, self.mlr, self.result):
             self.time_cursor.attach(plot)
         self.time_cursor.moved.connect(self.cursorMoved)

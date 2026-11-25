@@ -115,7 +115,7 @@ class ChannelsWorkspace(QWidget):
         layout.addWidget(splitter)
         self.plot_items: dict[str, pg.PlotItem] = {}
         model.runOpened.connect(self.load)
-        self.time_cursor = TimeCursor(parent=self)
+        self.time_cursor = TimeCursor(parent=self, describe=model.time_text)
         self.time_cursor.moved.connect(model.set_time)
         model.cursorChanged.connect(self.time_cursor.set)
         self.load()

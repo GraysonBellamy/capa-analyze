@@ -658,3 +658,19 @@ def test_the_region_moves_from_the_keyboard(qtbot: QtBot, window: MainWindow, bu
     # State colours come from one table with a light and a dark set.
     assert set(colours.STATES) == {"error", "warning", "quiet"}
     assert colours.state("error") in colours.STATES["error"]
+
+
+def test_the_time_line_says_run_and_exposure_time(
+    qtbot: QtBot, window: MainWindow, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _open(qtbot, window, bundle)
+    model = window.model
+    assert model.time_text(21.9) == "run 21.9 s"  # not processed: run time only
+    _process(qtbot, window, tmp_path, monkeypatch)
+    origin = model.exposure_origin_s()
+    assert origin is not None
+    assert model.time_text(origin + 5.0) == f"run {origin + 5.0:.1f} s · exposure 5.0 s"
+    model.set_time(origin + 5.0)
+    label = window.mass.time_cursor.lines[0].childItems()
+    texts = [c.toPlainText() for c in label if hasattr(c, "toPlainText")]
+    assert any("exposure 5.0 s" in t for t in texts), texts

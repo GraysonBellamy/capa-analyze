@@ -317,6 +317,20 @@ class RunModel(QObject):
         if t is not None:
             self._move_cursor(t)
 
+    def exposure_origin_s(self) -> float | None:
+        """When the exposure starts, run seconds, from the accepted result; None without."""
+        result = self.mass_result()
+        if result is None:
+            return None
+        value = result.summary.get("exposure_origin_run_s")
+        return None if value is None else float(value)
+
+    def time_text(self, run_s: float) -> str:
+        """A time as run time and, once processed, exposure time too."""
+        origin = self.exposure_origin_s() if self.has_run else None
+        text = f"run {run_s:.1f} s"
+        return text if origin is None else f"{text} · exposure {run_s - origin:.1f} s"
+
     def set_time(self, seconds: float) -> None:
         """Move the time cursor to a run time; the IR frame in view follows it."""
         self._cursor_moved = True

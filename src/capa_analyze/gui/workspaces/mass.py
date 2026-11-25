@@ -162,7 +162,7 @@ class MassWorkspace(QWidget):
         self.window_region.setZValue(-10)
         self.mass_plot.addItem(self.window_region)
         self.window_region.sigRegionChangeFinished.connect(self._region_dragged)
-        self.time_cursor = TimeCursor(parent=self)
+        self.time_cursor = TimeCursor(parent=self, describe=model.time_text)
         for plot in (self.mass_plot, self.residual_plot, self.mlr_plot):
             self.time_cursor.attach(plot)
         self.time_cursor.moved.connect(model.set_time)

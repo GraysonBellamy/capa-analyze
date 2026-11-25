@@ -91,6 +91,7 @@ class ReviewWorkspace(QWidget):
         model.queue.changed.connect(self._update_actions)
         model.conflict.connect(self._conflict)
         self.plots.cursorMoved.connect(model.set_time)
+        self.plots.time_cursor.describe = model.time_text
 
     # Construction
 
