@@ -117,6 +117,10 @@ def test_not_a_bundle(tmp_path: Path) -> None:
     result = runner.invoke(app, ["inspect", str(tmp_path)])
     assert result.exit_code == 2
     assert "not a CAPA run bundle" in result.output
+    missing = runner.invoke(app, ["inspect", str(tmp_path / "nope")])
+    assert missing.exit_code == 2 and "there is no such folder" in missing.output
+    no_project = runner.invoke(app, ["project", "status", "-p", str(tmp_path / "nope")])
+    assert no_project.exit_code == 2 and "capa-analyze project init" in no_project.output
 
 
 def test_inspect_a_half_copied_data_file(bundle: Path) -> None:

@@ -131,7 +131,12 @@ class Project:
         folder = Path(root).expanduser().absolute()
         path = folder / PROJECT_FILE
         if not path.is_file():
-            raise ProjectError(f"{folder} is not a capa-analyze project (no {PROJECT_FILE})")
+            what = "does not exist" if not folder.exists() else f"has no {PROJECT_FILE}"
+            raise ProjectError(
+                f"{folder} is not a capa-analyze project: it {what}. Create a project there "
+                '("capa-analyze project init", or New project in the desktop app), or give '
+                "the folder of an existing one."
+            )
         try:
             config = ProjectConfig.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
         except (ValueError, OSError) as exc:

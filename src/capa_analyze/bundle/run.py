@@ -129,6 +129,8 @@ class Run:
         """
         root = Path(path).expanduser().absolute()
         manifest_path = root / MANIFEST
+        if not root.exists():
+            raise BundleError(f"{root} is not a CAPA run bundle: there is no such folder.")
         if not manifest_path.is_file():
             raise BundleError(f"{root} is not a CAPA run bundle: it has no {MANIFEST}")
         try:
