@@ -60,6 +60,22 @@ def test_process_export_and_accept(bundle: Path, tmp_path: Path) -> None:
     _ok(["accept", run_id, rev, "-p", str(project)])
     assert Project.open(project).revisions(run_id).current() == rev
     assert differences(before, snapshot(bundle)) == []
+    # revisions lists both, oldest first; the sample id names the run.
+    listed = json.loads(_ok(["revisions", "SYN_RO-01", "-p", str(project), "--json"]))
+    assert listed["run_id"] == run_id
+    assert [r["revision"] for r in listed["revisions"]] == [rev, again[0]["revision"]]
+    assert [r["accepted"] for r in listed["revisions"]] == [True, False]
+    text = _ok(["revisions", run_id, "-p", str(project)])
+    assert f"{rev}  peak MLR" in text and "(accepted)" in text
+    # A wrong revision lists the right ones; a wrong run names the run, not the revision.
+    wrong = runner.invoke(app, ["accept", run_id, "nope", "-p", str(project)])
+    assert wrong.exit_code == 2 and f"Its revisions: {rev}," in wrong.output
+    wrong = runner.invoke(app, ["accept", "SYN_XX-99", rev, "-p", str(project)])
+    assert wrong.exit_code == 2 and "SYN_XX-99 is not a bundle folder, a run" in wrong.output
+    wrong = runner.invoke(app, ["export", "SYN_XX-99", "-p", str(project)])
+    assert wrong.exit_code == 2 and "or one of its groups" in wrong.output
+    wrong = runner.invoke(app, ["export", run_id, "--revision", "nope", "-p", str(project)])
+    assert wrong.exit_code == 2 and "Its revisions:" in wrong.output
 
 
 def test_process_says_each_stage_once(bundle: Path, tmp_path: Path) -> None:

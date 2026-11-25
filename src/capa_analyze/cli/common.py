@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from pathlib import Path
 
 import typer
+
+from capa_analyze.bundle import Run
+from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.project import Project
 
 DEBUG = False
 """Set by ``--debug`` (anywhere on the command line): show the details of an unexpected error."""
@@ -41,6 +46,63 @@ def accepted_text(accepted: bool, conflict: str | None) -> str:
     return f"not accepted ({conflict})" if conflict else "not accepted"
 
 
+def find_run_id(project: Project, value: str) -> str | None:
+    """The run of this project that ``value`` names: a bundle folder, a run id, or the
+    sample id of exactly one run. None when it names none.
+
+    Raises:
+        CapaAnalyzeError: The sample id matches several runs.
+    """
+    path = Path(value)
+    if (path / "manifest.json").is_file():
+        return Run.open(path).run_id
+    if project.location(value) is not None:
+        return value
+    matches = [
+        run_id
+        for run_id in project.run_ids()
+        if (meta := project.run_meta(run_id)) is not None
+        and (meta.sample_id or "").lower() == value.lower()
+    ]
+    if len(matches) > 1:
+        raise CapaAnalyzeError(
+            f"{value} is the sample of {len(matches)} runs: {', '.join(matches)}. Give the run id."
+        )
+    return matches[0] if matches else None
+
+
+def known_run_id(project: Project, value: str) -> str:
+    """Like :func:`find_run_id`, but a value that names no run is an error.
+
+    Raises:
+        CapaAnalyzeError: It names no run of the project, or several.
+    """
+    run_id = find_run_id(project, value)
+    if run_id is None:
+        raise CapaAnalyzeError(
+            f"{value} is not a bundle folder, a run of this project or the sample of one. "
+            '"capa-analyze project status" lists the runs.'
+        )
+    return run_id
+
+
+def known_revision(project: Project, run_id: str, rev_id: str) -> str:
+    """``rev_id`` when it is one of the run's revisions.
+
+    Raises:
+        CapaAnalyzeError: It is not; the message lists the run's revisions.
+    """
+    ids = project.revisions(run_id).ids()
+    if rev_id in ids:
+        return rev_id
+    if not ids:
+        raise CapaAnalyzeError(f"{run_id} has no revisions yet; process it first.")
+    raise CapaAnalyzeError(
+        f"{run_id} has no revision {rev_id}. Its revisions: {', '.join(ids)}. "
+        f'"capa-analyze revisions {run_id}" shows them with their findings.'
+    )
+
+
 def unexpected(exc: BaseException) -> str:
     """One line for an error nothing expected, such as a fault in a library."""
     text = str(exc).strip()
@@ -61,7 +123,10 @@ __all__ = [
     "DEBUG_HINT",
     "accepted_text",
     "fail",
+    "find_run_id",
     "findings_text",
+    "known_revision",
+    "known_run_id",
     "say_failed",
     "take_debug",
     "unexpected",

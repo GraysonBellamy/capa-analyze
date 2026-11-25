@@ -1,8 +1,9 @@
-"""``process``, ``accept``, ``export`` and ``recipe``: results from the command line.
+"""``process``, ``accept``, ``revisions``, ``export`` and ``recipe``: results from the
+command line.
 
 Results live in a project folder, named with ``--project``; no command depends
-on the current directory. Runs are given as bundle folders, or as run ids the
-project already knows.
+on the current directory. Runs are given as bundle folders, or as run ids or
+sample ids the project already knows.
 """
 
 from __future__ import annotations
@@ -49,19 +50,21 @@ def _fail(exc: Exception) -> typer.Exit:
 
 
 def _open_run(project: Project, value: str) -> Run:
+    """A bundle folder, or a run the project knows by its run id or its sample id."""
     path = Path(value)
     if (path / "manifest.json").is_file():
         return Run.open(path)
-    location = project.location(value)
-    if location is None:
+    run_id = common.find_run_id(project, value)
+    location = None if run_id is None else project.location(run_id)
+    if run_id is None or location is None:
         raise CapaAnalyzeError(
-            f"{value} is neither a bundle folder nor a run this project knows. Give the bundle "
-            "folder."
+            f"{value} is neither a bundle folder nor a run this project knows (by run id or "
+            "sample id). Give the bundle folder."
         )
     run = Run.open(location.path)
     if location.seal_digest and run.identity.seal_digest != location.seal_digest:
         raise CapaAnalyzeError(
-            f"The bundle at {location.path} is not the copy of {value} this project saw (its "
+            f"The bundle at {location.path} is not the copy of {run_id} this project saw (its "
             "seal differs). Give the bundle folder."
         )
     return run
@@ -86,7 +89,10 @@ def _line(run_id: str, outcome: processing.Outcome) -> dict[str, Any]:
 
 
 def process(
-    runs: Annotated[list[str], typer.Argument(help="Bundle folders or known run ids.")],
+    runs: Annotated[
+        list[str],
+        typer.Argument(help="Bundle folders, or run ids or sample ids the project knows."),
+    ],
     project: ProjectOpt,
     recipe: Annotated[
         Path | None, typer.Option("--recipe", help="A recipe file instead of the project recipe.")
@@ -153,24 +159,71 @@ def process(
 
 
 def accept(
-    run: Annotated[str, typer.Argument(help="Bundle folder or known run id.")],
-    revision: Annotated[str, typer.Argument(help="The revision to accept.")],
+    run: Annotated[str, typer.Argument(help="Bundle folder, run id or sample id.")],
+    revision: Annotated[
+        str, typer.Argument(help='The revision to accept; "capa-analyze revisions" lists them.')
+    ],
     project: ProjectOpt,
 ) -> None:
     """Make a revision the run's accepted result."""
     try:
         proj = Project.open(project)
-        run_id = _open_run(proj, run).run_id if (Path(run) / "manifest.json").is_file() else run
+        run_id = common.known_run_id(proj, run)
         store = proj.revisions(run_id)
-        store.accept(revision, store.current())
+        store.accept(common.known_revision(proj, run_id, revision), store.current())
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"{run_id}: revision {revision} accepted")
 
 
+def revisions(
+    run: Annotated[str, typer.Argument(help="Bundle folder, run id or sample id.")],
+    project: ProjectOpt,
+    as_json: JsonOpt = False,
+) -> None:
+    """List a run's revisions, oldest first, with their findings and which is accepted."""
+    try:
+        proj = Project.open(project)
+        run_id = common.known_run_id(proj, run)
+        store = proj.revisions(run_id)
+        current = store.current()
+        lines: list[dict[str, Any]] = []
+        for rev_id in store.ids():
+            result = Result(store.load(rev_id), None)
+            lines.append(
+                {
+                    "revision": rev_id,
+                    "created_utc": result.revision.manifest.get("created_utc"),
+                    "accepted": rev_id == current,
+                    "worst_qa": result.qa.worst,
+                    "qa": list(result.qa.codes),
+                    "peak_mlr_kg_m2_s": result.summary.get("peak_mlr_kg_m2_s"),
+                }
+            )
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        typer.echo(json.dumps({"run_id": run_id, "revisions": lines}, indent=2))
+        return
+    if not lines:
+        typer.echo(f"{run_id} has no revisions yet; process it first.")
+        return
+    n = len(lines)
+    typer.echo(f"{run_id}: {n} revision{'s' if n != 1 else ''}, oldest first")
+    for line in lines:
+        peak = line["peak_mlr_kg_m2_s"]
+        peak_text = "" if peak is None else f"  peak MLR {peak:.5f} kg/m²/s"
+        mark = "  (accepted)" if line["accepted"] else ""
+        typer.echo(
+            f"  {line['revision']}{peak_text}  "
+            f"{common.findings_text(line['worst_qa'], line['qa'])}{mark}"
+        )
+
+
 def export(
     target: Annotated[
-        str, typer.Argument(help="Bundle folder, known run id, or group id (red_oak/25kW_21O2).")
+        str,
+        typer.Argument(help="Bundle folder, run id, sample id, or group id (red_oak/25kW_21O2)."),
     ],
     project: ProjectOpt,
     data: Annotated[
@@ -239,8 +292,13 @@ def export(
     before: set[Path] = set()
     try:
         proj = Project.open(project)
-        is_run = (Path(target) / "manifest.json").is_file() or proj.location(target) is not None
-        if is_run:
+        run_id = common.find_run_id(proj, target)
+        if run_id is None and target not in proj.groups().groups:
+            raise CapaAnalyzeError(
+                f"{target} is not a bundle folder, a run of this project (by run id or sample "
+                'id) or one of its groups. "capa-analyze project status" lists them.'
+            )
+        if run_id is not None:
             opened = _open_run(proj, target)
             store = proj.revisions(opened.run_id)
             rev_id = revision or store.current()
@@ -248,6 +306,7 @@ def export(
                 raise CapaAnalyzeError(
                     f"{opened.run_id} has no accepted revision; process it first."
                 )
+            common.known_revision(proj, opened.run_id, rev_id)
             result = Result(store.load(rev_id), opened)
             folder = out or proj.exports_dir / opened.run_id
             settings = VideoSettings(speed=video_speed, start_s=video_start, end_s=video_end)
