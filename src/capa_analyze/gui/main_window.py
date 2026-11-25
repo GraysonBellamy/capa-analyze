@@ -45,6 +45,7 @@ from PySide6.QtGui import (
     QDropEvent,
     QGuiApplication,
     QKeySequence,
+    QShortcut,
 )
 from PySide6.QtWidgets import (
     QDialog,
@@ -111,6 +112,25 @@ class _Relay(QObject):
 
     progress = Signal(int, int, str)
     done = Signal()
+
+
+SHORTCUTS = (
+    ("Ctrl+O", "Open a run"),
+    ("Ctrl+Shift+O", "Open a project"),
+    ("Ctrl+E", "Export (the Export tab)"),
+    ("Ctrl+Return", "Apply the changes, or process the run"),
+    ("Ctrl+Z, Ctrl+Y", "Undo and redo a region change (redo is Ctrl+Shift+Z on Linux)"),
+    (
+        "Ctrl+1 … Ctrl+9",
+        "Review, Channels, Mass & MLR, IR, Video, Compare, Export, Specimens, Instruments",
+    ),
+    ("Left, Right", "Previous or next frame (IR and Video)"),
+    ("Space", "Play or pause (IR and Video)"),
+    ("Enter", "Open the run selected in the Runs list"),
+    ("F5", "Refresh the Runs list"),
+    ("Ctrl+Q", "Quit"),
+)
+"""Every shortcut, as Help, Keyboard shortcuts lists them."""
 
 
 def _first_size() -> QSize:
@@ -241,6 +261,7 @@ class MainWindow(QMainWindow):
         new_project.triggered.connect(self.choose_new_project)
         file_menu.addAction(new_project)
         open_project = QAction("Open p&roject…", self)
+        open_project.setShortcut("Ctrl+Shift+O")
         open_project.triggered.connect(self.choose_project)
         file_menu.addAction(open_project)
         self.recent_menu = file_menu.addMenu("Open recent pro&ject")
@@ -294,6 +315,14 @@ class MainWindow(QMainWindow):
 
         # What acts on the open run, greyed until one is open.
         run_menu = self.menuBar().addMenu("&Run")
+        self.apply_action = QAction("&Apply changes or process", self)
+        self.apply_action.setShortcut("Ctrl+Return")
+        self.apply_action.setStatusTip(
+            "Apply the changes listed above the tabs, or process the run when it has none"
+        )
+        self.apply_action.triggered.connect(self.apply_changes)
+        run_menu.addAction(self.apply_action)
+        run_menu.addSeparator()
         self.add_action = QAction("&Add photos, masses or notes…", self)
         self.add_action.setStatusTip("Keep things made after the test with the run")
         self.add_action.triggered.connect(self.review.request_addition)
@@ -312,6 +341,7 @@ class MainWindow(QMainWindow):
                 lambda: self.open_link(links.finding()),
                 "Every finding, what it means and what to do; opens in your browser",
             ),
+            ("&Keyboard shortcuts", self.show_shortcuts, "Every key the app answers to"),
             ("&Report a problem…", self.report_problem, "Who to tell and what to include"),
             (
                 "&Copy diagnostics",
@@ -324,6 +354,10 @@ class MainWindow(QMainWindow):
             action.triggered.connect(slot)
             help_menu.addAction(action)
         help_menu.addSeparator()
+        # Ctrl+1 to Ctrl+9: the tabs, in order.
+        for i in range(self.tabs.count()):
+            shortcut = QShortcut(QKeySequence(f"Ctrl+{i + 1}"), self)
+            shortcut.activated.connect(lambda i=i: self._go_to_tab(i))
         about_action = QAction("&About", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -409,7 +443,7 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "add_action"):
             return  # the menus are built after the tabs
         has_run = self.model.has_run
-        for action in (self.add_action, self.pack_action):
+        for action in (self.add_action, self.pack_action, self.apply_action):
             action.setEnabled(has_run)
         self.export_action.setEnabled(self.model.has_project())
 
@@ -1069,6 +1103,20 @@ class MainWindow(QMainWindow):
         )
 
     # Help
+
+    def _go_to_tab(self, index: int) -> None:
+        if self.tabs.isTabEnabled(index):
+            self.pages.setCurrentWidget(self.main_page)
+            self.tabs.setCurrentIndex(index)
+
+    def show_shortcuts(self) -> None:
+        """List every keyboard shortcut."""
+        rows = "".join(
+            f"<tr><td><b>{keys}</b></td><td>{what}</td></tr>" for keys, what in SHORTCUTS
+        )
+        QMessageBox.information(
+            self, "Keyboard shortcuts", f"<table cellspacing='6'>{rows}</table>"
+        )
 
     def open_link(self, url: str) -> None:
         """Open a web page in the browser, or say where it is when none opens."""

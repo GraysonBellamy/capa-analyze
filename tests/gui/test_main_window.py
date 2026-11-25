@@ -107,6 +107,7 @@ def test_help_leads_to_the_guide_the_findings_and_a_report(
     assert texts == [
         "&User guide",
         "What the &findings mean",
+        "&Keyboard shortcuts",
         "&Report a problem…",
         "&Copy diagnostics",
         "&About",
@@ -232,3 +233,21 @@ def test_menus_show_hover_text(qtbot: QtBot) -> None:
     menus = window.menuBar().findChildren(QMenu)
     assert menus and all(m.toolTipsVisible() for m in menus)
     assert window.band_tables_action.toolTip().startswith("Import the cavity model")
+
+
+def test_keyboard_shortcuts(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> None:
+    from capa_analyze.gui import main_window
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.show()
+    window.pages.setCurrentWidget(window.main_page)
+    specimens = window.tabs.indexOf(window.specimens)
+    window._go_to_tab(specimens)
+    assert window.tabs.currentIndex() == specimens
+    window._go_to_tab(window.tabs.indexOf(window.mass))  # greyed: no run open
+    assert window.tabs.currentIndex() == specimens
+    assert window.apply_action.shortcut().toString() == "Ctrl+Return"
+    assert not window.apply_action.isEnabled()
+    keys = [k for k, _ in main_window.SHORTCUTS]
+    assert "Ctrl+Return" in keys and "Space" in keys and "Ctrl+Shift+O" in keys

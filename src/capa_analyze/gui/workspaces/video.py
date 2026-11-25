@@ -17,13 +17,10 @@ import threading
 
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QLabel,
     QProgressBar,
-    QPushButton,
-    QSlider,
     QSplitter,
     QStackedWidget,
     QVBoxLayout,
@@ -33,6 +30,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.bundle.video import FrameClock, VideoReader
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.run import RunModel
+from capa_analyze.gui.widgets.frame_bar import FrameBar
 from capa_analyze.gui.widgets.image_view import IrImageView
 
 LOADING_TEXT = "Loading the visible video…"
@@ -69,12 +67,9 @@ class VideoWorkspace(QWidget):
         self.loading_bar.setFixedWidth(280)
         self.status = QLabel("No video loaded.")
         self.status.setWordWrap(True)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.play_button = QPushButton("Play")
-        self.play_button.setCheckable(True)
-        self._timer = QTimer(self)
-        self._timer.setInterval(100)
-        self._timer.timeout.connect(lambda: self.slider.setValue(self.slider.value() + 3))
+        self.frames = FrameBar()
+        self.slider = self.frames.slider
+        self.play_button = self.frames.play_button
 
         loading = QWidget()
         loading_layout = QVBoxLayout(loading)
@@ -93,16 +88,13 @@ class VideoWorkspace(QWidget):
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(self.ir_view)
         split.addWidget(right)
-        scrub = QHBoxLayout()
-        scrub.addWidget(self.play_button)
-        scrub.addWidget(self.slider, 1)
         layout = QVBoxLayout(self)
         layout.addWidget(split, 1)
-        layout.addLayout(scrub)
+        layout.addWidget(self.frames)
         layout.addWidget(self.status)
 
         self.slider.valueChanged.connect(self._slid)
-        self.play_button.toggled.connect(self._play)
+        self.frames.install_keys(self)
         self._videoLoaded.connect(self._video_loaded)
         self._videoFailed.connect(self._video_failed)
         review.runOpened.connect(self._run_opened)
@@ -192,13 +184,6 @@ class VideoWorkspace(QWidget):
         timed = self.review.timed_frames if self.review.ir_ready else np.zeros(0, np.int64)
         if timed.size:
             self.review.set_frame(int(timed[min(position, timed.size - 1)]))
-
-    def _play(self, on: bool) -> None:
-        self.play_button.setText("Pause" if on else "Play")
-        if on:
-            self._timer.start()
-        else:
-            self._timer.stop()
 
     def _frame_changed(self, frame: int) -> None:
         counts = self.review.counts()

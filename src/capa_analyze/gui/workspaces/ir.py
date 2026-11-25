@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QSlider,
     QSpinBox,
     QSplitter,
     QTabWidget,
@@ -55,6 +54,7 @@ from capa_analyze.gui.viewmodels.ir import MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
+from capa_analyze.gui.widgets.frame_bar import FrameBar
 from capa_analyze.gui.widgets.hint import hint
 from capa_analyze.gui.widgets.image_view import IrImageView
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
@@ -165,18 +165,15 @@ class IrWorkspace(QWidget):
             "change joins the others above the tabs."
         )
 
-        self.slider = QSlider(Qt.Orientation.Horizontal)
-        self.play_button = QPushButton("Play")
-        self.play_button.setCheckable(True)
-        self.prev_button = QPushButton("◀")
-        self.next_button = QPushButton("▶")
+        self.frames = FrameBar()
+        self.slider = self.frames.slider
+        self.play_button = self.frames.play_button
+        self.prev_button = self.frames.prev_button
+        self.next_button = self.frames.next_button
         self.frame_box = QSpinBox()
         self.frame_box.setToolTip("Physical frame number in the IR file")
         self.frame_box.setKeyboardTracking(False)
         self.time_label = QLabel("t = –")
-        self._timer = QTimer(self)
-        self._timer.setInterval(100)
-        self._timer.timeout.connect(self._step_play)
 
         self.temperature = _plot("Back-face temperature (K)")
         self.signal = _plot("Region mean (counts)")
@@ -215,10 +212,7 @@ class IrWorkspace(QWidget):
         ):
             region_row.addWidget(button)
         scrub = QHBoxLayout()
-        scrub.addWidget(self.prev_button)
-        scrub.addWidget(self.play_button)
-        scrub.addWidget(self.next_button)
-        scrub.addWidget(self.slider, 1)
+        scrub.addWidget(self.frames, 1)
         scrub.addWidget(QLabel("Frame"))
         scrub.addWidget(self.frame_box)
         scrub.addWidget(self.time_label)
@@ -265,9 +259,7 @@ class IrWorkspace(QWidget):
 
         self.mode.currentIndexChanged.connect(self._draw_image)
         self.slider.valueChanged.connect(self._slid)
-        self.prev_button.clicked.connect(lambda: self.slider.setValue(self.slider.value() - 1))
-        self.next_button.clicked.connect(lambda: self.slider.setValue(self.slider.value() + 1))
-        self.play_button.toggled.connect(self._play)
+        self.frames.install_keys(self)
         self.frame_box.valueChanged.connect(review.set_frame)
         self.detect_button.clicked.connect(self.auto_detect)
         self.draw_button.clicked.connect(review.start_region)
@@ -358,19 +350,6 @@ class IrWorkspace(QWidget):
         origin = self._exposure_origin()
         if origin is not None:
             self.review.set_time(exposure_s + origin)
-
-    def _play(self, on: bool) -> None:
-        self.play_button.setText("Pause" if on else "Play")
-        if on:
-            self._timer.start()
-        else:
-            self._timer.stop()
-
-    def _step_play(self) -> None:
-        if self.slider.value() >= self.slider.maximum():
-            self.play_button.setChecked(False)
-            return
-        self.slider.setValue(self.slider.value() + 10)
 
     def _exposure_origin(self) -> float | None:
         result = self.model.result

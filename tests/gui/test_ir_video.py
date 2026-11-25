@@ -219,3 +219,36 @@ def test_ir_modes_without_statistic_images(
     shown = ir.image.frame
     counts = window.model.counts()
     assert shown is not None and counts is not None and np.array_equal(shown, counts)
+
+
+def test_one_frame_bar_with_keys_and_speed(qtbot: QtBot) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QWidget
+
+    from capa_analyze.gui.widgets.frame_bar import FrameBar
+
+    tab = QWidget()
+    qtbot.addWidget(tab)
+    bar = FrameBar(tab)
+    bar.install_keys(tab)
+    bar.slider.setRange(0, 100)
+    with qtbot.waitActive(tab):
+        tab.show()
+        tab.activateWindow()
+    bar.prev_button.setFocus()  # focus anywhere on the tab
+    QTest.keyClick(bar.prev_button, Qt.Key.Key_Right)
+    QTest.keyClick(bar.prev_button, Qt.Key.Key_Right)
+    QTest.keyClick(bar.prev_button, Qt.Key.Key_Left)
+    assert bar.slider.value() == 1
+    assert (
+        bar.prev_button.accessibleName() == "Previous frame"
+        and "arrow" in bar.next_button.toolTip()
+    )
+    bar.speed.setCurrentIndex(bar.speed.findText("Slow"))
+    assert bar.frames_per_step() == 1
+    bar._tick()
+    assert bar.slider.value() == 2
+    QTest.keyClick(bar.slider, Qt.Key.Key_Space)
+    assert bar.play_button.isChecked() and bar.play_button.text() == "Pause"
+    bar.play_button.setChecked(False)
