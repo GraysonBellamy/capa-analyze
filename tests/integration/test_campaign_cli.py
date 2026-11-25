@@ -71,6 +71,21 @@ def test_batch_average_export(campaign: tuple[Path, Path, list[str]], tmp_path: 
     assert {g["group"]: g["reused"] for g in again["groups"]} == {RO: True, DF: True}
     assert again["groups"][1]["revision"] == lines[RO]["revision"]
 
+    # A mistyped group id makes a new group, and says so; once empty it is skipped.
+    typo = "red_oak/25kW_21O2x"
+    made = _run(["group", "include", typo, "SYN_X-01", "-p", str(project)])
+    assert f"Created the group {typo} of hand-picked runs, with {ids[0]}" in made
+    _run(["group", "exclude", typo, ids[0], "-p", str(project)])
+    skipped = json.loads(_run(["batch", "-p", str(project), "--json"]))
+    assert {g["group"]: g.get("skipped") for g in skipped["groups"]}[typo] == (
+        "it has no runs, so it was not averaged"
+    )
+    assert f"{typo}: it has no runs" in _run(["average", "-p", str(project)])
+    _run(["average", "-g", typo, "-p", str(project)], code=1)  # named: an error
+    assert "Removed the group" in _run(["group", "remove", typo, "-p", str(project)])
+    _run(["group", "remove", RO, "-p", str(project)], code=2)  # made from the runs' facts
+    assert typo not in json.loads(_run(["group", "list", "-p", str(project), "--json"]))
+
     _run(["group", "exclude", RO, ids[1], "-p", str(project), "--reason", "cracked at 30 s"])
     shown = json.loads(_run(["group", "show", RO, "-p", str(project), "--json"]))
     assert [m["run_id"] for m in shown["members"]] == [ids[0]]

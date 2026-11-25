@@ -67,11 +67,17 @@ class GroupLine:
         group_id: The group.
         outcome: The average when it succeeded.
         error: Why it failed.
+        skipped: Why it was not averaged (a group with no runs), when it was not.
     """
 
     group_id: str
     outcome: GroupOutcome | None = None
     error: str | None = None
+    skipped: str | None = None
+
+
+EMPTY_GROUP = "it has no runs, so it was not averaged"
+"""Why a group with no members is skipped when every group is averaged."""
 
 
 @dataclass
@@ -302,6 +308,9 @@ def batch(
     )
     report.runs.sort(key=lambda r: r.run_id)
     for group in chosen:
+        if not groups and not group.members:
+            report.groups.append(GroupLine(group.id, skipped=EMPTY_GROUP))
+            continue
         try:
             outcome = average(project, group.id)
             report.groups.append(GroupLine(group.id, outcome))
@@ -313,6 +322,7 @@ def batch(
 
 
 __all__ = [
+    "EMPTY_GROUP",
     "BatchReport",
     "GroupLine",
     "RunOutcome",

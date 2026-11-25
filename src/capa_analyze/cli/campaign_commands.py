@@ -278,36 +278,64 @@ ReasonOpt = Annotated[
 @group_app.command("exclude")
 def group_exclude(
     group: Annotated[str, typer.Argument(help="Group id.")],
-    run: Annotated[str, typer.Argument(help="Run id.")],
+    run: Annotated[str, typer.Argument(help="Run id or sample id.")],
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
     """Leave a run out of a group."""
     proj = _open(project)
     try:
-        proj.exclude(group, run, reason, user_name())
+        run_id = common.known_run_id(proj, run)
+        proj.exclude(group, run_id, reason, user_name())
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
-    typer.echo(f"{run} left out of {group}")
+    typer.echo(f"{run_id} left out of {group}")
 
 
 @group_app.command("include")
 def group_include(
     group: Annotated[str, typer.Argument(help="Group id (a new id makes a hand-picked group).")],
-    run: Annotated[str, typer.Argument(help="Run id.")],
+    run: Annotated[str, typer.Argument(help="Run id or sample id.")],
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
-    """Put a run into a group."""
+    """Put a run into a group; a group id the project does not have makes a new group."""
     proj = _open(project)
     try:
-        proj.include(group, run, reason, user_name())
+        run_id = common.known_run_id(proj, run)
+        new = group not in proj.groups().groups
+        proj.include(group, run_id, reason, user_name())
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
-    typer.echo(f"{run} put in {group}")
+    if new:
+        typer.echo(
+            f"Created the group {group} of hand-picked runs, with {run_id}. If you meant an "
+            f'existing group, "capa-analyze group remove {group}" takes this one away.'
+        )
+    else:
+        typer.echo(f"{run_id} put in {group}")
 
 
-def _group_line(group_id: str, outcome: GroupOutcome | None, error: str | None) -> dict[str, Any]:
+@group_app.command("remove")
+def group_remove(
+    group: Annotated[str, typer.Argument(help="Id of a group of hand-picked runs.")],
+    project: ProjectOpt,
+) -> None:
+    """Remove a group of hand-picked runs. The runs stay in the project, and averages
+    already made stay in the project folder."""
+    proj = _open(project)
+    try:
+        proj.remove_group(group)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Removed the group {group}.")
+
+
+def _group_line(
+    group_id: str, outcome: GroupOutcome | None, error: str | None, skipped: str | None = None
+) -> dict[str, Any]:
+    if skipped is not None:
+        return {"group": group_id, "skipped": skipped}
     if outcome is None:
         return {"group": group_id, "error": error}
     summary = outcome.result.summary
@@ -329,6 +357,9 @@ def _group_line(group_id: str, outcome: GroupOutcome | None, error: str | None) 
 def _say_group(line: dict[str, Any]) -> None:
     if "error" in line:
         common.say_failed(line["group"], line["error"])
+        return
+    if "skipped" in line:
+        typer.echo(f"{line['group']}: {line['skipped']}")
         return
     state = "reused" if line["reused"] else "new"
     if not line["accepted"]:
@@ -353,12 +384,14 @@ def average_command(project: ProjectOpt, group: GroupsOpt = None, as_json: JsonO
     proj = _open(project)
     try:
         ids = group or list(proj.groups().groups)
-        for g in ids:
-            proj.group(g)
+        found = [proj.group(g) for g in ids]
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
     lines = []
-    for g in ids:
+    for g, members in zip(ids, (f.members for f in found), strict=True):
+        if not group and not members:
+            lines.append(_group_line(g, None, None, campaign.EMPTY_GROUP))
+            continue
         try:
             lines.append(_group_line(g, average(proj, g), None))
         except CapaAnalyzeError as exc:
@@ -422,7 +455,7 @@ def batch_command(
             line["worst_qa"] = r.outcome.result.qa.worst
             line["qa"] = list(r.outcome.result.qa.codes)
         runs.append(line)
-    groups = [_group_line(g.group_id, g.outcome, g.error) for g in report.groups]
+    groups = [_group_line(g.group_id, g.outcome, g.error, g.skipped) for g in report.groups]
     if as_json:
         typer.echo(json.dumps({"runs": runs, "groups": groups}, indent=2, default=str))
     else:

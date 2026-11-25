@@ -364,6 +364,26 @@ class Project:
 
         self._change_group(group_id, change)
 
+    def remove_group(self, group_id: str) -> None:
+        """Remove a group of hand-picked runs and its decisions; its averages stay on disk.
+
+        Raises:
+            ProjectError: There is no such group, or its members come from the runs'
+                facts (leave runs out of such a group instead).
+        """
+        group = self.group(group_id)
+        if group.rule is not None:
+            raise ProjectError(
+                f"{group_id} is made from the runs' facts, so it cannot be removed; leave runs "
+                "out of it instead."
+            )
+
+        def change(config: ProjectConfig) -> ProjectConfig:
+            groups = {k: v for k, v in config.groups.items() if k != group_id}
+            return config.model_copy(update={"groups": groups})
+
+        self._update(change)
+
     def set_group_setting(
         self, group_id: str, path: str, value: object, reason: str | None, author: str
     ) -> None:
