@@ -115,7 +115,7 @@ def test_process_failure_exits_non_zero(bundle_factory: BundleFactory, tmp_path:
     Project.create(project)
     result = runner.invoke(app, ["process", str(path), "-p", str(project)])
     assert result.exit_code == 1
-    assert "by hand" in result.output
+    assert "by hand" in result.output and "of the desktop app" in result.output
 
 
 def test_export_without_excel_writes_csv_and_says_so(

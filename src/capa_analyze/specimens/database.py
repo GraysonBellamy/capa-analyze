@@ -160,6 +160,14 @@ def _same_material(a: str, b: str) -> bool:
     return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
 
 
+REGISTER_FIRST = (
+    "Register the specimen first: import its material's registry or workbook "
+    '("capa-analyze specimens import"), or use Register specimen on the Specimens tab of the '
+    "desktop app."
+)
+"""How to register a specimen, from either the command line or the desktop app."""
+
+
 class SpecimenDatabase:
     """A specimen database folder.
 
@@ -541,9 +549,7 @@ class SpecimenDatabase:
         try:
             specimen = self.get(entry.specimen)
         except KeyError:
-            raise SpecimenError(
-                f"{entry.specimen} is not registered. Register the specimen first."
-            ) from None
+            raise SpecimenError(f"{entry.specimen} is not registered. {REGISTER_FIRST}") from None
         missing = [old for old in entry.supersedes if not _has(specimen, old)]
         if missing:
             self._load(entry.specimen)  # another computer may have written them
@@ -656,9 +662,7 @@ class SpecimenDatabase:
         try:
             specimen = self.get(specimen_id)
         except KeyError:
-            raise SpecimenError(
-                f"{specimen_id} is not registered. Register the specimen first."
-            ) from None
+            raise SpecimenError(f"{specimen_id} is not registered. {REGISTER_FIRST}") from None
         source = Path(path)
         if not source.is_file():
             raise SpecimenError(f"{source} is not a file. Check the path.")
