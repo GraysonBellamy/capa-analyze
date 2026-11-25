@@ -106,8 +106,17 @@ try {
     & $uvExe --version
 
     Step "Finding or installing Python $Python (per user)"
+    # "uv python find" writes to stderr when there is no such Python. With
+    # ErrorActionPreference "Stop", Windows PowerShell 5.1 turns a redirected
+    # stderr line into an error that ends the script, so the probe runs under
+    # "Continue" and only its exit code counts. A direct "uv python install"
+    # would not do: it ignores a Python installed another way and needs
+    # internet, which an offline PC with Python 3.13 already set up lacks.
+    $ErrorActionPreference = "Continue"
     & $uvExe python find $Python 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
+    $found = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = "Stop"
+    if (-not $found) {
         & $uvExe python install $Python
         if ($LASTEXITCODE -ne 0) { Fail "Python $Python could not be installed. This step needs internet access." }
     }
