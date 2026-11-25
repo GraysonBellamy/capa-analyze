@@ -32,10 +32,10 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
 from capa_analyze.gui.widgets.plot_pane import style_plot
 
-_COLOURS = ("#2f6fdf", "#d8a25f", "#3fa66a", "#d04040", "#8f5fd0", "#5fb0d0", "#a0a040")
 ROLE = Qt.ItemDataRole.UserRole
 
 
@@ -218,7 +218,7 @@ class CompareWorkspace(QWidget):
                 curve = self.model.run_curve(run)
             if curve is None:
                 continue
-            pen_colour = _COLOURS[colour % len(_COLOURS)]
+            pen_colour = colours.series(colour)
             colour += 1
             for key, _, _, _, _ in QUANTITIES:
                 values = curve.values[key]

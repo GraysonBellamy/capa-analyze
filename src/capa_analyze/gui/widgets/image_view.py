@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.geometry import EllipseRoi
+from capa_analyze.gui import colours
 from capa_analyze.gui.widgets.roi_items import EllipseRoiItem
 
 pg.setConfigOptions(imageAxisOrder="row-major")
@@ -158,13 +159,15 @@ class IrImageView(QWidget):
         for line in self._marks:
             self.histogram.vb.removeItem(line)
         self._marks = []
+        fill = colours.surface()
+        fill.setAlpha(220)
         for value, text in marks:
             line = pg.InfiniteLine(
                 pos=float(value),
                 angle=0,
-                pen=pg.mkPen("#0b0b0b", width=2, style=Qt.PenStyle.DashLine),
+                pen=pg.mkPen(colours.ink(), width=2, style=Qt.PenStyle.DashLine),
                 label=text,
-                labelOpts={"position": 0.3, "color": "#0b0b0b", "fill": (252, 252, 251, 220)},
+                labelOpts={"position": 0.3, "color": colours.ink(), "fill": fill},
             )
             self.histogram.vb.addItem(line)
             self._marks.append(line)

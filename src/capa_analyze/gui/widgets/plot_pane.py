@@ -33,7 +33,8 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from capa_analyze.core.frames import CLOCK_GAP_NS, ClockGap
 from capa_analyze.core.windows import Window
-from capa_analyze.gui.widgets.time_cursor import CURSOR_PEN
+from capa_analyze.gui import colours
+from capa_analyze.gui.widgets.time_cursor import cursor_pen
 
 MAX_CURVE_POINTS = 8000
 LABEL_MIN_FRACTION = 0.04
@@ -44,7 +45,6 @@ AXIS_WIDTH = 72
 _STEP_PEN = pg.mkPen("#9a9a9a", width=1, style=Qt.PenStyle.DashLine)
 _CONTACT_BRUSH = "#e07b5f40"
 _GAP_PEN = pg.mkPen("#d04040", width=2)
-_CURSOR_PEN = CURSOR_PEN
 
 
 @dataclass(frozen=True)
@@ -67,7 +67,8 @@ COUNTS_TITLE = "Region mean of the accepted result (raw counts, uncalibrated)"
 TEMPERATURE_TITLE = "Back-face temperature of the accepted result"
 
 KEY = (
-    "Yellow line: time of the IR frame shown; drag it to move through the run. "
+    "The dark vertical line is the time of the IR frame shown; drag it to move through the "
+    "run. "
     "Right-click a plot to show or hide method steps, the contact closure, balance spikes "
     "and IR clock gaps."
 )
@@ -161,19 +162,22 @@ class TimePlots(QWidget):
         self.mlr.setTitle("Mass loss rate of the accepted result", size="9pt")
         self.mlr.setXLink(self.mass)
         self.mlr_widget.hide()
-        self.mlr_curve = self.mlr.plot(pen=pg.mkPen("#3fa66a", width=1.5))
+        self.mlr_curve = self.mlr.plot(pen=colours.series_pen(colours.GREEN))
 
-        self.mass_curve = self.mass.plot(pen=pg.mkPen("#5a8def", width=1))
-        self.result_curve = self.result.plot(pen=pg.mkPen("#d8a25f", width=1))
+        self.mass_curve = self.mass.plot(pen=pg.mkPen(colours.series(colours.BLUE), width=1))
+        self.result_curve = self.result.plot(pen=colours.series_pen(colours.RED))
         self._decorations: list[tuple[pg.PlotItem, pg.GraphicsObject, str]] = []
         self._mass: tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]] | None
         self._mass = None
-        self.cursors = [pg.InfiniteLine(angle=90, movable=True, pen=_CURSOR_PEN) for _ in range(2)]
+        self.cursors = [
+            pg.InfiniteLine(angle=90, movable=True, pen=cursor_pen(), hoverPen=cursor_pen(True))
+            for _ in range(2)
+        ]
         for plot, line in zip((self.mass, self.result), self.cursors, strict=True):
             plot.addItem(line, ignoreBounds=True)
             line.sigDragged.connect(self._dragged)
         pg.InfLineLabel(
-            self.cursors[0], text="{value:.1f} s", position=0.06, color="#ffcc00", movable=True
+            self.cursors[0], text="{value:.1f} s", position=0.06, color=colours.ink(), movable=True
         )
         self._mute = False
 
@@ -277,7 +281,13 @@ class TimePlots(QWidget):
                 continue
             anchor = pg.InfiniteLine(start, angle=90, pen=pg.mkPen(None))
             name = w.name if stop is not None else f"{w.name} (no end)"
-            pg.InfLineLabel(anchor, name, position=0.97, anchors=[(0, 0), (0, 0)], color="#bbbbbb")
+            pg.InfLineLabel(
+                anchor,
+                name,
+                position=0.97,
+                anchors=[(0, 0), (0, 0)],
+                color=colours.secondary_ink(),
+            )
             self._add(self.mass, anchor, "steps")
 
     def set_contact(self, closures: Sequence[Window]) -> None:

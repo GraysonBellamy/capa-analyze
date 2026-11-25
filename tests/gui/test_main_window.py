@@ -23,3 +23,20 @@ def test_menus_exist(qtbot: QtBot) -> None:
     qtbot.addWidget(window)
     titles = [action.text() for action in window.menuBar().actions()]
     assert titles == ["&File", "&Edit", "&View", "&Specimens", "&Instruments", "&Help"]
+
+
+def test_plots_take_the_window_colours(qtbot: QtBot) -> None:
+    import pyqtgraph as pg
+    from PySide6.QtCore import Qt
+
+    from capa_analyze.gui import colours
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    assert pg.mkColor(pg.getConfigOption("background")) == colours.surface()
+    assert window.mass.mass_widget.backgroundBrush().color() == colours.surface()
+    # Eight fixed colours, then the same colours dashed: no two curves look alike.
+    assert len({colours.series(i) for i in range(8)}) == 8
+    assert colours.series(8) == colours.series(0)
+    assert colours.series_style(0) == Qt.PenStyle.SolidLine
+    assert colours.series_style(8) == Qt.PenStyle.DashLine

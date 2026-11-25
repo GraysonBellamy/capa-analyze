@@ -1,6 +1,7 @@
 """The run's shared time cursor on a workspace's plots.
 
-One yellow line per plot, all at the same time, draggable on any of them; the
+One line per plot in the text colour, so it stands out from every curve, all
+at the same time and draggable on any of them; the
 first plot's line carries the time as a label. A workspace converts between
 its axis and run seconds (the IR workspace's plots are on exposure time) and
 connects :attr:`TimeCursor.moved` to ``RunModel.set_time``; the run model's
@@ -12,9 +13,12 @@ from __future__ import annotations
 import pyqtgraph as pg
 from PySide6.QtCore import QObject, Signal
 
-CURSOR_PEN = pg.mkPen("#ffcc00", width=2)
-"""The cursor's line, the same on every workspace."""
-CURSOR_HOVER_PEN = pg.mkPen("#ffdd55", width=4)
+from capa_analyze.gui import colours
+
+
+def cursor_pen(hover: bool = False) -> pg.QtGui.QPen:
+    """The cursor's line, the same on every workspace (thicker under the mouse)."""
+    return pg.mkPen(colours.ink(), width=4 if hover else 2)
 
 
 class TimeCursor(QObject):
@@ -38,13 +42,15 @@ class TimeCursor(QObject):
 
     def attach(self, plot: pg.PlotItem) -> None:
         """Put a cursor line on a plot (the first one gets the label)."""
-        line = pg.InfiniteLine(angle=90, movable=True, pen=CURSOR_PEN, hoverPen=CURSOR_HOVER_PEN)
+        line = pg.InfiniteLine(
+            angle=90, movable=True, pen=cursor_pen(), hoverPen=cursor_pen(hover=True)
+        )
         line.setToolTip("Time cursor: drag it; every tab follows")
         line.setZValue(20)
         plot.addItem(line, ignoreBounds=True)
         line.sigDragged.connect(self._dragged)
         if not self.lines:
-            pg.InfLineLabel(line, text=self.label, position=0.06, color="#ffcc00", movable=True)
+            pg.InfLineLabel(line, text=self.label, position=0.06, color=colours.ink(), movable=True)
         self.lines.append(line)
         self._show()
 
@@ -78,4 +84,4 @@ class TimeCursor(QObject):
         self.moved.emit(value)
 
 
-__all__ = ["CURSOR_PEN", "TimeCursor"]
+__all__ = ["TimeCursor", "cursor_pen"]

@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.geometry import EllipseRoi
+from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.filter import FilterModel
 from capa_analyze.gui.viewmodels.ir import MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
@@ -70,12 +71,13 @@ LAYER_LABELS = {
 }
 
 BUDGET_COLOURS = {
-    "shared": "#2f6fdf",
-    "emissivity": "#3fa66a",
-    "spatial": "#d8a25f",
-    "reflected": "#a05fd8",
-    "camera": "#9a9a9a",
+    "shared": colours.BLUE,
+    "emissivity": colours.GREEN,
+    "spatial": colours.ORANGE,
+    "reflected": colours.VIOLET,
+    "camera": colours.MAGENTA,
 }
+"""Each part of the uncertainty: its series colour (an index into the fixed order)."""
 
 
 def _plot(left: str, bottom: str = "Exposure time (s)") -> pg.PlotWidget:
@@ -222,7 +224,7 @@ class IrWorkspace(QWidget):
         self._filter_timer.timeout.connect(self._filter_changed)
         self.filter_model.changed.connect(self._filter_timer.start)
         self.preview_curve = pg.PlotDataItem(
-            pen=pg.mkPen("#2f9f6f", width=1.5, style=Qt.PenStyle.DashLine),
+            pen=pg.mkPen(colours.series(colours.AQUA), width=1.5, style=Qt.PenStyle.DashLine),
             connect="finite",
             name="filter preview",
         )
@@ -542,6 +544,7 @@ class IrWorkspace(QWidget):
             for item in list(plot.items):
                 if isinstance(item, (pg.FillBetweenItem, pg.LinearRegionItem)):
                     plot.removeItem(item)
+        red = colours.series(colours.RED)
         series = self.model.temperature_series()
         if series is not None:
             t = series["time_s"]
@@ -550,15 +553,15 @@ class IrWorkspace(QWidget):
             lower = pg.PlotDataItem(t, temp - sigma, pen=None, connect="finite")
             if np.isfinite(sigma).any():
                 self.temperature.addItem(
-                    pg.FillBetweenItem(upper, lower, brush=pg.mkBrush("#e0505040"))
+                    pg.FillBetweenItem(upper, lower, brush=pg.mkBrush(red + "40"))
                 )
             self.temperature.plot(
-                t, temp, pen=pg.mkPen("#e05050", width=2), connect="finite", name="TC back 1"
+                t, temp, pen=pg.mkPen(red, width=2), connect="finite", name="TC back 1"
             )
             self.signal.plot(
                 t,
                 series["mean_roi"],
-                pen=pg.mkPen("#2f6fdf"),
+                pen=pg.mkPen(colours.series(colours.BLUE)),
                 connect="finite",
                 name="region mean",
             )
@@ -566,7 +569,8 @@ class IrWorkspace(QWidget):
         if budget is not None:
             t = budget["time_s"]
             base = np.zeros_like(t)
-            for key, colour in BUDGET_COLOURS.items():
+            for key, slot in BUDGET_COLOURS.items():
+                colour = colours.series(slot)
                 values = np.nan_to_num(budget[key] ** 2)
                 top = base + values
                 lo = pg.PlotDataItem(t, np.sqrt(base), pen=None)
@@ -575,16 +579,21 @@ class IrWorkspace(QWidget):
                 self.budget.addItem(hi)
                 self.budget.addItem(pg.FillBetweenItem(lo, hi, brush=pg.mkBrush(colour + "60")))
                 base = top
-            self.budget.plot(t, budget["total"], pen=pg.mkPen("k", width=1.5), name="total")
+            self.budget.plot(
+                t, budget["total"], pen=pg.mkPen(colours.ink(), width=1.5), name="total"
+            )
         curve = self.model.emissivity()
         if curve is not None:
             t_k, eps, span = curve
             if span is not None:
                 region = pg.LinearRegionItem(
-                    values=span, movable=False, brush=pg.mkBrush("#e0505030")
+                    values=span, movable=False, brush=pg.mkBrush(red + "30")
                 )
                 self.curve.addItem(region)
-            self.curve.plot(t_k, eps, pen=pg.mkPen("#3fa66a", width=2), symbol="o", symbolSize=3)
+            green = colours.series(colours.GREEN)
+            self.curve.plot(
+                t_k, eps, pen=pg.mkPen(green, width=2), symbol="o", symbolSize=3, symbolBrush=green
+            )
         self._update_modes()
         self._draw_image()
 

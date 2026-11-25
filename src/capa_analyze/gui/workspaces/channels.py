@@ -3,8 +3,8 @@
 Tick channels in the list; they are drawn stacked, one plot per group of
 channels with the same unit, all on one time axis. Temperatures can be shown
 in K or °C. Long channels are reduced with the same min/max decimation as the
-Review plots, so peaks are kept. The yellow line is the run's shared time
-cursor: drag it here and every tab follows.
+Review plots, so peaks are kept. The dark vertical line is the run's shared
+time cursor: drag it here and every tab follows.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
@@ -45,9 +46,6 @@ def axis_title(unit: str) -> str:
     """An axis title for a group of channels with one unit: "Temperature (K)"."""
     shown = UNIT_SHOWN.get(unit, unit)
     return f"{QUANTITY_OF_UNIT.get(shown, 'Value')} ({shown})" if shown else "Value"
-
-
-_COLOURS = ("#2f6fdf", "#d8a25f", "#3fa66a", "#d04040", "#8f5fd0", "#5fb0d0", "#a0a040")
 
 
 class ChannelsWorkspace(QWidget):
@@ -161,7 +159,7 @@ class ChannelsWorkspace(QWidget):
                 elif series.unit == "K" and not self.kelvin.isChecked():
                     values = values - 273.15
                 x, y = peak_decimate(series.t_ns / 1e9, values)
-                plot.plot(x, y, pen=pg.mkPen(_COLOURS[k % len(_COLOURS)], width=1), name=name)
+                plot.plot(x, y, pen=colours.series_pen(k, width=1), name=name)
             self.plot_items[unit] = plot
             self.time_cursor.attach(plot)
         self.time_cursor.set(self.model.cursor_s)

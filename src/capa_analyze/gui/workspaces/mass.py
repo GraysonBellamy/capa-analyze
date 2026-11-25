@@ -15,8 +15,8 @@ with a link to the list on Review.
 
 A changed window or setting is not applied here: it joins the run's changes
 listed above the tabs, and Apply there saves them all and processes once.
-The yellow line is the run's shared time cursor: drag it here and every tab
-follows.
+The dark vertical line is the run's shared time cursor: drag it here and every
+tab follows.
 """
 
 from __future__ import annotations
@@ -44,18 +44,13 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.app import processing
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
-_RAW_PEN = pg.mkPen("#9a9a9a", width=1)
-_SMOOTH_PEN = pg.mkPen("#2f6fdf", width=2)
-_BAND_PEN = pg.mkPen("#2f6fdf", width=1, style=Qt.PenStyle.DashLine)
-_MLR_PEN = pg.mkPen("#3fa66a", width=2)
-_MLR_BAND_BRUSH = pg.mkBrush("#3fa66a40")
-_FD_PEN = pg.mkPen("#d8a25f", width=1)
-_WINDOW_BRUSH = pg.mkBrush("#2f6fdf20")
+_RAW_PEN = pg.mkPen("#9a9a9a", width=1)  # mid grey: quiet on a light or a dark plot
 _STEP_PEN = pg.mkPen("#9a9a9a", width=1, style=Qt.PenStyle.DashLine)
 
 
@@ -128,19 +123,26 @@ class MassWorkspace(QWidget):
         self.residual_plot.setXLink(self.mass_plot)
         self.mlr_plot.setXLink(self.mass_plot)
 
+        blue, green = colours.series(colours.BLUE), colours.series(colours.GREEN)
+        orange, violet = colours.series(colours.ORANGE), colours.series(colours.VIOLET)
+        band = pg.mkPen(blue, width=1, style=Qt.PenStyle.DashLine)
         self.sample_curve = self.mass_plot.plot(pen=_RAW_PEN)
-        self.smooth_curve = self.mass_plot.plot(pen=_SMOOTH_PEN)
-        self.lower_curve = self.mass_plot.plot(pen=_BAND_PEN)
-        self.upper_curve = self.mass_plot.plot(pen=_BAND_PEN)
-        self.raw_curve = self.mass_plot.plot(pen=pg.mkPen("#c9c9c9", width=1))
+        self.smooth_curve = self.mass_plot.plot(pen=pg.mkPen(blue, width=2))
+        self.lower_curve = self.mass_plot.plot(pen=band)
+        self.upper_curve = self.mass_plot.plot(pen=band)
+        self.raw_curve = self.mass_plot.plot(pen=pg.mkPen(violet, width=1))
         self.residual_curve = self.residual_plot.plot(pen=_RAW_PEN)
-        self.mlr_curve = self.mlr_plot.plot(pen=_MLR_PEN)
+        self.mlr_curve = self.mlr_plot.plot(pen=pg.mkPen(green, width=2))
         self.mlr_lower = self.mlr_plot.plot(pen=pg.mkPen(None))
         self.mlr_upper = self.mlr_plot.plot(pen=pg.mkPen(None))
-        self.mlr_band = pg.FillBetweenItem(self.mlr_lower, self.mlr_upper, brush=_MLR_BAND_BRUSH)
+        self.mlr_band = pg.FillBetweenItem(
+            self.mlr_lower, self.mlr_upper, brush=pg.mkBrush(green + "40")
+        )
         self.mlr_plot.addItem(self.mlr_band)
-        self.fd_curve = self.mlr_plot.plot(pen=_FD_PEN, symbol="o", symbolSize=3)
-        self.window_region = pg.LinearRegionItem(brush=_WINDOW_BRUSH, movable=True)
+        self.fd_curve = self.mlr_plot.plot(
+            pen=pg.mkPen(orange, width=1), symbol="o", symbolSize=3, symbolBrush=orange
+        )
+        self.window_region = pg.LinearRegionItem(brush=pg.mkBrush(blue + "20"), movable=True)
         self.window_region.setZValue(-10)
         self.mass_plot.addItem(self.window_region)
         self.window_region.sigRegionChangeFinished.connect(self._region_dragged)

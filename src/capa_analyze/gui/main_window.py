@@ -55,6 +55,7 @@ from capa_analyze.app.scan import Found, Scan
 from capa_analyze.app.session import Session
 from capa_analyze.app.status import bundle_state
 from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError
+from capa_analyze.gui.colours import apply_plot_colours
 from capa_analyze.gui.viewmodels.compare import CompareModel
 from capa_analyze.gui.viewmodels.export import ExportModel
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
@@ -91,6 +92,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, session: Session | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        apply_plot_colours()  # before any plot is made
         self.setWindowTitle(APP_TITLE)
         self.resize(1400, 900)
         self.model = RunModel(session, self)
