@@ -109,6 +109,10 @@ def process(
 ) -> None:
     """Process runs: exposure, mass, mass loss rate; publish a revision for each.
 
+    Every run given is processed again, even when nothing changed, and each one
+    gets a new revision, accepted unless --no-accept is given. "capa-analyze
+    batch" processes only the runs whose accepted result is out of date.
+
     Exits non-zero if any run failed.
     """
     try:
@@ -150,7 +154,7 @@ def process(
             state = common.accepted_text(r["accepted"], r["conflict"])
             peak = r["peak_mlr_kg_m2_s"]
             typer.echo(
-                f"{r['run_id']}: revision {r['revision']} {state}; peak MLR "
+                f"{r['run_id']}: new revision {r['revision']} {state}; peak MLR "
                 f"{peak:.5f} kg/m²/s at {r['peak_mlr_time_s']:.0f} s of exposure; total loss "
                 f"{r['total_mass_loss_g']:.3f} g; {common.findings_text(r['worst_qa'], r['qa'])}"
             )

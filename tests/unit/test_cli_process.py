@@ -226,7 +226,7 @@ def test_one_damaged_run_does_not_stop_the_others(
     result = runner.invoke(app, ["process", str(damaged), str(good), "-p", str(project)])
     assert result.exit_code == 1, result.output
     assert f"{damaged.name}: FAILED: scalars.parquet in" in result.output
-    assert f"{good.name}: revision" in result.output and "accepted" in result.output
+    assert f"{good.name}: new revision" in result.output and "accepted" in result.output
 
 
 def test_an_unexpected_error_fails_only_its_run(
