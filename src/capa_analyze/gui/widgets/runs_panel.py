@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont
+from PySide6.QtGui import QBrush, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -106,6 +106,11 @@ class RunsPanel(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
         self.tree.itemDoubleClicked.connect(self._double_clicked)
+        self.tree.setToolTip("Double-click a run, or press Enter, to open it")
+        for enter_key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):  # open from the keyboard too
+            shortcut = QShortcut(QKeySequence(enter_key), self.tree)
+            shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+            shortcut.activated.connect(self._enter_pressed)
         self.tree.itemExpanded.connect(lambda item: self._collapsed.discard(self._key(item)))
         self.tree.itemCollapsed.connect(lambda item: self._collapsed.add(self._key(item)))
         self.tree.itemSelectionChanged.connect(self._update_buttons)
@@ -404,6 +409,11 @@ class RunsPanel(QWidget):
         if missing:
             parts.append(f"{missing} bundle{'s' if missing > 1 else ''} not found")
         self.footer.setText(" · ".join(parts))
+
+    def _enter_pressed(self) -> None:
+        item = self.tree.currentItem()
+        if item is not None:
+            self._double_clicked(item, 0)
 
     def _double_clicked(self, item: QTreeWidgetItem, _column: int) -> None:
         data = item.data(0, ROLE)

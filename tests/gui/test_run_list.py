@@ -300,3 +300,20 @@ def test_import_band_tables_from_a_folder(
     tables = Project.open(project.root).inputs(run_id).list()
     assert len(tables) == 1
     assert "out of date until processed again" in window.statusBar().currentMessage()
+
+
+def test_enter_opens_a_run(qtbot: QtBot, window: MainWindow, tmp_path: Path) -> None:
+    opened: list[str] = []
+    window.runs.openRequested.disconnect()
+    window.runs.openRequested.connect(opened.append)
+    from PySide6.QtWidgets import QTreeWidgetItem
+
+    from capa_analyze.gui.widgets.runs_panel import ROLE
+
+    item = QTreeWidgetItem(["SYN_RO-01"])
+    item.setData(0, ROLE, ("run", "R1"))
+    window.runs.tree.addTopLevelItem(item)
+    window.runs.tree.setCurrentItem(item)
+    window.runs._enter_pressed()
+    assert opened == ["R1"]
+    assert "Enter" in window.runs.tree.toolTip()

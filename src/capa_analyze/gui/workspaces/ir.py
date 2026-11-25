@@ -55,6 +55,7 @@ from capa_analyze.gui.viewmodels.ir import MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
+from capa_analyze.gui.widgets.hint import hint
 from capa_analyze.gui.widgets.image_view import IrImageView
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
@@ -159,6 +160,10 @@ class IrWorkspace(QWidget):
         self.redo_button.setEnabled(False)
         self.region_label = QLabel()
         self.region_label.setWordWrap(True)
+        self.region_hint = hint(
+            "Drag the green outline or its handles on the image to change the region; the "
+            "change joins the others above the tabs."
+        )
 
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.play_button = QPushButton("Play")
@@ -225,6 +230,7 @@ class IrWorkspace(QWidget):
         left_layout.addWidget(self.legend)
         left_layout.addLayout(scrub)
         left_layout.addLayout(region_row)
+        left_layout.addWidget(self.region_hint)
         budget = QWidget()
         budget_layout = QVBoxLayout(budget)
         budget_layout.setContentsMargins(0, 0, 0, 0)
@@ -572,6 +578,7 @@ class IrWorkspace(QWidget):
                 f"axes {roi.a:.1f} × {roi.b:.1f} px, {_angle(roi.theta_rad)}°."
             )
         self.region_label.setText(text)
+        self.region_hint.setVisible(roi is not None)  # how to change it, when there is one
         self.detect_button.setEnabled(source in ("edited", "saved"))
         self.draw_button.setEnabled(r.ir_ready and roi is None)
 
