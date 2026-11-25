@@ -33,7 +33,7 @@ import numpy as np
 import pyqtgraph as pg
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QStandardItemModel
+from PySide6.QtGui import QKeySequence, QShortcut, QStandardItemModel
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -161,8 +161,9 @@ class IrWorkspace(QWidget):
         self.region_label = QLabel()
         self.region_label.setWordWrap(True)
         self.region_hint = hint(
-            "Drag the green outline or its handles on the image to change the region; the "
-            "change joins the others above the tabs."
+            "Drag the green outline or its handles on the image to change the region, or move "
+            "it with Alt and the arrow keys (with Shift, 10 px a step); the change joins the "
+            "others above the tabs."
         )
 
         self.frames = FrameBar()
@@ -260,6 +261,18 @@ class IrWorkspace(QWidget):
         self.mode.currentIndexChanged.connect(self._draw_image)
         self.slider.valueChanged.connect(self._slid)
         self.frames.install_keys(self)
+        for arrow, dx, dy in (
+            ("Left", -1, 0),
+            ("Right", 1, 0),
+            ("Up", 0, -1),
+            ("Down", 0, 1),
+        ):
+            for keys, step in ((f"Alt+{arrow}", 1), (f"Shift+Alt+{arrow}", 10)):
+                shortcut = QShortcut(QKeySequence(keys), self)
+                shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+                shortcut.activated.connect(
+                    lambda dx=dx * step, dy=dy * step: self.nudge_region(dx, dy)
+                )
         self.frame_box.valueChanged.connect(review.set_frame)
         self.detect_button.clicked.connect(self.auto_detect)
         self.draw_button.clicked.connect(review.start_region)
@@ -647,6 +660,13 @@ class IrWorkspace(QWidget):
             )
         self._update_modes()
         self._draw_image()
+
+    def nudge_region(self, dx: float, dy: float) -> None:
+        """Move the region by whole pixels from the keyboard, as a drag would."""
+        roi = self.review.roi
+        if roi is None or not self.review.ir_ready:
+            return
+        self.review.edit_roi(roi.model_copy(update={"cx": roi.cx + dx, "cy": roi.cy + dy}))
 
     def _plot_clicked(self, widget: pg.PlotWidget, event: Any) -> None:
         if event.double():

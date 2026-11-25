@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.bundle.addenda import Measurement, NewFile, Observation, guess_kind
+from capa_analyze.gui import colours
 from capa_analyze.gui.numbers import parse_number
 
 
@@ -123,7 +124,7 @@ class AdditionDialog(QDialog):
         notes_layout.addLayout(_row(add_note, remove_note))
 
         self.error = QLabel("")
-        self.error.setStyleSheet("color: #d04040")
+        self.error.setStyleSheet(colours.error_style())
         self.error.setWordWrap(True)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel

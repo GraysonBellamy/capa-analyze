@@ -254,6 +254,7 @@ def test_keyboard_shortcuts(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_every_message_is_kept_and_errors_are_marked(qtbot: QtBot) -> None:
+    from capa_analyze.gui import colours
     from capa_analyze.gui.messages import LOG, StatusLine
 
     window = MainWindow()
@@ -262,7 +263,7 @@ def test_every_message_is_kept_and_errors_are_marked(qtbot: QtBot) -> None:
     line = StatusLine()
     qtbot.addWidget(line)
     line.error("The group could not be averaged: no result")
-    assert line.text().startswith("⚠ ") and "c03030" in line.styleSheet()
+    assert line.text().startswith("⚠ ") and colours.state("error") in line.styleSheet()
     line.setText("Averaging…")
     assert line.styleSheet() == ""  # a passing state is not marked
     recent = [m.line() for m in LOG.messages[-2:]]

@@ -636,3 +636,25 @@ def test_one_findings_list_holds_the_recording_and_the_result(
     worst = "warning" if any(q["severity"] == "warning" for q in findings) else "info"
     assert f"Worst finding: {worst}" in review.result_label.text()
     assert "see Findings" in review.result_label.text()
+
+
+def test_the_region_moves_from_the_keyboard(qtbot: QtBot, window: MainWindow, bundle: Path) -> None:
+    from capa_analyze.gui import colours
+
+    _open(qtbot, window, bundle)
+    ir, model = window.ir, window.model
+    window.tabs.setCurrentWidget(ir)
+    ir.draw_button.click()
+    start = model.roi
+    assert start is not None and not ir.region_hint.isHidden()
+    ir.nudge_region(10, 0)
+    ir.nudge_region(0, -1)
+    moved = model.roi
+    assert moved is not None and (moved.cx, moved.cy) == pytest.approx(
+        (start.cx + 10, start.cy - 1)
+    )
+    window.model.undo_stack.undo()  # a nudge is undone like a drag
+    assert model.roi is not None and model.roi.cy == pytest.approx(start.cy)
+    # State colours come from one table with a light and a dark set.
+    assert set(colours.STATES) == {"error", "warning", "quiet"}
+    assert colours.state("error") in colours.STATES["error"]

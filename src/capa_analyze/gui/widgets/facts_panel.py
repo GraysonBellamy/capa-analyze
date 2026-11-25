@@ -9,10 +9,10 @@ from PySide6.QtCore import QUrl, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import QLabel, QPushButton, QTextBrowser, QToolTip, QVBoxLayout, QWidget
 
-from capa_analyze.gui import links
+from capa_analyze.gui import colours, links
 from capa_analyze.gui.names import local_time
 
-_SEVERITY_COLOURS = {"error": "#d04040", "warning": "#d69e2e", "info": "#8c8c8c"}
+_SEVERITY_STATES = {"error": "error", "warning": "warning", "info": "quiet"}
 _SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
 
 
@@ -126,7 +126,7 @@ def findings_html(recording: list[dict[str, Any]], result: list[dict[str, Any]] 
     items = []
     for q in findings:
         severity = str(q["severity"])
-        colour = _SEVERITY_COLOURS.get(severity, "#8c8c8c")
+        colour = colours.state(_SEVERITY_STATES.get(severity, "quiet"))
         items.append(
             f"<li><span style='color:{colour}'><b>{escape(severity.capitalize())}.</b></span> "
             f"{escape(str(q['message']))} <small><a href='{links.finding(str(q['code']))}'>"

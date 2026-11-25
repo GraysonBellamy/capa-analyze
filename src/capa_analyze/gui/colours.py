@@ -79,6 +79,30 @@ def swatch(index: int) -> QIcon:
     return QIcon(pixmap)
 
 
+STATES = {
+    "error": ("#b42828", "#eb6263"),
+    "warning": ("#8a5a00", "#fbb315"),
+    "quiet": ("#6b6b6b", "#9c9c9c"),
+}
+"""Text colours for a state, light and dark; a state is always written in words too."""
+
+
+def state(name: str) -> str:
+    """The text colour of a state (``error``, ``warning`` or ``quiet``) on this window."""
+    light, dark = STATES[name]
+    return dark if is_dark() else light
+
+
+def state_colour(name: str) -> QColor:
+    """:func:`state` as a colour."""
+    return QColor(state(name))
+
+
+def error_style() -> str:
+    """The style sheet of a line that reports an error."""
+    return f"color: {state('error')};"
+
+
 def surface() -> QColor:
     """The plot background: the window's base colour."""
     return _palette().color(QPalette.ColorRole.Base)
@@ -108,15 +132,19 @@ __all__ = [
     "RED",
     "SERIES_DARK",
     "SERIES_LIGHT",
+    "STATES",
     "VIOLET",
     "YELLOW",
     "apply_plot_colours",
+    "error_style",
     "ink",
     "is_dark",
     "secondary_ink",
     "series",
     "series_pen",
     "series_style",
+    "state",
+    "state_colour",
     "surface",
     "swatch",
 ]

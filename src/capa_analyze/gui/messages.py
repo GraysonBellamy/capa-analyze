@@ -14,7 +14,7 @@ from datetime import datetime
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QLabel, QWidget
 
-ERROR_COLOUR = "#c03030"
+from capa_analyze.gui import colours
 
 
 @dataclass(frozen=True)
@@ -76,8 +76,8 @@ class StatusLine(QLabel):
     def error(self, text: str) -> None:
         """Show an error, marked, and keep it in the log."""
         super().setText(f"⚠ {text}")
-        self.setStyleSheet(f"color: {ERROR_COLOUR};")
+        self.setStyleSheet(colours.error_style())
         LOG.add(text, "error")
 
 
-__all__ = ["ERROR_COLOUR", "LOG", "Message", "MessageLog", "StatusLine"]
+__all__ = ["LOG", "Message", "MessageLog", "StatusLine"]

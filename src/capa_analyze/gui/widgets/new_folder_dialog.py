@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from capa_analyze.gui import colours
+
 
 class NewFolderDialog(QDialog):
     """Name a new folder and choose where it goes.
@@ -58,7 +60,7 @@ class NewFolderDialog(QDialog):
         self.full = QLabel("")
         self.full.setWordWrap(True)
         self.error = QLabel("")
-        self.error.setStyleSheet("color: #c03030;")
+        self.error.setStyleSheet(colours.error_style())
         self.error.setWordWrap(True)
         form = QFormLayout()
         form.addRow("Name", self.name)

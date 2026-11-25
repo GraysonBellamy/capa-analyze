@@ -35,13 +35,10 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.app.status import GroupStatus, RunStatus
-from capa_analyze.gui import names
+from capa_analyze.gui import colours, names
 from capa_analyze.gui.viewmodels.runs import RunsModel
 
 ROLE = Qt.ItemDataRole.UserRole
-RED = QColor("#c03030")
-AMBER = QColor("#a86a00")
-GREY = QColor("#8a8a8a")
 SHOW = (("all", "All runs"), ("needed", "Need processing"), ("problems", "Need attention"))
 """The Show filter: key and label."""
 STATE_TEXT = {"none": "not processed", "current": "current", "stale": "out of date"}
@@ -233,7 +230,7 @@ class RunsPanel(QWidget):
         for column in (0, 1):
             item.setToolTip(column, tip)
         if group.state == "stale":
-            item.setForeground(1, QBrush(AMBER))
+            item.setForeground(1, QBrush(colours.state_colour("warning")))
         return item
 
     def _run_item(self, run: RunStatus, left_out: bool = False) -> QTreeWidgetItem:
@@ -251,10 +248,12 @@ class RunsPanel(QWidget):
         item.setToolTip(1, tip)
         item.setForeground(1, QBrush(colour) if colour else QBrush())
         item.setText(2, run.worst_qa or "")
-        item.setForeground(2, QBrush(RED) if run.worst_qa == "error" else QBrush())
+        item.setForeground(
+            2, QBrush(colours.state_colour("error")) if run.worst_qa == "error" else QBrush()
+        )
         bundle = self.model.bundles.get(run.run_id)
         item.setText(3, "" if bundle is None else BUNDLE_TEXT.get(bundle, bundle))
-        item.setForeground(3, QBrush(RED))
+        item.setForeground(3, QBrush(colours.state_colour("error")))
         item.setToolTip(3, run.path or "")
         where = f"\n{run.path}" if run.path else ""
         note = "\nLeft out of the group." if left_out else ""
@@ -263,7 +262,7 @@ class RunsPanel(QWidget):
         item.setToolTip(0, f"{run.run_id}{where}{note}")
         if left_out:
             for column in (0, 2):
-                item.setForeground(column, QBrush(GREY))
+                item.setForeground(column, QBrush(colours.state_colour("quiet")))
         self._style_run(item)
 
     def _style_run(self, item: QTreeWidgetItem) -> None:
@@ -284,11 +283,11 @@ class RunsPanel(QWidget):
                 text = "processing" if percent is None else f"processing {percent} %"
                 return text, detail, None
             if state == "failed":
-                return "failed", detail, RED
+                return "failed", detail, colours.state_colour("error")
             return "queued", "Waiting for a run being processed to end.", None
         text = STATE_TEXT.get(run.state, run.state)
         tip = run.why or (f"Accepted revision {run.accepted}" if run.accepted else "")
-        return text, tip, AMBER if run.state == "stale" else None
+        return text, tip, colours.state_colour("warning") if run.state == "stale" else None
 
     def _update_run(self, run_id: str) -> None:
         status = self.model.status

@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import Counter
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.app.scan import Found, Scan
+from capa_analyze.gui import colours
 
 SKIPPED_SHOWN = 6
 """Skipped folders named in the line; the rest are in its tooltip."""
@@ -61,7 +62,7 @@ class AddRunsDialog(QDialog):
             else:
                 item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
             if found.kind in ("different", "unreadable"):
-                item.setForeground(4, QBrush(QColor("#c03030")))
+                item.setForeground(4, QBrush(colours.state_colour("error")))
             self.table.addTopLevelItem(item)
             self.rows.append((item, found))
         for column in range(4):
@@ -74,7 +75,7 @@ class AddRunsDialog(QDialog):
         self.skipped.setWordWrap(True)
         self.skipped.setVisible(bool(names))
         self.problem = QLabel("")
-        self.problem.setStyleSheet("color: #c03030")
+        self.problem.setStyleSheet(colours.error_style())
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
         self.add_button = QPushButton("Add")
         self.add_button.setDefault(True)

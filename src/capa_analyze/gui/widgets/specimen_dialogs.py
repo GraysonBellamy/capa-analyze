@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from capa_analyze.gui import colours
 from capa_analyze.gui.numbers import describe_readings, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 from capa_analyze.specimens import QUANTITY_UNITS
@@ -201,7 +202,7 @@ class MeasurementDialog(QDialog, _CommonFields):
         self.form = form
         self.unit_shown()
         self.error = QLabel("")
-        self.error.setStyleSheet("color: #c03030;")
+        self.error.setStyleSheet(colours.error_style())
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error)
@@ -252,7 +253,7 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         self.table.itemChanged.connect(self._show_understood)
         self.unit_shown()
         self.error = QLabel("")
-        self.error.setStyleSheet("color: #c03030;")
+        self.error.setStyleSheet(colours.error_style())
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.table, 1)

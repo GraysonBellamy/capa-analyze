@@ -646,7 +646,7 @@ class MassWorkspace(QWidget):
             )
         elif self.window_backwards():
             self.window_state.setText("The start must be before the end. Not recorded.")
-            self.window_state.setStyleSheet("color: #c03030;")
+            self.window_state.setStyleSheet(colours.error_style())
         elif pending.detected_window:
             self.window_state.setText("Back to the detected window, not applied.")
         elif pending.window is not None:

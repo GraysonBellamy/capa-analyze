@@ -154,7 +154,7 @@ class CompareWorkspace(QWidget):
                     child.setToolTip(0, note)
                     child.setToolTip(1, note)
                     for col in (0, 1):
-                        child.setForeground(col, QBrush(QColor("#8a8a8a")))
+                        child.setForeground(col, QBrush(colours.state_colour("quiet")))
                     top.addChild(child)
                 top.setExpanded(True)
             if groups.unplaced:
