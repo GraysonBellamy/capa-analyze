@@ -2,7 +2,7 @@
 
 Counts are shown as recorded, uncalibrated. Row 0 is at the top. By default
 the colour scale is fitted to each frame; with "Keep colour scale" ticked it
-stays where the user put it while frames change, and "Fit levels" refits it to
+stays where the user put it while frames change, and "Fit colour scale" refits it to
 the frame in view.
 """
 
@@ -59,7 +59,7 @@ class IrImageView(QWidget):
         super().__init__(parent)
         self.title = QLabel(TITLE)
         self.readout = QLabel(prompt("counts (raw, uncalibrated)"))
-        self.fit_button = QPushButton("Fit levels")
+        self.fit_button = QPushButton("Fit colour scale")
         self.fit_button.setToolTip("Fit the colour scale to the frame in view")
         self.keep_levels = QCheckBox("Keep colour scale")
         self.keep_levels.setToolTip(

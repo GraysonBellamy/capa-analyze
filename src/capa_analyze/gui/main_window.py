@@ -513,7 +513,7 @@ class MainWindow(QMainWindow):
         """Pick a bundle folder and open it."""
         recent = self.model.session.settings.recent()
         start = str(recent[0]) if recent else str(Path.home())
-        folder = QFileDialog.getExistingDirectory(self, "Open a run bundle folder", start)
+        folder = QFileDialog.getExistingDirectory(self, "Open a run folder", start)
         if folder:
             self.open_bundle(folder)
 
@@ -676,7 +676,7 @@ class MainWindow(QMainWindow):
         if found is None:
             return
         if not found.found:
-            self.show_error("No runs found", f"No run bundle was found under {folder}.")
+            self.show_error("No runs found", f"No run was found under {folder}.")
             return
         chosen = self.ask_runs_to_add(found)
         if not chosen:
@@ -778,7 +778,7 @@ class MainWindow(QMainWindow):
 
     def find_bundle(self, run_id: str) -> None:
         """Search a folder for a run whose bundle moved, and record where it is now."""
-        folder = self.ask_runs_folder(f"Find the bundle of {run_id}")
+        folder = self.ask_runs_folder(f"Find the run folder of {run_id}")
         if folder is None:
             return
         found = self.scan_folder(folder)
@@ -794,7 +794,7 @@ class MainWindow(QMainWindow):
         elif copies:
             self.show_error("Not the same copy", f"{copies[0].path}: {copies[0].note}.")
         else:
-            self.show_error("Not found", f"No bundle of {run_id} was found under {folder}.")
+            self.show_error("Not found", f"No run folder of {run_id} was found under {folder}.")
 
     def process_needed(self, groups: list[str] | None = None) -> None:
         """Process the runs of the groups (every group by default) that need it, then
@@ -993,11 +993,11 @@ class MainWindow(QMainWindow):
         what = "is not" if state == "missing" else "is not the copy the project saw"
         return ask(
             self,
-            "Bundle not found",
-            f"The bundle of {run_id} {what} at\n{path}",
-            "Find bundle…",
+            "Run folder not found",
+            f"The run folder of {run_id} {what} at\n{path}",
+            "Find run folder…",
             "Not now",
-            detail="Find bundle searches a folder you choose for this run and records where "
+            detail="Find run folder searches a folder you choose for this run and records where "
             "it is now.",
         )
 
@@ -1015,7 +1015,7 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Which project?")
         box.setText(
-            "Results are kept in a project folder, never in the bundle. Use the project you "
+            "Results are kept in a project folder, never in the run's folder. Use the project you "
             f"used last?\n\n{last.name}\n{last}"
         )
         use = box.addButton(f"Use {last.name}", QMessageBox.ButtonRole.AcceptRole)

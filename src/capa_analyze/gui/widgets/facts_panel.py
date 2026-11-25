@@ -17,7 +17,7 @@ _SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
 
 
 TERMS = {
-    "Started": "Local time; the bundle records it in UTC.",
+    "Started": "Local time; the run folder records it in UTC.",
     "Seal": "The list of every recorded file with its checksum, written when the "
     "recording ended. Sealed: every file is there and unchanged.",
     "IR clock gaps": "Places where the camera's frames are further apart in time than "

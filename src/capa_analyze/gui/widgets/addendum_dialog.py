@@ -65,7 +65,7 @@ class AdditionDialog(QDialog):
 
     def __init__(self, adoptable: Sequence[str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Add to this run after the test")
+        self.setWindowTitle("Add photos, masses or notes")
         self.resize(720, 640)
         self.result_input: AdditionInput | None = None
 

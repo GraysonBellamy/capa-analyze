@@ -25,7 +25,7 @@ SOURCES = {
     "wall_temperature": "wall temperature (switch dead)",
     "specimen_database": "specimen database",
     "addendum": "addition after the run",
-    "bundle": "bundle (typed at the rig)",
+    "bundle": "run folder (typed at the rig)",
     "bundle_profile": "bundle profile",
     "manifest_nominal": "nominal (manifest)",
     "recipe_nominal": "nominal (recipe)",

@@ -102,7 +102,10 @@ class SpecimensWorkspace(QWidget):
         open_button.clicked.connect(self.request_open)
         new_button = QPushButton("New database…")
         new_button.clicked.connect(self.request_create)
-        self.import_button = QPushButton("Import registry or workbook…")
+        self.import_button = QPushButton("Import specimen list or workbook…")
+        self.import_button.setToolTip(
+            "Import a specimens.toml list or a samples workbook (.xlsx) into this database"
+        )
         self.import_button.clicked.connect(self.request_import)
         self.export_button = QPushButton("Export to Excel…")
         self.export_button.clicked.connect(self.request_export)
@@ -519,9 +522,9 @@ class SpecimensWorkspace(QWidget):
         """A registry or workbook to import, or None."""
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Import a registry or workbook",
+            "Import a specimen list or workbook",
             str(Path.home()),
-            "Registry or workbook (*.toml *.xlsx)",
+            "Specimen list or workbook (*.toml *.xlsx)",
         )
         return Path(path) if path else None
 

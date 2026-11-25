@@ -216,7 +216,7 @@ class ReviewWorkspace(QWidget):
         self.process_button.setVisible(has_result)
         self.process_button.setEnabled(m.has_run and m.can_process() and not running)
         self.process_button.setToolTip(
-            "This bundle cannot be processed; see the banner."
+            "This run cannot be processed; see the banner."
             if m.has_run and not m.can_process()
             else PROCESS_TIP
         )

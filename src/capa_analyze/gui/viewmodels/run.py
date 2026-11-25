@@ -637,7 +637,7 @@ class RunModel(QObject):
         self.jobEnded.emit(
             "finished",
             f"Packed the IR file {ratio:.2f}× smaller in {result['seconds']:.0f} s; the original "
-            "bytes rebuilt from the copy match the seal. The original stays in the bundle.",
+            "bytes rebuilt from the copy match the seal. The original stays in the run folder.",
         )
         self.runChanged.emit()
 

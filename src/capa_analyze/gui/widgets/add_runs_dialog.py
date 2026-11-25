@@ -40,7 +40,7 @@ class AddRunsDialog(QDialog):
         self.resize(900, 480)
         runs = len(scan.found)
         skipped = len(scan.skipped)
-        heading = f"Searched {scan.folder}: {runs} bundle{'s' if runs != 1 else ''}"
+        heading = f"Searched {scan.folder}: {runs} run{'s' if runs != 1 else ''}"
         if skipped:
             heading += f", {skipped} folder{'s' if skipped != 1 else ''} with no run"
         self.heading = QLabel(heading)

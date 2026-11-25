@@ -136,7 +136,7 @@ def test_add_runs_from_a_folder(
     monkeypatch.setattr(window, "ask_runs_to_add", choose)
     window.add_runs_action.trigger()
     dialog = shown[0]
-    assert "4 bundles, 1 folder with no run" in dialog.heading.text()
+    assert "4 runs, 1 folder with no run" in dialog.heading.text()
     assert "old" in dialog.skipped.text()
     # Two copies of a new run: the first is ticked, the other is not.
     assert dialog.add_button.text() == "Add 3 runs"
@@ -239,9 +239,9 @@ def test_a_moved_bundle_is_found_again(
     window.runs_model.refresh()
     qtbot.waitUntil(lambda: window.runs_model.bundles.get(run_id) == "missing", timeout=WAIT_MS)
     assert _items(window)[run_id].text(3) == "missing"
-    assert window.runs.footer.text() == "3 runs · 2 to process · 1 bundle not found"
+    assert window.runs.footer.text() == "3 runs · 2 to process · 1 run folder not found"
     menu = window.runs.menu_for(_items(window)[run_id])
-    assert menu is not None and "Find bundle…" in [a.text() for a in menu.actions()]
+    assert menu is not None and "Find run folder…" in [a.text() for a in menu.actions()]
 
     monkeypatch.setattr(window, "ask_find_missing", lambda run, path, state: True)
     monkeypatch.setattr(window, "ask_runs_folder", lambda title: moved)

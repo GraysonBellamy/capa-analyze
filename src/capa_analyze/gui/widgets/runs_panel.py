@@ -42,7 +42,7 @@ ROLE = Qt.ItemDataRole.UserRole
 RED = QColor("#c03030")
 AMBER = QColor("#a86a00")
 GREY = QColor("#8a8a8a")
-SHOW = (("all", "All runs"), ("needed", "Need processing"), ("problems", "Problems"))
+SHOW = (("all", "All runs"), ("needed", "Need processing"), ("problems", "Need attention"))
 """The Show filter: key and label."""
 STATE_TEXT = {"none": "not processed", "current": "current", "stale": "out of date"}
 AVERAGE_TEXT = {"none": "no average", "current": "average current", "stale": "average out of date"}
@@ -86,7 +86,7 @@ class RunsPanel(QWidget):
         # The dock's own title says "Runs"; this names the project.
         self.title = QLabel("")
         self.add_button = QPushButton("Add runs…")
-        self.add_button.setToolTip("Search a folder for run bundles and add them to the project")
+        self.add_button.setToolTip("Search a folder for runs and add them to the project")
         self.add_button.clicked.connect(self.addRequested)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Find: run, sample, date, group")
@@ -96,12 +96,12 @@ class RunsPanel(QWidget):
         for key, label in SHOW:
             self.show_box.addItem(label, key)
         self.show_box.setToolTip(
-            "Problems: a QA error, a bundle that is missing or not the copy the project "
-            "saw, or a failed processing"
+            "Need attention: a run with an error among its findings, a run folder that is "
+            "missing or not the copy the project saw, or a processing that failed"
         )
         self.show_box.currentIndexChanged.connect(lambda _i: self._filter())
         self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Run", "Result", "QA", "Bundle"])
+        self.tree.setHeaderLabels(["Run", "Result", "Findings", "Run folder"])
         self.tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
@@ -407,7 +407,7 @@ class RunsPanel(QWidget):
         missing = sum(1 for s in self.model.bundles.values() if s != "found")
         parts = [f"{len(status.runs)} runs", f"{len(needed)} to process"]
         if missing:
-            parts.append(f"{missing} bundle{'s' if missing > 1 else ''} not found")
+            parts.append(f"{missing} run folder{'s' if missing > 1 else ''} not found")
         self.footer.setText(" · ".join(parts))
 
     def _enter_pressed(self) -> None:
@@ -442,7 +442,7 @@ class RunsPanel(QWidget):
             else:
                 menu.addAction("Process", lambda: self.processRequested.emit([key]))
             if self.model.bundles.get(key) in ("missing", "other copy"):
-                menu.addAction("Find bundle…", lambda: self.findBundleRequested.emit(key))
+                menu.addAction("Find run folder…", lambda: self.findBundleRequested.emit(key))
         elif kind == "group":
             menu.addAction("Process what needs it", lambda: self.processNeededRequested.emit([key]))
             menu.addAction("Average", lambda: self.averageRequested.emit(key))
