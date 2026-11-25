@@ -71,6 +71,11 @@ def step_progress(quiet: bool, as_json: bool) -> Callable[[int, int, str], None]
     return report
 
 
+def count(n: int, word: str, words: str | None = None) -> str:
+    """``1 run``, ``3 runs``: a number with its noun."""
+    return f"{n} {word if n == 1 else (words or word + 's')}"
+
+
 def describe(exc: BaseException) -> str:
     """Why something failed, in words: no library class names, codes or web addresses."""
     if isinstance(exc, ValidationError):
@@ -238,6 +243,7 @@ __all__ = [
     "ProjectOpt",
     "QuietOpt",
     "accepted_text",
+    "count",
     "describe",
     "fail",
     "find_run_id",

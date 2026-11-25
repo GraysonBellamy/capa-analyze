@@ -168,10 +168,14 @@ def list_(
     if as_json:
         typer.echo(json.dumps(rows, indent=2))
         return
+    if rows:
+        typer.echo(f"{'Specimen':<8} {'Status':<12} {'Dry mass':>12} {'Diameter':>12}  Runs")
     for r in rows:
         dry = "—" if r["dry_mass_g"] is None else f"{r['dry_mass_g']:.5f} g"
         dia = "—" if r["diameter_mm"] is None else f"{r['diameter_mm']:.4f} mm"
         typer.echo(f"{r['id']:<8} {r['status']:<12} {dry:>12} {dia:>12}  {', '.join(r['runs'])}")
+    which = f" of {material}" if material else ""
+    typer.echo(f"{common.count(len(rows), 'specimen')}{which} in {database.root}.")
     for problem in database.problems:
         typer.echo(f"check: {problem}", err=True)
 

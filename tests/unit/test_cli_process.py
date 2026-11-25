@@ -161,6 +161,22 @@ def test_the_project_comes_from_p_or_the_environment(
     assert missing.exit_code == 2 and "--project" in missing.output
 
 
+def test_commands_always_say_something(tmp_path: Path) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    added = _ok(["project", "add", str(empty), "-p", str(project)])
+    assert "0 runs added, 0 already in the project, no bundle found." in added
+    assert "No groups yet" in _ok(["group", "list", "-p", str(project)])
+    assert "Project project: 0 runs" in _ok(["project", "status", "-p", str(project)])
+    db = tmp_path / "db"
+    _ok(["specimens", "init", str(db), "--no-use"])
+    assert "0 specimens in" in _ok(["specimens", "list", "--db", str(db)])
+    unknown = runner.invoke(app, ["inputs", "list", "NOPE-1", "-p", str(project)])
+    assert unknown.exit_code == 2 and "NOPE-1 is not a bundle folder, a run" in unknown.output
+
+
 def test_recipe_commands(tmp_path: Path) -> None:
     project = tmp_path / "project"
     Project.create(project)

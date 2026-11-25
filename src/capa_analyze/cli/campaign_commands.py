@@ -152,6 +152,12 @@ def project_add(
             typer.echo(f"{folder}: no run here, skipped")
         for run_id, why in groups.unplaced.items():
             typer.echo(f"{run_id}: in no group: {why}")
+        known = sum(f.kind == "known" for f in found)
+        typer.echo(
+            f"{common.count(len(added), 'run')} added, {known} already in the project"
+            + (f", {common.count(len(found), 'bundle')} found" if found else ", no bundle found")
+            + "."
+        )
     if failed:
         raise typer.Exit(code=1)
 
@@ -208,7 +214,7 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
             line["bundle"] = bundles[line["run_id"]]
         typer.echo(json.dumps(data, indent=2))
         return
-    typer.echo(f"Project {found.name}: {len(found.runs)} runs")
+    typer.echo(f"Project {found.name}: {common.count(len(found.runs), 'run')}")
     for r in found.runs.values():
         bundle = "" if bundles[r.run_id] == "found" else f"  bundle {bundles[r.run_id]}"
         findings = "" if r.accepted is None else f"  {common.findings_text(r.worst_qa, r.qa)}"
@@ -225,7 +231,7 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
         elif g.why:
             note = f" ({g.why})"
         typer.echo(
-            f"Group {g.group_id}: {len(g.members)} runs{excluded}; average "
+            f"Group {g.group_id}: {common.count(len(g.members), 'run')}{excluded}; average "
             f"{g.accepted or 'not made'}{note}"
         )
     for run_id, why in found.unplaced.items():
@@ -253,7 +259,9 @@ def group_list(project: ProjectOpt, as_json: JsonOpt = False) -> None:
         typer.echo(json.dumps({g.id: list(g.members) for g in found.groups.values()}, indent=2))
         return
     for group in found.groups.values():
-        typer.echo(f"{group.id}: {len(group.members)} runs")
+        typer.echo(f"{group.id}: {common.count(len(group.members), 'run')}")
+    if not found.groups:
+        typer.echo("No groups yet: add runs with capa-analyze project add.")
 
 
 @group_app.command("show")
@@ -415,7 +423,7 @@ def _say_group(line: dict[str, Any]) -> None:
         else f"peak mean MLR {peak:.5f} kg/m²/s at {line['peak_mean_mlr_time_s']:.0f} s of exposure"
     )
     typer.echo(
-        f"{line['group']}: average {line['revision']} ({state}); {line['runs']} runs, "
+        f"{line['group']}: average {line['revision']} ({state}); {common.count(line['runs'] or 0, 'run')}, "
         f"{line['rows']} s; {peak_text}; {common.findings_text(line['worst_qa'], line['qa'])}"
     )
 

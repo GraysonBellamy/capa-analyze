@@ -167,7 +167,10 @@ def import_band_table(
         capa-analyze inputs import-band-table RO-70 RO-70.npz -p ~/capa-analysis
     """
     try:
-        stored = app_inputs.import_band_table(Project.open(project), run, table, reason=reason)
+        proj = Project.open(project)
+        stored = app_inputs.import_band_table(
+            proj, common.known_run_id(proj, run), table, reason=reason
+        )
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     if as_json:
@@ -237,7 +240,8 @@ def list_inputs(
         capa-analyze inputs list RO-70 -p ~/capa-analysis
     """
     try:
-        items = app_inputs.band_tables(Project.open(project), run)
+        proj = Project.open(project)
+        items = app_inputs.band_tables(proj, common.known_run_id(proj, run))
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
     if as_json:
