@@ -9,7 +9,6 @@ from pathlib import Path
 from PySide6.QtWidgets import QApplication
 
 from capa_analyze.gui.main_window import APP_TITLE, MainWindow
-from capa_analyze.project.project import PROJECT_FILE
 
 
 def run_gui(argv: Sequence[str] | None = None, open_path: Path | None = None) -> int:
@@ -33,10 +32,7 @@ def run_gui(argv: Sequence[str] | None = None, open_path: Path | None = None) ->
     window = MainWindow()
     window.show()
     if open_path is not None:
-        if (open_path / PROJECT_FILE).is_file():
-            window.open_project(open_path)
-        else:
-            window.open_bundle(open_path)
+        window.open_folder(open_path)
     return qt_app.exec()
 
 

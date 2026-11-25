@@ -28,8 +28,8 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QObject, Qt, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import QEventLoop, QMimeData, QObject, Qt, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QDragEnterEvent, QDropEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -40,7 +40,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QProgressDialog,
-    QPushButton,
     QSpinBox,
     QStackedWidget,
     QTabWidget,
@@ -56,6 +55,7 @@ from capa_analyze.app.session import Session
 from capa_analyze.app.status import bundle_state
 from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError
 from capa_analyze.gui.colours import apply_plot_colours
+from capa_analyze.gui.icon import app_icon
 from capa_analyze.gui.viewmodels.compare import CompareModel
 from capa_analyze.gui.viewmodels.export import ExportModel
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
@@ -67,6 +67,7 @@ from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
 from capa_analyze.gui.widgets.job_panel import JobPanel
 from capa_analyze.gui.widgets.runs_panel import RunsPanel
+from capa_analyze.gui.widgets.welcome import WelcomePage
 from capa_analyze.gui.workspaces.channels import ChannelsWorkspace
 from capa_analyze.gui.workspaces.compare import CompareWorkspace
 from capa_analyze.gui.workspaces.export import ExportWorkspace
@@ -76,6 +77,7 @@ from capa_analyze.gui.workspaces.mass import MassWorkspace
 from capa_analyze.gui.workspaces.review import ReviewWorkspace
 from capa_analyze.gui.workspaces.specimens import SpecimensWorkspace
 from capa_analyze.gui.workspaces.video import VideoWorkspace
+from capa_analyze.project.project import PROJECT_FILE
 
 APP_TITLE = "CAPA Analyzer"
 
@@ -152,22 +154,18 @@ class MainWindow(QMainWindow):
         main_layout.addWidget(self.changes)
         main_layout.addWidget(self.tabs, 1)
 
-        welcome_page = QWidget()
-        self.welcome = QLabel(
-            f"{APP_TITLE} {__version__}\n\nNo run is open.\n\n"
-            "Open a run bundle folder to see what was recorded."
-        )
-        self.welcome.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        open_button = QPushButton("Open run…")
-        open_button.clicked.connect(self.choose_bundle)
-        page_layout = QVBoxLayout(welcome_page)
-        page_layout.addStretch(1)
-        page_layout.addWidget(self.welcome)
-        page_layout.addWidget(open_button, alignment=Qt.AlignmentFlag.AlignCenter)
-        page_layout.addStretch(1)
+        self.welcome = WelcomePage(APP_TITLE)
+        self.welcome.openRunRequested.connect(self.choose_bundle)
+        self.welcome.openProjectRequested.connect(self.choose_project)
+        self.welcome.newProjectRequested.connect(self.choose_new_project)
+        self.welcome.recentRunChosen.connect(self.open_bundle)
+        self.welcome.recentProjectChosen.connect(self.open_project)
+        self._show_recent()
+        self.setWindowIcon(app_icon())
+        self.setAcceptDrops(True)
 
         self.pages = QStackedWidget()
-        self.pages.addWidget(welcome_page)
+        self.pages.addWidget(self.welcome)
         self.pages.addWidget(self.main_page)
         self.setCentralWidget(self.pages)
 
@@ -211,6 +209,8 @@ class MainWindow(QMainWindow):
         file_menu.addAction(open_project)
         self.recent_menu = file_menu.addMenu("Open recent pro&ject")
         self.recent_menu.aboutToShow.connect(self._fill_recent_projects)
+        self.recent_runs_menu = file_menu.addMenu("Open recent r&un")
+        self.recent_runs_menu.aboutToShow.connect(self._fill_recent_runs)
         self.add_runs_action = QAction("Add r&uns to project…", self)
         self.add_runs_action.triggered.connect(self.add_runs)
         file_menu.addAction(self.add_runs_action)
@@ -422,6 +422,47 @@ class MainWindow(QMainWindow):
         for folder in recent:
             action = self.recent_menu.addAction(f"{folder.name}    {folder}")
             action.triggered.connect(lambda _=False, f=folder: self.open_project(f))
+
+    def _fill_recent_runs(self) -> None:
+        self.recent_runs_menu.clear()
+        recent = self.model.session.settings.recent()
+        if not recent:
+            none = self.recent_runs_menu.addAction("No recent runs")
+            none.setEnabled(False)
+            return
+        for folder in recent:
+            action = self.recent_runs_menu.addAction(f"{folder.name}    {folder}")
+            action.triggered.connect(lambda _=False, f=folder: self.open_bundle(f))
+
+    def _show_recent(self) -> None:
+        settings = self.model.session.settings
+        self.welcome.show_recent(settings.recent_projects(), settings.recent())
+
+    def open_folder(self, path: Path) -> bool:
+        """Open a folder: a project when it is one, else a run."""
+        if (path / PROJECT_FILE).is_file():
+            return self.open_project(path)
+        return self.open_bundle(path)
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        """Accept a run or project folder dragged onto the window."""
+        if self._dropped_folder(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Open the run or project folder dropped onto the window."""
+        folder = self._dropped_folder(event.mimeData())
+        if folder is not None:
+            event.acceptProposedAction()
+            self.open_folder(folder)
+
+    @staticmethod
+    def _dropped_folder(data: QMimeData) -> Path | None:
+        urls = data.urls() if data.hasUrls() else []
+        if len(urls) != 1 or not urls[0].isLocalFile():
+            return None
+        path = Path(urls[0].toLocalFile())
+        return path if path.is_dir() else None
 
     def _project_changed(self) -> None:
         project = self.model.session.project
