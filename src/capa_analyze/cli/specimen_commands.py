@@ -54,6 +54,19 @@ def _db(path: Path | None) -> SpecimenDatabase:
         raise SpecimenError(f"{DEFAULT_DATABASE} cannot be used. {exc}") from exc
 
 
+def _materials(values: list[str]) -> dict[str, str]:
+    """``"Red Oak=RO"`` options as a material-to-prefix map."""
+    out = {}
+    for value in values:
+        material, sep, prefix = value.partition("=")
+        if not sep or not material.strip() or not prefix.strip():
+            raise CapaAnalyzeError(
+                f'--material {value!r} needs a name and a prefix, such as "Red Oak=RO".'
+            )
+        out[material.strip()] = prefix.strip()
+    return out
+
+
 def _make_default(root: Path) -> None:
     """Make ``root`` the user's default database and say so, with the one it replaces."""
     settings = Settings()
@@ -68,6 +81,14 @@ def _make_default(root: Path) -> None:
 def init(
     folder: Annotated[Path, typer.Argument(help="A new, empty folder (a shared drive is fine).")],
     name: Annotated[str, typer.Option("--name", help="A name for the database.")] = "lab",
+    materials: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--material",
+            help='A material and the prefix of its specimen ids, such as "Red Oak=RO". Repeat '
+            "for more. Default: Red Oak=RO and Douglas Fir=DF.",
+        ),
+    ] = None,
     use: Annotated[
         bool,
         typer.Option(
@@ -77,7 +98,7 @@ def init(
         ),
     ] = True,
 ) -> None:
-    """Create a specimen database for red oak (RO) and Douglas fir (DF).
+    """Create a specimen database, by default for red oak (RO) and Douglas fir (DF).
 
     It becomes your default database unless --no-use is given. To work with the
     lab's shared database instead, use "capa-analyze specimens use FOLDER".
@@ -87,7 +108,8 @@ def init(
         capa-analyze specimens init S:/lab/capa-specimens
     """
     try:
-        db = SpecimenDatabase.create(folder, name, materials={"Red Oak": "RO", "Douglas Fir": "DF"})
+        chosen = _materials(materials) if materials else {"Red Oak": "RO", "Douglas Fir": "DF"}
+        db = SpecimenDatabase.create(folder, name, materials=chosen)
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"Created the specimen database {db.root}")
@@ -246,7 +268,8 @@ def show(
         mark = " " if h["active"] else "x"
         what = h["kind"]
         if what == "measurement":
-            what = f"{h['quantity']} of {h['item']}: {h['readings']} {h['unit']}"
+            readings = ", ".join(str(r) for r in h["readings"])
+            what = f"{h['quantity']} of {h['item']}: {readings} {h['unit']}"
         typer.echo(f" {mark} {h.get('at') or '—'!s:<26} {what}  {h.get('note') or ''}")
 
 
@@ -326,6 +349,11 @@ def export(
         capa-analyze specimens export specimens.xlsx
     """
     try:
+        if file.suffix.lower() != ".xlsx":
+            raise CapaAnalyzeError(
+                f"The specimen export is an Excel workbook; give a file name ending in .xlsx, "
+                f"such as {file.with_suffix('.xlsx').name}."
+            )
         written = export_specimens(_db(db), file)
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc

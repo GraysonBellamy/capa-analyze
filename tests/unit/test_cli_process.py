@@ -262,6 +262,12 @@ def test_specimens_commands(tmp_path: Path) -> None:
         assert result.exit_code == 2 and said in result.output, result.output
         assert "http" not in result.output and "validation error" not in result.output
     _ok(["specimens", "log", "RO-70", "colour", "3", "--unit", "grade", "--db", str(db)])
+    assert "17.55598 g" in shown and "[17.55598]" not in shown
+    wrong = runner.invoke(app, ["specimens", "export", str(tmp_path / "s.csv"), "--db", str(db)])
+    assert wrong.exit_code == 2 and "ending in .xlsx, such as s.xlsx" in wrong.output
+    other = tmp_path / "pine"
+    _ok(["specimens", "init", str(other), "--no-use", "--material", "White Pine=WP"])
+    assert "White Pine" in (other / "capa-specimens.toml").read_text()
 
 
 def test_the_default_specimen_database_works_from_any_folder(
