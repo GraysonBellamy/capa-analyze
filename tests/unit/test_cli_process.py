@@ -273,8 +273,12 @@ def test_the_default_specimen_database_works_from_any_folder(
     settings = Settings(tmp_path / "data", tmp_path / "cache")
     monkeypatch.setattr(specimen_commands, "Settings", lambda: settings)
     monkeypatch.chdir(tmp_path)
-    _ok(["specimens", "init", "specdb"])
+    said = _ok(["specimens", "init", "specdb"])
     assert settings.specimen_database() == tmp_path / "specdb"
+    assert f"{tmp_path / 'specdb'} is now your default specimen database." in said
+    said = _ok(["specimens", "init", "other"])
+    assert f"(it was {tmp_path / 'specdb'})" in said
+    _ok(["specimens", "use", "specdb"])
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.chdir(elsewhere)

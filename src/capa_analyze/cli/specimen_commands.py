@@ -52,13 +52,31 @@ def _db(path: Path | None) -> SpecimenDatabase:
         raise SpecimenError(f"{DEFAULT_DATABASE} cannot be used. {exc}") from exc
 
 
+def _make_default(root: Path) -> None:
+    """Make ``root`` the user's default database and say so, with the one it replaces."""
+    settings = Settings()
+    before = settings.specimen_database()
+    settings.set_specimen_database(root)
+    now = settings.specimen_database()
+    was = "" if before is None or before == now else f" (it was {before})"
+    typer.echo(f"{now} is now your default specimen database{was}.")
+
+
 @specimens_app.command("init")
 def init(
     folder: Annotated[Path, typer.Argument(help="A new, empty folder (a shared drive is fine).")],
     name: Annotated[str, typer.Option("--name", help="A name for the database.")] = "lab",
-    use: Annotated[bool, typer.Option("--use/--no-use", help="Make it your default.")] = True,
+    use: Annotated[
+        bool,
+        typer.Option(
+            "--use/--no-use", help="Make it your default (it is, unless --no-use is given)."
+        ),
+    ] = True,
 ) -> None:
     """Create a specimen database for red oak (RO) and Douglas fir (DF).
+
+    It becomes your default database unless --no-use is given. To work with the
+    lab's shared database instead, use "capa-analyze specimens use FOLDER".
 
     Example:
 
@@ -68,9 +86,9 @@ def init(
         db = SpecimenDatabase.create(folder, name, materials={"Red Oak": "RO", "Douglas Fir": "DF"})
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
-    if use:
-        Settings().set_specimen_database(db.root)
     typer.echo(f"Created the specimen database {db.root}")
+    if use:
+        _make_default(db.root)
 
 
 @specimens_app.command("use")
@@ -85,8 +103,7 @@ def use(folder: Annotated[Path, typer.Argument(help="A specimen database folder.
         db = SpecimenDatabase.open(folder)
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
-    Settings().set_specimen_database(db.root)
-    typer.echo(f"Default specimen database: {db.root}")
+    _make_default(db.root)
 
 
 @specimens_app.command("import")
