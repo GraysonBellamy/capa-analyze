@@ -46,7 +46,9 @@ from capa_analyze.export.tables import (
 from capa_analyze.export.video import VideoSettings, export_video
 from capa_analyze.pipeline.revision import Revision
 
-DEFINITIONS = "docs/reference/uncertainty-fields.md"
+DEFINITIONS = "https://analyze.graysonbellamy.dev/reference/uncertainty-fields/"
+"""Where every exported column is defined: the documentation page, which a lab user can
+open (the page's source in the repository is ``docs/reference/uncertainty-fields.md``)."""
 
 
 def _unique(names: Sequence[str]) -> list[str]:
