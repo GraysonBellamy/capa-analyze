@@ -20,6 +20,7 @@ from capa_analyze.app.groups import GroupResult
 from capa_analyze.app.results import Result
 from capa_analyze.app.settings import Settings
 from capa_analyze.bundle import Run
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export import ALSO, DATA, DEFAULT_DATA, FORMATS
 from capa_analyze.export.group import file_stem
@@ -129,13 +130,15 @@ def process(
         else {"run_id": o.run_id, "error": o.error}
         for o in outcomes
     ]
+    details = {o.run_id: o.detail for o in outcomes}
     failed = any(o.state == "failed" for o in outcomes)
     if as_json:
         typer.echo(json.dumps(results, indent=2, default=str))
     else:
         for r in results:
             if "error" in r:
-                typer.echo(f"{r['run_id']}: FAILED: {r['error']}")
+                run_id = str(r["run_id"])
+                common.say_failed(run_id, r["error"], details.get(run_id))
                 continue
             state = "accepted" if r["accepted"] else f"not accepted ({r['conflict']})"
             peak = r["peak_mlr_kg_m2_s"]

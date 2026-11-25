@@ -25,6 +25,7 @@ from capa_analyze.app import batch as campaign
 from capa_analyze.app import scan, status
 from capa_analyze.app.groups import GroupOutcome, average, current_group_result
 from capa_analyze.app.settings import user_name
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
@@ -400,9 +401,10 @@ def batch_command(
     if as_json:
         typer.echo(json.dumps({"runs": runs, "groups": groups}, indent=2, default=str))
     else:
+        details = {r.run_id: r.detail for r in report.runs}
         for line in runs:
             if line["state"] == "failed":
-                typer.echo(f"{line['run_id']}: FAILED: {line['error']}")
+                common.say_failed(line["run_id"], line["error"], details.get(line["run_id"]))
             elif line["state"] == "current":
                 typer.echo(f"{line['run_id']}: current, left as it is")
             else:

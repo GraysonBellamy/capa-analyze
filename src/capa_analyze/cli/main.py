@@ -17,7 +17,7 @@ import typer
 
 from capa_analyze import __version__
 from capa_analyze.app import capabilities
-from capa_analyze.cli import bundle_commands, campaign_commands, process_commands
+from capa_analyze.cli import bundle_commands, campaign_commands, common, process_commands
 from capa_analyze.cli.calibration_commands import calibrate_app
 from capa_analyze.cli.ir_commands import inputs_app, instrument_app
 from capa_analyze.cli.process_commands import recipe_app
@@ -49,8 +49,17 @@ def _root(
             is_eager=True,
         ),
     ] = False,
+    debug: Annotated[
+        bool,
+        typer.Option(
+            "--debug",
+            help="Show the full details of an unexpected error. Works anywhere on the line.",
+        ),
+    ] = False,
 ) -> None:
     """Analysis of CAPA run bundles."""
+    if debug:
+        common.DEBUG = True
 
 
 @app.command()
@@ -137,7 +146,18 @@ app.add_typer(calibrate_app, name="calibrate")
 def main(argv: list[str] | None = None) -> None:
     """Entry point referenced by ``[project.scripts]`` and by tests.
 
+    An error nothing expected prints one line instead of a traceback; with
+    ``--debug`` (anywhere on the line) the traceback is shown.
+
     Args:
         argv: Arguments without the program name. Defaults to ``sys.argv[1:]``.
     """
-    app(args=argv)
+    debug, args = common.take_debug(list(sys.argv[1:] if argv is None else argv))
+    common.DEBUG = common.DEBUG or debug
+    try:
+        app(args=args)
+    except Exception as exc:
+        if common.DEBUG:
+            raise
+        typer.echo(common.unexpected(exc), err=True)
+        raise SystemExit(2) from None

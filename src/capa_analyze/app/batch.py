@@ -12,6 +12,7 @@ group. One outcome per run and per group; nothing stops at the first failure.
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any
 from capa_analyze import __version__
 from capa_analyze.app import processing
 from capa_analyze.app.groups import GroupOutcome, average, is_current
-from capa_analyze.app.jobs import JobRunner, JobState
+from capa_analyze.app.jobs import UNEXPECTED, JobRunner, JobState
 from capa_analyze.app.results import Result
 from capa_analyze.app.settings import Settings
 from capa_analyze.bundle import Run
@@ -40,12 +41,22 @@ class RunOutcome:
         state: ``processed``, ``current`` (left as it was) or ``failed``.
         outcome: The processing outcome when processed.
         error: Why it failed.
+        detail: The full details (a traceback) when an unexpected error stopped it.
     """
 
     run_id: str
     state: str
     outcome: processing.Outcome | None = None
     error: str | None = None
+    detail: str | None = None
+
+
+def unexpected_error(exc: BaseException) -> str:
+    """Why a run failed, for an error nothing expected (a fault in a library, say)."""
+    text = str(exc).strip()
+    first = text.splitlines()[0] if text else ""
+    what = f"{type(exc).__name__}: {first}" if first else type(exc).__name__
+    return f"an unexpected error stopped it ({what})"
 
 
 @dataclass
@@ -106,6 +117,7 @@ class _Collect:
     def __init__(self) -> None:
         self.result: dict[str, Any] | None = None
         self.error: str | None = None
+        self.detail: str | None = None
 
     def job_progress(self, done: int, total: int, message: str) -> None:
         pass
@@ -115,6 +127,7 @@ class _Collect:
 
     def job_failed(self, message: str, detail: str) -> None:
         self.error = message
+        self.detail = detail or None
 
     def job_cancelled(self) -> None:
         self.error = "cancelled"
@@ -172,6 +185,15 @@ def process_runs(
                 out.append(RunOutcome(run.run_id, "processed", outcome))
             except (CapaAnalyzeError, OSError) as exc:
                 out.append(RunOutcome(run.run_id, "failed", error=str(exc)))
+            except Exception as exc:  # one bad run must not stop the others
+                out.append(
+                    RunOutcome(
+                        run.run_id,
+                        "failed",
+                        error=unexpected_error(exc),
+                        detail=traceback.format_exc(),
+                    )
+                )
         return out
     return _parallel(project, runs, recipe_file, specimens, jobs, accept, tell)
 
@@ -210,7 +232,10 @@ def _parallel(
         run, handle, observer, expected = active.pop(0)
         if handle.wait() != JobState.FINISHED or observer.result is None:
             error = observer.error or "the job failed"
-            results[run.run_id] = RunOutcome(run.run_id, "failed", error=error)
+            unexpected = error.startswith(UNEXPECTED)
+            results[run.run_id] = RunOutcome(
+                run.run_id, "failed", error=error, detail=observer.detail if unexpected else None
+            )
             continue
         store = project.revisions(run.run_id)
         rev_id = observer.result["rev_id"]
@@ -282,6 +307,8 @@ def batch(
             report.groups.append(GroupLine(group.id, outcome))
         except CapaAnalyzeError as exc:
             report.groups.append(GroupLine(group.id, error=str(exc)))
+        except Exception as exc:  # one bad group must not stop the others
+            report.groups.append(GroupLine(group.id, error=unexpected_error(exc)))
     return report
 
 
@@ -292,4 +319,5 @@ __all__ = [
     "batch",
     "open_known_run",
     "process_runs",
+    "unexpected_error",
 ]

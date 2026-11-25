@@ -58,3 +58,14 @@ def resolve(root: Path, relative: str) -> Path:
     if rel.is_absolute() or ".." in rel.parts or (rel.parts and ":" in rel.parts[0]):
         raise BundleError(f"the manifest names a path outside the bundle: {relative!r}")
     return root.joinpath(*rel.parts)
+
+
+def unreadable(path: Path, exc: Exception) -> BundleError:
+    """The error for a data file in a bundle that cannot be read, such as a half-copied one."""
+    text = str(exc).strip()
+    detail = text.splitlines()[0] if text else type(exc).__name__
+    return BundleError(
+        f"{path.name} in {path.parent.name} cannot be read ({detail}). The file may be "
+        "incomplete, for example from an interrupted copy. Check the run with "
+        "capa-analyze verify, and copy it again from the rig if it fails."
+    )

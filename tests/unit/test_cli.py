@@ -62,3 +62,34 @@ def test_main_entry_point(capsys: pytest.CaptureFixture[str]) -> None:
         main(["version"])
     assert excinfo.value.code == 0
     assert capa_analyze.__version__ in capsys.readouterr().out
+
+
+def test_an_unexpected_error_prints_one_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from capa_analyze.cli import common
+
+    def boom() -> None:
+        raise RuntimeError("a fault in a library\nwith a second line")
+
+    monkeypatch.setattr(common, "DEBUG", False)
+    monkeypatch.setattr(capabilities, "detect", boom)
+    with pytest.raises(SystemExit) as stop:
+        main(["doctor"])
+    assert stop.value.code == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert err == [
+        "capa-analyze stopped on an unexpected error (RuntimeError: a fault in a library). "
+        "Run the same command again with --debug for the details."
+    ]
+    # --debug anywhere on the line shows the traceback instead.
+    with pytest.raises(RuntimeError, match="a fault in a library"):
+        main(["doctor", "--debug"])
+
+
+def test_take_debug() -> None:
+    from capa_analyze.cli.common import take_debug
+
+    assert take_debug(["process", "--debug", "x"]) == (True, ["process", "x"])
+    assert take_debug(["process", "x"]) == (False, ["process", "x"])
+    assert take_debug(["add", "--", "--debug"]) == (False, ["add", "--", "--debug"])

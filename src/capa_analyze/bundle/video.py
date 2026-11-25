@@ -19,7 +19,7 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 
-from capa_analyze.bundle.layout import resolve
+from capa_analyze.bundle.layout import resolve, unreadable
 from capa_analyze.bundle.manifest import CameraEntry
 from capa_analyze.core.errors import BundleError, BundleFileMissingError, MissingCapabilityError
 
@@ -115,17 +115,20 @@ class CameraInfo:
 
         Raises:
             BundleFileMissingError: The camera has no frame clock file.
-            BundleError: A frame number appears twice.
+            BundleError: A frame number appears twice, or the file cannot be read.
         """
         if self.frames_path is None or not self.frames_path.is_file():
             raise BundleFileMissingError(
                 f"camera {self.name} has no frame clock file; its frames cannot be placed in time"
             )
-        table = (
-            pl.read_parquet(self.frames_path, columns=["frame_idx", "t_mono_ns"])
-            .sort("frame_idx")
-            .select(pl.col("frame_idx").cast(pl.Int64), pl.col("t_mono_ns").cast(pl.Int64))
-        )
+        try:
+            table = (
+                pl.read_parquet(self.frames_path, columns=["frame_idx", "t_mono_ns"])
+                .sort("frame_idx")
+                .select(pl.col("frame_idx").cast(pl.Int64), pl.col("t_mono_ns").cast(pl.Int64))
+            )
+        except (pl.exceptions.PolarsError, OSError) as exc:
+            raise unreadable(self.frames_path, exc) from exc
         idx = table["frame_idx"].to_numpy()
         if idx.size > 1 and bool(np.any(np.diff(idx) == 0)):
             raise BundleError(f"camera {self.name}: the frame clock lists a frame twice")

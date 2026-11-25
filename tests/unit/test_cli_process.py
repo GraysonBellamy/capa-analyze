@@ -188,3 +188,39 @@ def test_the_default_specimen_database_works_from_any_folder(
 
     with pytest.raises(SpecimenError, match="Your default specimen database"):
         processing.specimen_database(settings=settings)
+
+
+def test_one_damaged_run_does_not_stop_the_others(
+    bundle_factory: BundleFactory, tmp_path: Path
+) -> None:
+    damaged = bundle_factory()
+    good = bundle_factory(run_id="2026-01-06_120000_SYN_RO-02")
+    scalars = damaged / "scalars.parquet"
+    scalars.write_bytes(scalars.read_bytes()[:20_000])
+    project = tmp_path / "project"
+    Project.create(project)
+    result = runner.invoke(app, ["process", str(damaged), str(good), "-p", str(project)])
+    assert result.exit_code == 1, result.output
+    assert f"{damaged.name}: FAILED: scalars.parquet in" in result.output
+    assert f"{good.name}: revision" in result.output and "accepted" in result.output
+
+
+def test_an_unexpected_error_fails_only_its_run(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from capa_analyze.app import processing
+    from capa_analyze.cli import common
+
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(common, "DEBUG", False)
+    monkeypatch.setattr(processing, "process", boom)
+    project = tmp_path / "project"
+    Project.create(project)
+    result = runner.invoke(app, ["process", str(bundle), "-p", str(project)])
+    assert result.exit_code == 1
+    assert (
+        "FAILED: an unexpected error stopped it (RuntimeError: boom). "
+        "Run the same command again with --debug for the details." in result.output
+    )
