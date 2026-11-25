@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import sys
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -15,6 +18,41 @@ DEBUG = False
 """Set by ``--debug`` (anywhere on the command line): show the details of an unexpected error."""
 
 DEBUG_HINT = "Run the same command again with --debug for the details."
+
+
+QuietOpt = Annotated[
+    bool, typer.Option("--quiet", "-q", help="Print no progress, only the results.")
+]
+
+
+def progress_lines(quiet: bool, as_json: bool) -> Callable[[str, str], None]:
+    """Progress as ``name: message`` lines on stderr, so the results on stdout stay clean.
+
+    None with ``--quiet``; with ``--json``, only when stderr is a terminal.
+    """
+    show = not quiet and (not as_json or sys.stderr.isatty())
+
+    def say(name: str, message: str) -> None:
+        if show:
+            typer.echo(f"{name}: {message}", err=True)
+
+    return say
+
+
+def step_progress(quiet: bool, as_json: bool) -> Callable[[int, int, str], None]:
+    """The progress of one long step (such as the video) on stderr, a line at most every 5 s."""
+    show = not quiet and (not as_json or sys.stderr.isatty())
+    last = [-1e9]
+
+    def report(done: int, total: int, message: str) -> None:
+        now = time.monotonic()
+        if not show or (done < total and now - last[0] < 5):
+            return
+        last[0] = now
+        pct = 100 * done / total if total else 100.0
+        typer.echo(f"  {message}: {pct:5.1f} %", err=True)
+
+    return report
 
 
 def fail(exc: Exception) -> typer.Exit:
@@ -121,13 +159,16 @@ def take_debug(args: list[str]) -> tuple[bool, list[str]]:
 __all__ = [
     "DEBUG",
     "DEBUG_HINT",
+    "QuietOpt",
     "accepted_text",
     "fail",
     "find_run_id",
     "findings_text",
     "known_revision",
     "known_run_id",
+    "progress_lines",
     "say_failed",
+    "step_progress",
     "take_debug",
     "unexpected",
 ]

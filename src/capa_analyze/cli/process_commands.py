@@ -105,6 +105,7 @@ def process(
     accept: Annotated[
         bool, typer.Option("--accept/--no-accept", help="Accept each new revision.")
     ] = True,
+    quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Process runs: exposure, mass, mass loss rate; publish a revision for each.
@@ -116,17 +117,15 @@ def process(
     Each run is added to the project first, even one that then fails; "capa-analyze
     project remove" takes such a run out again.
 
-    Exits non-zero if any run failed.
+    Progress goes to stderr, a line per stage and one as each run finishes; the
+    results go to stdout. Exits non-zero if any run failed.
     """
     try:
         proj = Project.open(project)
         opened = [_open_run(proj, value) for value in runs]
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
-
-    def say(run_id: str, message: str) -> None:
-        if not as_json:
-            typer.echo(f"{run_id}: {message}")
+    say = common.progress_lines(quiet, as_json)
 
     outcomes = process_runs(
         proj,
@@ -276,6 +275,7 @@ def export(
     video_speed: Annotated[
         float, typer.Option("--video-speed", min=0.01, help="Composite video: 1 is real time.")
     ] = 1.0,
+    quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Write a run's or a group's accepted (or a named) revision: tables, plots, reports.
@@ -319,7 +319,14 @@ def export(
             settings = VideoSettings(speed=video_speed, start_s=video_start, end_s=video_end)
             tables = split(data) if data is not None else default_tables("run")
             before = existing_files(folder)
-            files = result.export(folder, tables, chosen_formats, chosen_also, video=settings)
+            files = result.export(
+                folder,
+                tables,
+                chosen_formats,
+                chosen_also,
+                video=settings,
+                report=common.step_progress(quiet, as_json),
+            )
             written = [str(p) for p in files]
         else:
             group = proj.group(target)

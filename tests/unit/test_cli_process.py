@@ -88,6 +88,12 @@ def test_process_says_each_stage_once(bundle: Path, tmp_path: Path) -> None:
     last = _ok(["process", str(bundle), "-p", str(project), "--no-accept"]).splitlines()[-1]
     assert "not accepted;" in last and "None" not in last
     assert "kg/m²/s at" in last and "findings: " in last and "(worst: " in last
+    # Progress goes to stderr, with a line as each run finishes; --quiet drops it.
+    result = runner.invoke(app, ["process", str(bundle), "-p", str(project)])
+    assert f"{bundle.name}: done (1 of 1)" in result.stderr
+    assert result.stdout.count("\n") == 1 and ": Done" not in result.output
+    quiet = runner.invoke(app, ["process", str(bundle), "-p", str(project), "-q"])
+    assert quiet.stderr == "" and quiet.stdout.startswith(f"{bundle.name}: new revision")
 
 
 def test_process_several_runs_in_parallel(bundle_factory: BundleFactory, tmp_path: Path) -> None:

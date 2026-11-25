@@ -93,3 +93,19 @@ def test_take_debug() -> None:
     assert take_debug(["process", "--debug", "x"]) == (True, ["process", "x"])
     assert take_debug(["process", "x"]) == (False, ["process", "x"])
     assert take_debug(["add", "--", "--debug"]) == (False, ["add", "--", "--debug"])
+
+
+def test_step_progress(capsys: pytest.CaptureFixture[str]) -> None:
+    from capa_analyze.cli.common import step_progress
+
+    report = step_progress(quiet=False, as_json=False)
+    for done in (0, 5, 10):
+        report(done, 10, "Composite video")
+    # The first line at once, then at most one every 5 s, and always the last.
+    assert capsys.readouterr().err.splitlines() == [
+        "  Composite video:   0.0 %",
+        "  Composite video: 100.0 %",
+    ]
+    quiet = step_progress(quiet=True, as_json=False)
+    quiet(10, 10, "Composite video")
+    assert capsys.readouterr().err == ""

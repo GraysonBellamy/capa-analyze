@@ -476,11 +476,14 @@ def export_video(
     revision: Revision,
     folder: Path,
     settings: VideoSettings | None = None,
+    *,
+    report: Report | None = None,
 ) -> list[Path]:
     """Write ``<run_id>_video.mp4`` and its provenance.
 
     By default the whole visible recording at real time (about 27 min of
     rendering for a 45 min run); ``settings`` chooses a window or a speed.
+    ``report`` hears the frames done, the frames in all, and what is being done.
     """
     if run is None:
         raise CapaAnalyzeError("The composite video reads the bundle's video; open the run.")
@@ -488,7 +491,7 @@ def export_video(
     path = folder / f"{revision.run.run_id}_video.mp4"
     tmp = path.with_name(path.name + ".partial.mp4")
     try:
-        sync = render_video(run, revision, tmp, settings)
+        sync = render_video(run, revision, tmp, settings, report=report)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

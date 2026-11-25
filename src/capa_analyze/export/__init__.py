@@ -10,7 +10,7 @@ Imports ``pipeline``, ``plotting`` and the packages below them.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -90,6 +90,7 @@ def export_run(
     also: Sequence[str] = (),
     *,
     video: VideoSettings | None = None,
+    report: Callable[[int, int, str], None] | None = None,
 ) -> list[Path]:
     """Write a run's data tables in the chosen formats, and the other items.
 
@@ -101,6 +102,7 @@ def export_run(
         formats: ``excel``, ``csv``, ``parquet``.
         also: ``plots``, ``report``, ``ir_maps``, ``video``.
         video: Window and speed of the video; the whole recording in real time by default.
+        report: Progress of the video: frames done, frames in all, what is being done.
 
     Raises:
         CapaAnalyzeError: An unknown name, a table the revision does not have, or an
@@ -135,7 +137,7 @@ def export_run(
         elif item == "ir_maps":
             written += export_ir(run, revision, folder)
         elif item == "video":
-            written += export_video(run, revision, folder, video)
+            written += export_video(run, revision, folder, video, report=report)
     return written
 
 

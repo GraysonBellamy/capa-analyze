@@ -418,19 +418,17 @@ def batch_command(
     force: Annotated[
         bool, typer.Option("--force", help="Process every run, even those already current.")
     ] = False,
+    quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Process every run of the groups that needs it, then average each group.
 
     A run is left as it is when its accepted revision was made with its current
-    recipe, this version of capa-analyze and the same bundle copy. One line per
-    run and per group; exits 1 if any failed.
+    recipe, this version of capa-analyze and the same bundle copy. Progress goes
+    to stderr; then one line per run and per group. Exits 1 if any failed.
     """
     proj = _open(project)
-
-    def say(item: str, message: str) -> None:
-        if not as_json:
-            typer.echo(f"{item}: {message}")
+    say = common.progress_lines(quiet, as_json)
 
     try:
         report = campaign.batch(

@@ -150,12 +150,23 @@ def process_runs(
     accept: bool = True,
     say: Say | None = None,
 ) -> list[RunOutcome]:
-    """Process runs and accept each new revision; one outcome per run, in the order given."""
+    """Process runs and accept each new revision; one outcome per run, in the order given.
+
+    ``say`` hears each run's stages, then ``done (3 of 20)`` or ``failed (3 of 20)``
+    as each run finishes.
+    """
     settings = settings or Settings()
+    finished = [0]
 
     def tell(run_id: str, message: str) -> None:
         if say is not None:
             say(run_id, message)
+
+    def done(outcome: RunOutcome) -> RunOutcome:
+        finished[0] += 1
+        word = "done" if outcome.state == "processed" else "failed"
+        tell(outcome.run_id, f"{word} ({finished[0]} of {len(runs)})")
+        return outcome
 
     if jobs <= 1 or len(runs) <= 1:
         out = []
@@ -173,9 +184,10 @@ def process_runs(
                         "inputs have not changed)",
                     )
 
-                def report(done: int, total: int, message: str, run_id: str = run.run_id) -> None:
+                def report(n: int, total: int, message: str, run_id: str = run.run_id) -> None:
                     # One line per stage: the pipeline repeats the stage's name on every tick.
-                    if stage.get(run_id) != message:
+                    # Its last stage, "Done", is said with the count below instead.
+                    if stage.get(run_id) != message and message != "Done":
                         stage[run_id] = message
                         tell(run_id, message)
 
@@ -188,20 +200,22 @@ def process_runs(
                     accept=accept,
                     report=report,
                 )
-                out.append(RunOutcome(run.run_id, "processed", outcome))
+                out.append(done(RunOutcome(run.run_id, "processed", outcome)))
             except (CapaAnalyzeError, OSError) as exc:
-                out.append(RunOutcome(run.run_id, "failed", error=str(exc)))
+                out.append(done(RunOutcome(run.run_id, "failed", error=str(exc))))
             except Exception as exc:  # one bad run must not stop the others
                 out.append(
-                    RunOutcome(
-                        run.run_id,
-                        "failed",
-                        error=unexpected_error(exc),
-                        detail=traceback.format_exc(),
+                    done(
+                        RunOutcome(
+                            run.run_id,
+                            "failed",
+                            error=unexpected_error(exc),
+                            detail=traceback.format_exc(),
+                        )
                     )
                 )
         return out
-    return _parallel(project, runs, recipe_file, specimens, jobs, accept, tell)
+    return _parallel(project, runs, recipe_file, specimens, jobs, accept, tell, done)
 
 
 def _parallel(
@@ -212,6 +226,7 @@ def _parallel(
     jobs: int,
     accept: bool,
     tell: Callable[[str, str], None],
+    done: Callable[[RunOutcome], RunOutcome],
 ) -> list[RunOutcome]:
     runner = JobRunner()
     pending = list(runs)
@@ -224,7 +239,7 @@ def _parallel(
                 recipe, _ = processing.run_recipe(project, run.run_id, recipe_file=recipe_file)
                 processing.require_capabilities(recipe)
             except CapaAnalyzeError as exc:
-                results[run.run_id] = RunOutcome(run.run_id, "failed", error=str(exc))
+                results[run.run_id] = done(RunOutcome(run.run_id, "failed", error=str(exc)))
                 continue
             project.add(run)
             expected = project.revisions(run.run_id).current()
@@ -239,8 +254,13 @@ def _parallel(
         if handle.wait() != JobState.FINISHED or observer.result is None:
             error = observer.error or "the job failed"
             unexpected = error.startswith(UNEXPECTED)
-            results[run.run_id] = RunOutcome(
-                run.run_id, "failed", error=error, detail=observer.detail if unexpected else None
+            results[run.run_id] = done(
+                RunOutcome(
+                    run.run_id,
+                    "failed",
+                    error=error,
+                    detail=observer.detail if unexpected else None,
+                )
             )
             continue
         store = project.revisions(run.run_id)
@@ -253,7 +273,7 @@ def _parallel(
             except CapaAnalyzeError as exc:
                 conflict = str(exc)
         outcome = processing.Outcome(Result(store.load(rev_id), run), accepted, conflict)
-        results[run.run_id] = RunOutcome(run.run_id, "processed", outcome)
+        results[run.run_id] = done(RunOutcome(run.run_id, "processed", outcome))
     return [results[run.run_id] for run in runs]
 
 
