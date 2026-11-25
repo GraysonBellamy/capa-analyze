@@ -81,8 +81,6 @@ KEY = (
     "The dark vertical line is the time of the IR frame shown; drag it to move through the "
     "run. Show, above the plots, adds or hides the method steps, the contact closure, "
     "balance spikes and IR clock gaps."
-    "Right-click a plot to show or hide method steps, the contact closure, balance spikes "
-    "and IR clock gaps."
 )
 
 

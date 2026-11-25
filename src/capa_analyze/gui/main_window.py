@@ -61,7 +61,6 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QSplitter,
     QStackedWidget,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -89,6 +88,7 @@ from capa_analyze.gui.widgets.add_runs_dialog import AddRunsDialog
 from capa_analyze.gui.widgets.ask import ask
 from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
+from capa_analyze.gui.widgets.grouped_tabs import grouped_tab_widget
 from capa_analyze.gui.widgets.job_panel import JobPanel
 from capa_analyze.gui.widgets.list_dialog import ListDialog
 from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
@@ -127,6 +127,7 @@ SHORTCUTS = (
     ),
     ("Left, Right", "Previous or next frame (IR and Video)"),
     ("Space", "Play or pause (IR and Video)"),
+    ("Alt+arrows", "Move the region one pixel (with Shift, ten) on IR"),
     ("Enter", "Open the run selected in the Runs list"),
     ("F5", "Refresh the Runs list"),
     ("Ctrl+Q", "Quit"),
@@ -181,7 +182,8 @@ class MainWindow(QMainWindow):
         self.runs.cancelRequested.connect(self.cancel_runs)
         self.runs.findBundleRequested.connect(self.find_bundle)
         self.runs.averageRequested.connect(self.average_group)
-        self.tabs = QTabWidget()
+        # Three groups: what belongs to the open run, to the project, to the lab.
+        self.tabs = grouped_tab_widget({0: "Run", 5: "Project", 7: "Lab"})
         self.tabs.addTab(self.review, "Review")
         self.tabs.addTab(self.channels, "Channels")
         self.tabs.addTab(self.mass, "Mass && MLR")

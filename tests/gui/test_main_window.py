@@ -299,3 +299,17 @@ def test_results_and_times_in_words() -> None:
     }
     html = facts_html(facts, health, None)
     assert "term:Seal" in html and "Started (UTC)" not in html and "Seal" in TERMS
+
+
+def test_the_tabs_show_their_three_groups(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.grouped_tabs import GroupedTabBar
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    bar = window.tabs.tabBar()
+    assert isinstance(bar, GroupedTabBar)
+    assert [bar.groups[i] for i in sorted(bar.groups)] == ["Run", "Project", "Lab"]
+    assert bar.tabText(sorted(bar.groups)[1]) == "Compare" and not bar.expanding()
+    # The first tab of a group is wider by the room for the group's name.
+    review = window.tabs.indexOf(window.review)
+    assert bar.tabSizeHint(review).width() > bar.fontMetrics().horizontalAdvance("RunReview")
