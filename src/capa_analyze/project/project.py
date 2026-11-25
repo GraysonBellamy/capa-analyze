@@ -252,6 +252,29 @@ class Project:
         refuse_inside_bundle(self.root, "A project")
         self.remember_run(run.identity, run.path, RunMeta.from_run(run))
 
+    def remove(self, run_id: str) -> None:
+        """Forget a run: where its bundle is, and every group decision about it.
+
+        Its revisions stay in the project folder and are its results again if the
+        run is added back.
+
+        Raises:
+            ProjectError: The project does not have the run.
+        """
+        if run_id not in self.config.runs:
+            raise ProjectError(f"{run_id} is not a run of this project.")
+
+        def change(config: ProjectConfig) -> ProjectConfig:
+            runs = {k: v for k, v in config.runs.items() if k != run_id}
+            groups = {}
+            for group_id, group in config.groups.items():
+                kept = group.without(run_id)
+                if kept != GroupConfig() or group == GroupConfig():
+                    groups[group_id] = kept
+            return config.model_copy(update={"runs": runs, "groups": groups})
+
+        self._update(change)
+
     def run_ids(self) -> list[str]:
         """The runs the project knows, in run-id order."""
         return sorted(self.config.runs)

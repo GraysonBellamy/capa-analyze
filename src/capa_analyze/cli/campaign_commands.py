@@ -159,6 +159,27 @@ def _state_text(state: str, why: str | None) -> str:
     return ""
 
 
+@project_app.command("remove")
+def project_remove(
+    run: Annotated[str, typer.Argument(help="Bundle folder, run id or sample id.")],
+    project: ProjectOpt,
+) -> None:
+    """Take a run out of the project, such as one that cannot be processed.
+
+    The project forgets where its bundle is and every group decision about it,
+    so its groups can be averaged without it. Its revisions stay in the project
+    folder and are its results again if the run is added back. The bundle is
+    not touched.
+    """
+    proj = _open(project)
+    try:
+        run_id = common.known_run_id(proj, run)
+        proj.remove(run_id)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Removed {run_id} from the project; its revisions are kept.")
+
+
 @project_app.command("status")
 def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
     """Every run with its accepted revision, whether it is up to date, its group and

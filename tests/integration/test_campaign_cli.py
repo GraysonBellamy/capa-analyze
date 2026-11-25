@@ -133,6 +133,18 @@ def test_exit_codes(campaign: tuple[Path, Path, list[str]]) -> None:
     states = {r["run_id"]: r["state"] for r in report["runs"]}
     assert states == {ids[0]: "processed", ids[1]: "failed", ids[2]: "processed"}
     assert {g["group"]: "error" in g for g in report["groups"]} == {RO: True, DF: False}
+    ro = next(g for g in report["groups"] if g["group"] == RO)
+    assert "remove it from the project" in ro["error"]
+    # Removing the run that cannot be processed lets its group be averaged.
+    _run(["group", "exclude", RO, ids[0], "-p", str(project), "--reason", "test"])
+    out = _run(["project", "remove", "SYN_X-02", "-p", str(project)])
+    assert f"Removed {ids[1]} from the project" in out
+    assert ids[1] not in Project.open(project).run_ids()
+    assert Project.open(project).config.groups[RO].exclude[0].run_id == ids[0]
+    _run(["group", "include", RO, ids[0], "-p", str(project)])
+    averaged = json.loads(_run(["average", "-g", RO, "-p", str(project), "--json"]))
+    assert averaged[0]["runs"] == 1
+    _run(["project", "remove", ids[1], "-p", str(project)], code=2)
 
 
 def test_parallel_batch(campaign: tuple[Path, Path, list[str]]) -> None:

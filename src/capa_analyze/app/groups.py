@@ -176,8 +176,8 @@ def member_revisions(project: Project, group: Group) -> list[Revision]:
         rev_id = store.current()
         if rev_id is None:
             raise CapaAnalyzeError(
-                f"{run_id} has no accepted revision. Process it, or leave it out of {group.id} "
-                "with a reason."
+                f"{run_id} has no accepted revision. Process it, leave it out of {group.id} "
+                "with a reason, or remove it from the project if it cannot be processed."
             )
         out.append(store.load(rev_id))
     return out

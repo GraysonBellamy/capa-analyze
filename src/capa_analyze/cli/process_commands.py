@@ -113,6 +113,9 @@ def process(
     gets a new revision, accepted unless --no-accept is given. "capa-analyze
     batch" processes only the runs whose accepted result is out of date.
 
+    Each run is added to the project first, even one that then fails; "capa-analyze
+    project remove" takes such a run out again.
+
     Exits non-zero if any run failed.
     """
     try:
