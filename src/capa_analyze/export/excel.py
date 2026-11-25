@@ -25,6 +25,7 @@ from typing import Any
 import polars as pl
 
 from capa_analyze.core.errors import CapaAnalyzeError, MissingCapabilityError
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import write_sidecar
 from capa_analyze.export.tables import Table
 from capa_analyze.pipeline.process import SUMMARY
@@ -87,9 +88,7 @@ def workbook() -> Any:
     try:
         from openpyxl import Workbook  # noqa: PLC0415 (the excel extra)
     except ImportError as exc:
-        raise MissingCapabilityError(
-            "Excel export", 'Install the "excel" extra: uv pip install "capa-analyze[excel]"'
-        ) from exc
+        raise MissingCapabilityError("Excel export", extra_remedy("excel")) from exc
     return Workbook(write_only=True)
 
 

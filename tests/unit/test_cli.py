@@ -54,7 +54,7 @@ def test_gui_command_stops_with_a_remedy_when_qt_is_missing(
     monkeypatch.setattr(capabilities, "_has_module", lambda name: False)
     result = runner.invoke(app, ["gui"])
     assert result.exit_code == 2
-    assert "capa-analyze[gui]" in result.output
+    assert '"gui" extra' in result.output
 
 
 def test_main_entry_point(capsys: pytest.CaptureFixture[str]) -> None:

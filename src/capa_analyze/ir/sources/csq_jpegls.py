@@ -27,11 +27,12 @@ from numpy.typing import NDArray
 
 from capa_analyze.core.errors import IrFormatError, MissingCapabilityError
 from capa_analyze.core.frames import FrameIndex
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.core.quality import QaItem
 from capa_analyze.ir import fff, profile
 from capa_analyze.ir.index import PhysicalLayout, WalkProgress, join_clock, read_record, walk_cached
 
-REMEDY = 'Install the "jpegls" extra: uv pip install "capa-analyze[jpegls]"'
+REMEDY = extra_remedy("jpegls")
 
 
 def _codec() -> ModuleType:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,34 @@ def test_process_failure_exits_non_zero(bundle_factory: BundleFactory, tmp_path:
     result = runner.invoke(app, ["process", str(path), "-p", str(project)])
     assert result.exit_code == 1
     assert "by hand" in result.output
+
+
+def test_export_without_excel_writes_csv_and_says_so(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from capa_analyze.app import capabilities
+
+    project = tmp_path / "project"
+    Project.create(project)
+    _ok(["process", str(bundle), "-p", str(project), "-q"])
+    monkeypatch.setattr(capabilities, "has", lambda name: name != "excel")
+    result = runner.invoke(app, ["export", str(bundle), "-p", str(project)])
+    assert result.exit_code == 0, result.output
+    assert not any(line.endswith(".xlsx") for line in result.stdout.splitlines())
+    assert any(line.endswith("_detailed.csv") for line in result.stdout.splitlines())
+    assert "Excel support is not installed, so the tables were written as CSV" in result.stderr
+
+
+def test_the_remedy_fits_the_install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from capa_analyze.core import install
+
+    assert install.install_kind() == "checkout"  # the tests run from the source
+    assert "uv sync --all-extras" in install.extra_remedy("excel")
+    (tmp_path / "uv-receipt.toml").write_text("")
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    assert install.install_kind() == "lab"
+    assert "installer again" in install.extra_remedy("excel")
+    assert 'leaves the "jpegls" feature out' in install.extra_remedy("jpegls")
 
 
 def test_the_project_comes_from_p_or_the_environment(

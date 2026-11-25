@@ -24,6 +24,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from capa_analyze.core.errors import MissingCapabilityError
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.plotting.style import BLUE, FIGSIZE, GRAY, RC
 
 if TYPE_CHECKING:
@@ -49,9 +50,7 @@ def require_matplotlib() -> None:
     try:
         import matplotlib  # noqa: F401, PLC0415
     except ImportError as exc:
-        raise MissingCapabilityError(
-            "Figures", 'Install the "plots" extra: uv pip install "capa-analyze[plots]"'
-        ) from exc
+        raise MissingCapabilityError("Figures", extra_remedy("plots")) from exc
 
 
 @contextmanager

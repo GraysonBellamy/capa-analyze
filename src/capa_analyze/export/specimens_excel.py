@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from capa_analyze.core.errors import MissingCapabilityError
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import write_sidecar
 from capa_analyze.pipeline.provenance import install_facts
 from capa_analyze.specimens import SpecimenDatabase
@@ -90,9 +91,7 @@ def export_specimens(db: SpecimenDatabase, path: Path) -> list[Path]:
     try:
         from openpyxl import Workbook  # noqa: PLC0415 (the excel extra)
     except ImportError as exc:
-        raise MissingCapabilityError(
-            "Excel export", 'Install the "excel" extra: uv pip install "capa-analyze[excel]"'
-        ) from exc
+        raise MissingCapabilityError("Excel export", extra_remedy("excel")) from exc
     db.reload()
     book = Workbook(write_only=True)
     sheet = book.create_sheet("Specimens")

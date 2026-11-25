@@ -15,7 +15,7 @@ from typing import Annotated, Any
 
 import typer
 
-from capa_analyze.app import processing
+from capa_analyze.app import capabilities, processing
 from capa_analyze.app.batch import process_runs
 from capa_analyze.app.exports import existing_files
 from capa_analyze.app.groups import GroupResult
@@ -239,13 +239,15 @@ def export(
         ),
     ] = None,
     formats: Annotated[
-        str,
+        str | None,
         typer.Option(
             "--formats",
             help=f"Comma-separated formats of the tables: {', '.join(FORMATS)}. "
-            "Every format holds the same columns.",
+            "Every format holds the same columns. Default: excel,csv (csv alone when Excel "
+            "support is not installed).",
+            show_default=False,
         ),
-    ] = "excel,csv",
+    ] = None,
     also: Annotated[
         str,
         typer.Option(
@@ -288,7 +290,14 @@ def export(
     def split(value: str) -> list[str]:
         return [n.strip() for n in value.split(",") if n.strip() and n.strip() != "none"]
 
-    chosen_formats, chosen_also = split(formats), split(also)
+    chosen_formats, chosen_also = split(formats or "excel,csv"), split(also)
+    excel_note = None
+    if formats is None and not capabilities.has("excel"):
+        chosen_formats = [f for f in chosen_formats if f != "excel"]
+        excel_note = (
+            "Excel support is not installed, so the tables were written as CSV only. "
+            + capabilities.remedy("excel")
+        )
 
     def default_tables(kind: str) -> list[str]:
         return [] if chosen_also else list(DEFAULT_DATA[kind])
@@ -341,10 +350,13 @@ def export(
         raise _fail(exc) from exc
     replaced = [p for p in written if Path(p) in before]
     if as_json:
-        typer.echo(
-            json.dumps({"revision": rev_id, "files": written, "replaced": replaced}, indent=2)
-        )
+        report: dict[str, Any] = {"revision": rev_id, "files": written, "replaced": replaced}
+        if excel_note is not None:
+            report["note"] = excel_note
+        typer.echo(json.dumps(report, indent=2))
         return
+    if excel_note is not None:
+        typer.echo(excel_note, err=True)
     for path in written:
         typer.echo(f"{path}  (replaced)" if path in replaced else path)
     if replaced:

@@ -49,6 +49,7 @@ from capa_analyze.bundle import Run
 from capa_analyze.bundle.video import CameraInfo, VideoReader
 from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError, MissingCapabilityError
 from capa_analyze.core.geometry import EllipseRoi
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import prepare, project_cache, write_sidecar
 from capa_analyze.methods.roi.ellipse import ellipse_outline
 from capa_analyze.pipeline.ir_cube import IrCube, load_or_build
@@ -292,9 +293,7 @@ def _encoder(path: Path, fps: float, crf: int) -> tuple[Any, Any]:
     try:
         import av  # noqa: PLC0415 (the gui extra)
     except ImportError as exc:
-        raise MissingCapabilityError(
-            "Composite video", 'Install the gui extra: uv tool install "capa-analyze[app]".'
-        ) from exc
+        raise MissingCapabilityError("Composite video", extra_remedy("gui")) from exc
     container = av.open(str(path), "w", format="mp4")
     rate = Fraction(fps).limit_denominator(1000)
     if "libx264" in av.codecs_available:

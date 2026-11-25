@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from importlib.util import find_spec
 
 from capa_analyze.core.errors import MissingCapabilityError
+from capa_analyze.core.install import extra_remedy
 
 
 @dataclass(frozen=True)
@@ -57,10 +58,27 @@ def detect() -> tuple[Capability, ...]:
             purpose=purpose,
             modules=modules,
             available=all(_has_module(m) for m in modules),
-            remedy=f'Install the "{name}" extra: uv pip install "capa-analyze[{name}]"',
+            remedy=extra_remedy(name),
         )
         for name, purpose, modules in _KNOWN
     )
+
+
+def has(name: str) -> bool:
+    """True when this install has the named capability.
+
+    Raises:
+        KeyError: The name is not a known capability.
+    """
+    for capability in detect():
+        if capability.name == name:
+            return capability.available
+    raise KeyError(name)
+
+
+def remedy(name: str) -> str:
+    """How to add the named capability to this install, in one sentence."""
+    return extra_remedy(name)
 
 
 def require(name: str) -> Capability:

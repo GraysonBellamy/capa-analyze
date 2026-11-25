@@ -35,6 +35,7 @@ import polars as pl
 from pydantic import ValidationError
 
 from capa_analyze.core.errors import SpecimenError
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.specimens.database import SpecimenDatabase
 from capa_analyze.specimens.entries import (
     EntryBase,
@@ -523,10 +524,7 @@ def import_samples_workbook(
             be read as a samples workbook, or the material is not listed.
     """
     if find_spec("fastexcel") is None:
-        raise SpecimenError(
-            'Reading .xlsx workbooks needs the "excel" extra. Install it with: '
-            'uv pip install "capa-analyze[excel]"'
-        )
+        raise SpecimenError(f"Reading .xlsx workbooks needs Excel support. {extra_remedy('excel')}")
     material = db.material_name(material)
     path = Path(path).resolve()
     raw = _read(path)

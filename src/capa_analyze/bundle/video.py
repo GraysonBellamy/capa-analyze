@@ -22,6 +22,7 @@ from numpy.typing import NDArray
 from capa_analyze.bundle.layout import resolve, unreadable
 from capa_analyze.bundle.manifest import CameraEntry
 from capa_analyze.core.errors import BundleError, BundleFileMissingError, MissingCapabilityError
+from capa_analyze.core.install import extra_remedy
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,9 +163,7 @@ class VideoReader:
         try:
             import av  # noqa: PLC0415 (the gui extra)
         except ImportError as exc:
-            raise MissingCapabilityError(
-                "Visible video", 'Install the gui extra: uv tool install "capa-analyze[app]".'
-            ) from exc
+            raise MissingCapabilityError("Visible video", extra_remedy("gui")) from exc
         self.path = path
         try:
             self._container = av.open(str(path))
