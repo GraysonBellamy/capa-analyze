@@ -92,7 +92,7 @@ def _print_inspect(r: dict[str, Any]) -> None:
             f"{', '.join(c['statuses'])}"
         )
     if "channels_error" in r:
-        echo(f"  {r['channels_error']}")
+        echo("  cannot be read; see Health below")
     seen = sorted({s for c in r.get("channels", []) for s in c["statuses"]} - {"ok"})
     if seen:
         echo("  The last column is the status each instrument put on its readings:")
@@ -110,6 +110,8 @@ def _print_inspect(r: dict[str, Any]) -> None:
             f"  {w['name']:<14} {_fmt(w['start_s']):>12} to {_fmt(w['end_s']):>12}   "
             f"{_fmt(w['duration_s'])}"
         )
+    if "windows_error" in r:
+        echo("  cannot be read; see Health below")
     echo("")
     echo("Cameras")
     for cam in r["cameras"]:
@@ -140,7 +142,7 @@ def _print_inspect(r: dict[str, Any]) -> None:
             qualified = "yes" if ir["profile_qualified"] else "no (raw counts only)"
             echo(f"    Qualified recording profile: {qualified}")
         if "ir_error" in cam:
-            echo(f"    {cam['ir_error']}")
+            echo("    the IR file cannot be read; see Health below")
     if f.get("addenda"):
         echo("")
         echo("Added after the run")
@@ -157,20 +159,26 @@ def _print_inspect(r: dict[str, Any]) -> None:
                 echo(f"    {file['kind']:<12} {file['path']} ({file['origin']})")
     echo("")
     echo("Health")
-    h = r["health"]
-    if not h["qa"]:
-        echo("  no findings")
-    for q in h["qa"]:
-        echo(f"  [{q['severity']}] {q['code']}: {q['message']}")
-    for cam in r["cameras"]:
-        for q in cam.get("ir", {}).get("qa", []):
-            echo(f"  [{q['severity']}] {q['code']}: {q['message']}")
+    for line in _findings(r) or ["no findings"]:
+        echo(textwrap.fill(line, 88, initial_indent="  ", subsequent_indent="    "))
     echo("")
     echo("Capabilities")
     for c in r["capabilities"]["install"]:
         echo(f"  {c['name']:<10} {'installed' if c['available'] else 'not installed'}")
     for name, caps in r["capabilities"]["run"].items():
         echo(f"  {name:<10} {', '.join(caps)}")
+
+
+def _findings(r: dict[str, Any]) -> list[str]:
+    """Every finding of an inspect report: files that cannot be read, then the checks'."""
+    errors = [r[key] for key in ("channels_error", "windows_error") if key in r]
+    errors += [f"{cam['name']}: {cam['ir_error']}" for cam in r["cameras"] if "ir_error" in cam]
+    lines = [f"[error] {e}" for e in errors]
+    qa = list(r["health"]["qa"])
+    for cam in r["cameras"]:
+        qa += cam.get("ir", {}).get("qa", [])
+    lines += [f"[{q['severity']}] {q['code']}: {q['message']}" for q in qa]
+    return lines
 
 
 def verify(
