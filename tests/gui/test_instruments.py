@@ -75,7 +75,7 @@ def test_the_registry_editor(qtbot: QtBot, tmp_path: Path) -> None:
     before = Registry(root).get(NEW).digest
     ws.reason.setText("apply the March fit to the January runs")
     ws.save()
-    assert "new product keys" in ws.status.text()
+    assert "out of date until they are processed again" in ws.status.text()
     entry = Registry(root).get(NEW)
     assert entry.entry.applies_from == date(2026, 1, 1) and entry.digest != before
     assert any("apply the March fit" in v for v in entry.entry.source.values())

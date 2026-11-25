@@ -309,3 +309,13 @@ def test_every_smoothing_control_is_labelled_and_explained(
     ]
     assert len(controls) >= 6
     assert not [c for c in controls if not c.toolTip()]
+
+
+def test_plain_names_in_the_readout_and_the_channel_list() -> None:
+    from capa_analyze.gui.viewmodels.mass import _tare
+    from capa_analyze.gui.workspaces.channels import channel_name
+
+    assert _tare("window:baseline") == "from the baseline step"
+    assert _tare("pre_contact") == "before contact"
+    assert channel_name("heater.pv") == "Heater temperature"
+    assert channel_name("some_new.channel") == "Some new channel"

@@ -15,8 +15,9 @@ drops them.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -37,8 +38,10 @@ from capa_analyze.core.errors import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.export import DEFAULT_DATA, DEFAULT_FORMATS, export_run
 from capa_analyze.ir.sources import FrameSource
+from capa_analyze.methods.filters.steps import STEPS
 from capa_analyze.pipeline.mass import exposure_stage
 from capa_analyze.pipeline.recipe import Recipe, resolve
+from capa_analyze.pipeline.region_filter import available_filters
 from capa_analyze.pipeline.revision import Revision, RevisionStore
 from capa_analyze.pipeline.sources import open_ir
 from capa_analyze.project import (
@@ -62,10 +65,37 @@ def default_roi(shape: tuple[int, int]) -> EllipseRoi:
 
 SETTING_LABELS = {
     "mass.smooth.segments": "smoothing segments",
-    "mass.smooth.grid": "1 s grid",
-    "mass.smooth.axis": "spline axis",
+    "mass.smooth.grid": "values on whole seconds:",
+    "mass.smooth.axis": "time scale of the fit:",
 }
 """Short names of the settings the workspaces change, for the list of changes."""
+SETTING_VALUES = {
+    "interpolate_samples": "interpolated from the samples",
+    "evaluate_spline": "from the curve at each second",
+    "epoch_microseconds": "microseconds since 1970",
+    "exposure_seconds": "seconds from the exposure start",
+}
+"""Plain words for setting values that are names in the recipe."""
+
+
+@lru_cache(maxsize=1)
+def _filter_titles() -> dict[str, str]:
+    """The package's filters: name to title."""
+    try:
+        return {name: spec.title for name, spec in available_filters().items()}
+    except CapaAnalyzeError:
+        return {}
+
+
+def _plain(name: str) -> str:
+    """``bonded_region`` as ``Bonded region``."""
+    return name.replace("_", " ").replace(".", " ").capitalize()
+
+
+def _value(value: Any) -> str:
+    if isinstance(value, float):
+        return f"{value:g}"
+    return SETTING_VALUES.get(str(value), str(value))
 
 
 @dataclass
@@ -115,18 +145,25 @@ class Changes:
 
 
 def _describe_setting(path: str, value: Any) -> str:
-    """One short phrase for a setting change."""
+    """One short phrase for a setting change, in the words the tabs use."""
     if path == "ir.filter.name":
-        return f"filter {value}"
+        return f"filter: {_filter_titles().get(str(value), _plain(str(value)))}"
     if path == "ir.filter.judge_at_s":
         return f"region judged at {value:g} s"
     if path.startswith("ir.filter.changes."):
         step, _, setting = path.removeprefix("ir.filter.changes.").partition(".")
-        step = step.replace("_", " ")
+        kind = STEPS.get(step)
+        step_label = kind.label if kind is not None else _plain(step)
         if setting == "enabled":
-            return f"filter: {step} {'on' if value else 'off'}"
-        return f"filter: {step}, {setting.replace('_', ' ')} {value}"
-    return f"{SETTING_LABELS.get(path, path)} {value}"
+            return f"filter: {step_label} {'on' if value else 'off'}"
+        label, unit = setting.replace("_", " "), ""
+        if kind is not None:
+            for f in fields(kind.settings):
+                if f.name == setting and f.metadata:
+                    label, unit = str(f.metadata["label"]).lower(), str(f.metadata["unit"])
+        what = step_label if label == step_label.lower() else f"{step_label}, {label}"
+        return f"filter: {what} {_value(value)}" + (f" {unit}" if unit else "")
+    return f"{SETTING_LABELS.get(path, path)} {_value(value)}"
 
 
 class AcceptOnFinish:

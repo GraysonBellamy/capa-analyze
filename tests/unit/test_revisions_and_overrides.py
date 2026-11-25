@@ -192,3 +192,15 @@ class TestRecentProjects:
             sub.rmdir() if sub.is_dir() else sub.unlink()
         second.rmdir()
         assert settings.recent_projects() == [first]
+
+
+def test_changes_are_described_in_the_words_of_the_tabs() -> None:
+    from capa_analyze.app.session import _describe_setting
+
+    assert _describe_setting("ir.filter.name", "bonded_region") == "filter: Bonded region"
+    assert (
+        _describe_setting("ir.filter.changes.heater_off_loss.loss_w_m2", 300.0)
+        == "filter: Heater-off loss, heat lost 300 W/m²"
+    )
+    assert _describe_setting("ir.filter.changes.margin.enabled", False) == "filter: Margin off"
+    assert "_" not in _describe_setting("mass.smooth.grid", "evaluate_spline")

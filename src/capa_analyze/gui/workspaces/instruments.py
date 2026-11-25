@@ -216,8 +216,8 @@ class InstrumentsWorkspace(QWidget):
             self.status.setText(str(exc))
             return
         self.status.setText(
-            f"Saved {saved.id}. Its digest changed, so the runs that use it get new product "
-            "keys when they are processed again."
+            f"Saved {saved.id}. The runs that use it are out of date until they are "
+            "processed again."
         )
 
     def choose_file(self) -> None:

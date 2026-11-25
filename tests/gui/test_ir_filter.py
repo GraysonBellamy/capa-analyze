@@ -66,7 +66,7 @@ def test_filter_panel(
     panel.choice.setCurrentIndex(panel.choice.findData("bonded_region"))
     panel.choice.activated.emit(panel.choice.currentIndex())
     assert window.model.changes.settings == {"ir.filter.name": "bonded_region"}
-    assert "filter bonded_region" in window.changes.label.text()
+    assert "filter: Bonded region" in window.changes.label.text()
     qtbot.waitUntil(lambda: "Preview: the region keeps" in panel.status.text(), timeout=WAIT_MS)
     region, circle = fm.region(), fm.circle()
     assert region is not None and circle is not None and 0 < region.sum() < circle.sum()
@@ -74,7 +74,7 @@ def test_filter_panel(
     # A wider margin, as the slider would set it: the region shrinks in the preview.
     fm.set_value("margin", "guard_mm", 6.0)
     assert window.model.changes.settings["ir.filter.changes.margin.guard_mm"] == 6.0
-    assert "filter: margin, guard mm 6.0" in window.model.changes.describe()
+    assert "filter: Margin 6 mm" in window.model.changes.describe()
     smaller = fm.region()
     assert smaller is not None and smaller.sum() < kept
     preview = fm.preview_temperature()

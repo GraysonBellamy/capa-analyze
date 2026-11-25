@@ -645,7 +645,7 @@ class MainWindow(QMainWindow):
         try:
             m.apply()
         except CapaAnalyzeError as exc:
-            self.show_error("Processing was refused", str(exc))
+            self.show_error("The run could not be processed", str(exc))
 
     def discard_changes(self) -> None:
         """Drop the open run's changes; ask first when there is more than one."""
@@ -814,7 +814,7 @@ class MainWindow(QMainWindow):
         try:
             self.runs_model.process(run_ids, average=groups)
         except CapaAnalyzeError as exc:
-            self.show_error("Processing was refused", str(exc))
+            self.show_error("The run could not be processed", str(exc))
 
     def cancel_runs(self, run_ids: list[str]) -> None:
         """Take runs out of the queue, or stop them while they process."""

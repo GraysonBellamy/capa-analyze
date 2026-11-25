@@ -33,8 +33,20 @@ SOURCES = {
 }
 
 
+SMOOTHERS = {"pspline_analytic": "P-spline", "pspline_bayes": "P-spline (Bayesian)"}
+"""The mass fit's name on screen."""
+
+
 def _source(value: Any) -> str:
     return SOURCES.get(str(value), str(value))
+
+
+def _tare(value: Any) -> str:
+    """Where the tare came from, in words: ``from the baseline step``."""
+    text = str(value)
+    if text.startswith("window:"):
+        return f"from the {text.removeprefix('window:').replace('_', ' ')} step"
+    return {"pre_contact": "before contact", "manual": "set by hand"}.get(text, text)
 
 
 @dataclass(frozen=True)
@@ -127,7 +139,8 @@ class MassView:
             ("Revision", self.rev_id),
             (
                 "Fit",
-                f"{fit.get('smoother')} (λ {num(fit.get('lambda'), '.3g')})"
+                f"{SMOOTHERS.get(str(fit.get('smoother')), fit.get('smoother'))} "
+                f"(smoothing λ {num(fit.get('lambda'), '.3g')})"
                 + (", reused" if fit.get("reused") else ""),
             ),
             (
@@ -144,7 +157,7 @@ class MassView:
                 f"{_source(e.get('source'))}: "
                 f"{num(e.get('start_s'), '.2f')} to {num(e.get('end_s'), '.2f')} s",
             ),
-            ("Tare", f"{num(s.get('tare_g'), '.4f', ' g')} ({s.get('tare_source')})"),
+            ("Tare", f"{num(s.get('tare_g'), '.4f', ' g')} ({_tare(s.get('tare_source'))})"),
             (
                 "Heater steps",
                 f"on {num(s.get('heater_step_on_g'), '+.4f')} g, "

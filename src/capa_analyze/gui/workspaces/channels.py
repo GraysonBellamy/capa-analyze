@@ -44,6 +44,27 @@ QUANTITY_OF_UNIT = {"K": "Temperature", "°C": "Temperature", "V": "Voltage", "g
 UNIT_SHOWN = {"percent": "%", "degC": "°C"}
 
 
+CHANNEL_NAMES = {
+    "balance.mass": "Balance mass",
+    "contact_switch": "Contact switch",
+    "ambient.temperature": "Room temperature",
+    "ambient.humidity": "Room humidity",
+    "outer_wall_temperature": "Outer wall temperature",
+    "inner_wall_temperature": "Inner wall temperature",
+    "heater.pv": "Heater temperature",
+    "heater.sp": "Heater set point",
+    "heater.out": "Heater output",
+    "blackbody_temperature": "Blackbody temperature",
+    "spare_temperature": "Spare thermocouple",
+}
+"""Plain names of the rig's usual channels; others are named from their recorded name."""
+
+
+def channel_name(name: str) -> str:
+    """``heater.pv`` as ``Heater temperature``; an unknown channel in plain words."""
+    return CHANNEL_NAMES.get(name) or name.replace("_", " ").replace(".", " ").capitalize()
+
+
 def axis_title(unit: str) -> str:
     """An axis title for a group of channels with one unit: "Temperature (K)"."""
     shown = UNIT_SHOWN.get(unit, unit)
@@ -110,7 +131,11 @@ class ChannelsWorkspace(QWidget):
             except CapaAnalyzeError:
                 channels = ()
             for info in channels:
-                item = QListWidgetItem(f"{info.name}  [{info.unit}]")
+                unit = UNIT_SHOWN.get(info.unit, info.unit)
+                item = QListWidgetItem(
+                    f"{channel_name(info.name)} ({unit})" if unit else channel_name(info.name)
+                )
+                item.setToolTip(f"Recorded as {info.name}, in {info.unit or 'no unit'}")
                 item.setData(Qt.ItemDataRole.UserRole, info.name)
                 item.setData(Qt.ItemDataRole.UserRole + 1, info.unit)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
@@ -182,7 +207,9 @@ class ChannelsWorkspace(QWidget):
                 elif series.unit == "K" and not self.kelvin.isChecked():
                     values = values - 273.15
                 x, y = peak_decimate(series.t_ns / 1e9, values)
-                plot.plot(x, y, pen=colours.series_pen(slots[name], width=1), name=name)
+                plot.plot(
+                    x, y, pen=colours.series_pen(slots[name], width=1), name=channel_name(name)
+                )
             self.plot_items[unit] = plot
             self.time_cursor.attach(plot)
         label_bottom_only(list(self.plot_items.values()))
