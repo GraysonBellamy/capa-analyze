@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.app.status import GroupStatus, RunStatus
+from capa_analyze.gui import names
 from capa_analyze.gui.viewmodels.runs import RunsModel
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -50,13 +51,7 @@ BUNDLE_TEXT = {"found": "", "missing": "missing", "other copy": "different copy"
 
 def condition_label(group: GroupStatus) -> str:
     """``25 kW, 21 % O₂`` from an automatic group's rule; the id for a hand-picked one."""
-    rule = group.rule
-    if not rule or rule.get("target_flux_kw_m2") is None or rule.get("o2_mole_fraction") is None:
-        return group.group_id
-    text = f"{rule['target_flux_kw_m2']:g} kW, {100 * rule['o2_mole_fraction']:.0f} % O₂"
-    if group.group_id.endswith("mm") and rule.get("nominal_thickness_mm") is not None:
-        text += f", {rule['nominal_thickness_mm']:g} mm"
-    return text
+    return names.condition(group.group_id, group.rule) or group.group_id
 
 
 class RunsPanel(QWidget):

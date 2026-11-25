@@ -20,6 +20,7 @@ from capa_analyze.app import exports
 from capa_analyze.app.jobs import JobHandle, JobSpec
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export.plan import PlannedFile
+from capa_analyze.gui import names
 from capa_analyze.gui.jobs import QtJobObserver
 from capa_analyze.gui.viewmodels.run import RunModel
 
@@ -192,9 +193,15 @@ class ExportModel(QObject):
             return []
         out: list[tuple[exports.Target, str]] = []
         if session.run is not None:
-            out.append((exports.Target("run", session.run.run_id), f"Run {session.run.run_id}"))
-        for group_id in project.groups().groups:
-            out.append((exports.Target("group", group_id), f"Group {group_id}"))
+            run_id = session.run.run_id
+            out.append((exports.Target("run", run_id), f"Run {names.run_name(project, run_id)}"))
+        for group_id, group in project.groups().groups.items():
+            out.append(
+                (
+                    exports.Target("group", group_id),
+                    f"Group {names.group_name(group_id, group.rule)}",
+                )
+            )
         return out
 
     @staticmethod

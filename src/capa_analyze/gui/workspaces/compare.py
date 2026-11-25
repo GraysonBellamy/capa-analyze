@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
-from capa_analyze.gui import colours
+from capa_analyze.gui import colours, names
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 
@@ -109,14 +109,19 @@ class CompareWorkspace(QWidget):
             self.status.setText("Open a project to compare its runs and groups.")
         else:
             self.status.setText("")
+            project = self.model.project
             for group in groups.groups.values():
                 average = self.model.average(group.id)
                 top = QTreeWidgetItem(
                     [
-                        group.id + ("" if group.rule else " (hand-picked)"),
-                        "average " + average.rev_id if average else "no average yet",
+                        names.group_name(group.id, group.rule)
+                        + ("" if group.rule else " (hand-picked)"),
+                        "averaged" if average else "no average yet",
                     ]
                 )
+                top.setToolTip(0, f"Group {group.id}")
+                if average:
+                    top.setToolTip(1, f"Average {average.rev_id}")
                 top.setData(0, ROLE, ("group", group.id, None))
                 top.setFlags(top.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                 first = not ticked and not self.tree.topLevelItemCount()
@@ -124,16 +129,23 @@ class CompareWorkspace(QWidget):
                 top.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
                 self.tree.addTopLevelItem(top)
                 for run_id in group.members:
+                    accepted = self.model.accepted(run_id)
                     child = QTreeWidgetItem(
-                        [run_id, self.model.accepted(run_id) or "not processed"]
+                        [
+                            names.run_name(project, run_id),
+                            "processed" if accepted else "not processed",
+                        ]
                     )
+                    child.setToolTip(0, run_id)
+                    if accepted:
+                        child.setToolTip(1, f"Accepted result {accepted}")
                     child.setData(0, ROLE, ("run", group.id, run_id))
                     child.setFlags(child.flags() | Qt.ItemFlag.ItemIsUserCheckable)
                     on = first or ("run", group.id, run_id) in ticked
                     child.setCheckState(0, Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
                     top.addChild(child)
                 for d in group.excluded:
-                    child = QTreeWidgetItem([d.run_id, "left out"])
+                    child = QTreeWidgetItem([names.run_name(project, d.run_id), "left out"])
                     child.setData(0, ROLE, ("excluded", group.id, d.run_id))
                     note = f"Left out by {d.author} on {d.date:%Y-%m-%d}"
                     if d.reason:
@@ -149,6 +161,7 @@ class CompareWorkspace(QWidget):
                     "In no group: "
                     + ", ".join(f"{r} ({why})" for r, why in groups.unplaced.items())
                 )
+        self.tree.resizeColumnToContents(0)  # names whole, so runs can be told apart
         self.tree.blockSignals(False)
         if current is not None:
             self.select(*current)

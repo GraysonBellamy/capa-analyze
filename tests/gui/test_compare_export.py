@@ -35,6 +35,14 @@ def test_overlay_average_leave_out(window: tuple[MainWindow, Project, list[str]]
     compare = win.compare
     assert win.tabs.currentWidget() is compare  # no run open: the project's view
     assert win.tabs.isTabEnabled(win.tabs.indexOf(compare))
+    # Groups and runs are named as in the Runs list, ids in the tooltips; nothing is cut off.
+    listed = list(compare._rows())
+    assert listed[0].text(0) == "Red Oak · 25 kW, 21 % O₂"
+    assert listed[0].toolTip(0) == f"Group {GROUP}"
+    assert listed[1].text(0).startswith("SYN_") and listed[1].toolTip(0) == runs[0]
+    assert listed[1].text(1) == "processed" and runs[0] not in listed[1].text(1)
+    width = compare.tree.fontMetrics().horizontalAdvance(listed[0].text(0))
+    assert compare.tree.columnWidth(0) >= width
     # The first group and its runs are ticked; no average yet, so three run curves.
     ticked = compare.ticked()
     assert ("group", GROUP, None) in ticked and len(ticked) == 4
@@ -95,7 +103,7 @@ def test_export_preview_and_write(
     ex = win.exports
     assert win.tabs.isTabEnabled(win.tabs.indexOf(ex))
     labels = [ex.target_box.itemText(i) for i in range(ex.target_box.count())]
-    assert labels == [f"Group {GROUP}"]  # no run open: the project's groups
+    assert labels == ["Group Red Oak · 25 kW, 21 % O₂"]  # no run open: the project's groups
     # First time: the defaults. A group offers its average, plots and report.
     assert ex.chosen() == (["average"], ["excel", "csv"], ["plots"])
     assert list(ex.boxes["data"]) == ["average"] and list(ex.boxes["also"]) == ["plots", "report"]
