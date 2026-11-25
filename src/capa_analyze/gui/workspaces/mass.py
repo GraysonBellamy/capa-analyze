@@ -99,6 +99,7 @@ class MassWorkspace(QWidget):
         super().__init__(parent)
         self.model = model
         self.view: MassView | None = None
+        self._expected: tuple[float, float, str] | None = None
         self._loading = False
         self._pushing = False
 
@@ -275,14 +276,26 @@ class MassWorkspace(QWidget):
         base = self._recipe_values()
         return {k: v for k, v in self._chosen().items() if base.get(k) != v}
 
+    def base_window(self) -> tuple[float, float] | None:
+        """The window without changes: the accepted result's, else the one processing
+        would use now (detected, or saved as set by hand)."""
+        if self.view is not None:
+            return self.view.window
+        return None if self._expected is None else self._expected[:2]
+
     def window_changed(self) -> bool:
-        """True when the window shown differs from the accepted result's window."""
-        if self.view is None:
+        """True when the window shown differs from :meth:`base_window`."""
+        base = self.base_window()
+        if base is None:
             return False
-        start, end = self.view.window
+        start, end = base
         return (
             abs(self.start_box.value() - start) > 0.005 or abs(self.end_box.value() - end) > 0.005
         )
+
+    def window_backwards(self) -> bool:
+        """True when the start typed is not before the end."""
+        return self.start_box.value() >= self.end_box.value()
 
     def _push(self, change: Any) -> None:
         """Tell the run model about a change made here, without reloading the controls."""
@@ -305,9 +318,10 @@ class MassWorkspace(QWidget):
         self._push(change)
 
     def _window_edited(self) -> None:
-        if self._loading or self.view is None:
+        if self._loading or self.base_window() is None:
             return
-        window = (self.start_box.value(), self.end_box.value()) if self.window_changed() else None
+        changed = self.window_changed() and not self.window_backwards()
+        window = (self.start_box.value(), self.end_box.value()) if changed else None
         self._push(lambda: self.model.set_window(window))
 
     def _pending_changed(self) -> None:
@@ -324,6 +338,11 @@ class MassWorkspace(QWidget):
         try:
             result = self.model.mass_result() if self.model.has_run else None
             self.view = None if result is None else MassView.from_result(result)
+            self._expected = (
+                self.model.session.expected_window()
+                if self.view is None and self.model.has_run
+                else None
+            )
             self._draw()
         finally:
             self._loading = False
@@ -345,7 +364,7 @@ class MassWorkspace(QWidget):
             self.axis_box.setCurrentIndex(
                 max(self.axis_box.findData(values.get("mass.smooth.axis")), 0)
             )
-            window = pending.window or (self.view.window if self.view is not None else None)
+            window = pending.window or self.base_window()
             if window is not None:
                 self._set_window_boxes(*window)
                 self.window_region.blockSignals(True)
@@ -373,10 +392,10 @@ class MassWorkspace(QWidget):
             plot.removeItem(item)
         self._marks = []
         if v is None:
-            self.window_region.hide()
             self.readout.setText("")
             self.findings.clear()
             self.status.setText("Not processed yet." if self.model.has_run else "Open a run first.")
+            self._draw_before_processing()
             return
         self.sample_curve.setData(*peak_decimate(v.sample_s, v.mass_g))
         self.smooth_curve.setData(*peak_decimate(v.sample_s, v.smoothed_g))
@@ -398,6 +417,24 @@ class MassWorkspace(QWidget):
         self.status.setText(f"Accepted revision {v.rev_id}.")
         self._add_marks()
         self._redraw_layers()
+        self.mass_plot.enableAutoRange()
+
+    def _draw_before_processing(self) -> None:
+        """Before a result: the balance record with the window processing would use,
+        so the window can be changed before the first processing."""
+        expected = self._expected
+        record = self.model.mass() if self.model.has_run and expected is not None else None
+        if expected is None or record is None:
+            self.window_region.hide()
+            return
+        t_ns, grams, spikes = record
+        keep = ~spikes  # balance spikes would set the scale and flatten the record
+        self.raw_curve.setData(*peak_decimate(t_ns[keep] / 1e9, grams[keep]))
+        self.window_region.blockSignals(True)
+        self.window_region.setRegion(expected[:2])
+        self.window_region.blockSignals(False)
+        self.window_region.show()
+        self._set_window_boxes(*expected[:2])
         self.mass_plot.enableAutoRange()
 
     def _add_marks(self) -> None:
@@ -489,20 +526,35 @@ class MassWorkspace(QWidget):
         ready = m.has_run and m.can_process()
         pending = m.changes
         self.export_button.setEnabled(ready and self.view is not None and not running)
+        source = (
+            self.view.window_source
+            if self.view is not None
+            else (None if self._expected is None else self._expected[2])
+        )
         self.reset_window_button.setEnabled(
-            self.view is not None
-            and (self.view.window_source == "manual" or pending.window is not None)
+            source is not None
+            and (source == "manual" or pending.window is not None)
             and not pending.detected_window
             and not running
         )
-        if self.view is None:
-            self.window_state.setText("")
+        for box in (self.start_box, self.end_box):
+            box.setEnabled(source is not None)
+        self.window_state.setStyleSheet("")
+        if source is None:
+            self.window_state.setText(
+                "No exposure window could be found; process the run to see why."
+                if m.has_run and self.view is None
+                else ""
+            )
+        elif self.window_backwards():
+            self.window_state.setText("The start must be before the end. Not recorded.")
+            self.window_state.setStyleSheet("color: #c03030;")
         elif pending.detected_window:
             self.window_state.setText("Back to the detected window, not applied.")
         elif pending.window is not None:
             self.window_state.setText("Set by hand, not applied.")
         else:
-            self.window_state.setText(f"From: {_source(self.view.window_source)}")
+            self.window_state.setText(f"From: {_source(source)}")
 
     def _job_ended(self, state: str, message: str) -> None:
         self._update_actions()

@@ -228,3 +228,35 @@ def test_specimen_database_from_the_gui(
     monkeypatch.setattr(view, "ask_export_file", lambda: tmp_path / "out" / "specimens.xlsx")
     view.request_export()
     assert (tmp_path / "out" / "specimens.xlsx").is_file()
+
+
+def test_the_window_can_be_set_before_processing_and_never_backwards(
+    qtbot: QtBot,
+    window: MainWindow,
+    bundle: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert window.open_bundle(bundle)
+    mass, model = window.mass, window.model
+    assert mass.status.text() == "Not processed yet."
+    # The boxes show the window processing would use, not 0.00 s.
+    base = mass.base_window()
+    assert base is not None and 0.0 < base[0] < base[1]
+    assert mass.start_box.isEnabled() and mass.start_box.value() == pytest.approx(base[0], abs=0.01)
+    assert mass.window_region.isVisible() and "contact switch" in mass.window_state.text()
+    x, _ = _data(mass.raw_curve)
+    assert x is not None and x.size > 100  # the balance record, to place the window on
+
+    # A start after the end is refused at the box and not recorded.
+    mass.start_box.setValue(base[1] + 1.0)
+    assert mass.window_backwards() and "before the end" in mass.window_state.text()
+    assert model.changes.window is None
+    # A window typed before processing joins the changes and is used by Process.
+    mass.start_box.setValue(base[0] + 1.0)
+    assert model.changes.window == pytest.approx((base[0] + 1.0, base[1]), abs=0.01)
+    monkeypatch.setattr(window, "ask_project_folder", lambda: tmp_path / "project")
+    window.changes.apply_button.click()
+    _wait_job(qtbot, window)
+    assert mass.view is not None and mass.view.window_source == "manual"
+    assert mass.view.window[0] == pytest.approx(base[0] + 1.0, abs=0.01)

@@ -37,6 +37,7 @@ from capa_analyze.core.errors import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.export import DEFAULT_DATA, DEFAULT_FORMATS, export_run
 from capa_analyze.ir.sources import FrameSource
+from capa_analyze.pipeline.mass import exposure_stage
 from capa_analyze.pipeline.recipe import Recipe, resolve
 from capa_analyze.pipeline.revision import Revision, RevisionStore
 from capa_analyze.pipeline.sources import open_ir
@@ -561,6 +562,17 @@ class Session:
         run = self._require_run()
         recipe, _ = processing.run_recipe(self.project, run.run_id)
         return recipe
+
+    def expected_window(self) -> tuple[float, float, str] | None:
+        """The exposure window the next processing would use, before the changes not
+        applied: ``(start_s, end_s, source)`` in run seconds, or None when no source
+        gives one. Cheap: it reads the contact switch and the wall temperature only."""
+        run = self._require_run()
+        try:
+            facts = exposure_stage(run, self.resolved_recipe()).facts
+        except (CapaAnalyzeError, KeyError, ValueError):
+            return None
+        return float(facts["start_s"]), float(facts["end_s"]), str(facts["source"])
 
     # Specimens
 
