@@ -4,10 +4,31 @@ description: What every mass and mass loss rate column of capa-analyze's outputs
 
 # Uncertainty and output fields
 
+## The columns most people need
+
+From a run's results (`<run_id>_detailed.csv`, the Results sheet) and a
+group's average (`averaged.csv`, the Average sheet). The exact definitions of
+these and every other column follow.
+
+| Column | What it is |
+|---|---|
+| Time (s) | Exposure time: seconds from the start of the exposure (defined below). |
+| Mass (g) | The smoothed specimen mass. The record is shifted so that it starts at the specimen's dry mass. |
+| MLR (kg/m2/s) | Mass loss rate per square metre of exposed specimen. |
+| MLR SD (kg/m2/s) | **The uncertainty of the mass loss rate**: one standard error. Use this one. |
+| MLR SE (kg/m2/s) | Not a standard deviation and not symmetric: half the upper band width, divided by 1.96. Kept so older spreadsheets still read the file. Use MLR SD instead. |
+| MLR lower 95 %, MLR upper 95 % (kg/m2/s) | The edges of the 95 % band of the mass loss rate. |
+| TC back 1 (K) | Back-face temperature from the IR camera (not a thermocouple): the mean temperature of the region's pixels. |
+| TC back 1 sigma (K) | Its total 1 sigma. Almost all of it is shared by every frame of the run (mostly the calibration), so it does not shrink when frames are averaged. |
+| MLR (kg/m2/s) SE, in the average | Between-run standard error of the mean mass loss rate: the scatter between specimens only. |
+| TC back 1 (K) combined SE, in the average | The between-run standard error and the runs' mean sigma combined, so it includes the calibration that every run shares. |
+
+## Time zero and the mass band
+
 The same word has meant different things in earlier outputs, so every column
 is defined here. Times are on **exposure time**: seconds from the first
-balance sample inside the exposure window (it is 0.2 s plus at most one balance period, 20 ms, after the heater closed the
-contact switch).
+balance sample inside the exposure window (it is 0.2 s plus at most one
+balance period, 20 ms, after the heater closed the contact switch).
 
 The mass fit is the analytic P-spline: the curve is the penalized
 fit; the band is the curve ± 1.96 standard errors, the delta-method error
