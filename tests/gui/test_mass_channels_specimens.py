@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from openpyxl import load_workbook
+from PySide6.QtCore import Qt
 from pytestqt.qtbot import QtBot
 
 from capa_analyze.app.session import Session
@@ -321,3 +322,30 @@ def test_plain_names_in_the_readout_and_the_channel_list() -> None:
     assert _tare("pre_contact") == "before contact"
     assert channel_name("heater.pv") == "Heater temperature"
     assert channel_name("some_new.channel") == "Some new channel"
+
+
+def test_channels_keep_ticks_find_and_untick(
+    qtbot: QtBot, window: MainWindow, bundle_factory: Any
+) -> None:
+    first = bundle_factory()
+    assert window.open_bundle(first)
+    channels = window.channels
+    channels.untick_all()
+    assert channels.ticked() == [] and channels.view.currentWidget() is channels.empty
+    item = next(
+        channels.channel_list.item(i)
+        for i in range(channels.channel_list.count())
+        if channels.channel_list.item(i).data(Qt.ItemDataRole.UserRole) == "heater.pv"
+    )
+    item.setCheckState(Qt.CheckState.Checked)
+    assert [n for n, _ in channels.ticked()] == ["heater.pv"]
+    channels.search.setText("heater")
+    shown = [
+        channels.channel_list.item(i).text()
+        for i in range(channels.channel_list.count())
+        if not channels.channel_list.item(i).isHidden()
+    ]
+    assert shown and all("Heater" in t for t in shown)
+    # Opening the run again keeps what was ticked.
+    window.model.open_bundle(first)
+    assert [n for n, _ in channels.ticked()] == ["heater.pv"]

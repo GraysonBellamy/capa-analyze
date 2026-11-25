@@ -43,7 +43,7 @@ RegionState = tuple[EllipseRoi | None, bool, EllipseRoi | None]
 
 class _RegionCommand(QUndoCommand):
     def __init__(self, model: RunModel, old: RegionState, new: RegionState) -> None:
-        super().__init__("Edit region")
+        super().__init__("region change")  # the menu reads "Undo region change"
         self.model = model
         self.old = old
         self.new = new

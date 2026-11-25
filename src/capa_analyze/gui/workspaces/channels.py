@@ -18,8 +18,10 @@ from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QPushButton,
     QRadioButton,
     QSplitter,
     QStackedWidget,
@@ -79,7 +81,8 @@ class ChannelsWorkspace(QWidget):
         super().__init__(parent)
         self.model = model
         self.channel_list = QListWidget()
-        self.channel_list.itemChanged.connect(lambda _item: self.redraw())
+        self.channel_list.itemChanged.connect(self._ticks_changed)
+        self._wanted: set[str] = set(DEFAULT_CHANNELS)  # kept from run to run
         self.kelvin = QRadioButton("K")
         self.celsius = QRadioButton("°C")
         # The app's one temperature unit (also in View): these follow it and set it.
@@ -98,8 +101,16 @@ class ChannelsWorkspace(QWidget):
         left = QWidget()
         left_layout = QVBoxLayout(left)
         left_layout.setContentsMargins(0, 0, 0, 0)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Find a channel")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._filter)
+        self.clear_button = QPushButton("Untick all")
+        self.clear_button.clicked.connect(self.untick_all)
         left_layout.addWidget(QLabel("Channels (tick to plot)"))
+        left_layout.addWidget(self.search)
         left_layout.addWidget(self.channel_list, 1)
+        left_layout.addWidget(self.clear_button)
         left_layout.addLayout(unit_row)
 
         self.plots = pg.GraphicsLayoutWidget()
@@ -142,10 +153,32 @@ class ChannelsWorkspace(QWidget):
                 item.setData(Qt.ItemDataRole.UserRole, info.name)
                 item.setData(Qt.ItemDataRole.UserRole + 1, info.unit)
                 item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-                ticked = info.name in DEFAULT_CHANNELS
+                ticked = info.name in self._wanted
                 item.setCheckState(Qt.CheckState.Checked if ticked else Qt.CheckState.Unchecked)
                 self.channel_list.addItem(item)
         self.channel_list.blockSignals(False)
+        self._filter(self.search.text())
+        self.redraw()
+
+    def _ticks_changed(self, _item: QListWidgetItem) -> None:
+        self._wanted = {name for name, _ in self.ticked()}
+        self.redraw(keep_view=True)
+
+    def _filter(self, text: str) -> None:
+        """Show only the channels whose name holds the text typed."""
+        needle = text.strip().lower()
+        for i in range(self.channel_list.count()):
+            item = self.channel_list.item(i)
+            words = f"{item.text()} {item.data(Qt.ItemDataRole.UserRole)}".lower()
+            item.setHidden(bool(needle) and needle not in words)
+
+    def untick_all(self) -> None:
+        """Untick every channel."""
+        self.channel_list.blockSignals(True)
+        for i in range(self.channel_list.count()):
+            self.channel_list.item(i).setCheckState(Qt.CheckState.Unchecked)
+        self.channel_list.blockSignals(False)
+        self._wanted = set()
         self.redraw()
 
     def ticked(self) -> list[tuple[str, str]]:
@@ -187,8 +220,10 @@ class ChannelsWorkspace(QWidget):
             button.setChecked(True)
         self.redraw()
 
-    def redraw(self) -> None:
-        """Draw the ticked channels, one plot per unit."""
+    def redraw(self, keep_view: bool = False) -> None:
+        """Draw the ticked channels, one plot per unit; ``keep_view`` keeps the time zoom."""
+        first_plot = next(iter(self.plot_items.values()), None)
+        x_range = first_plot.viewRange()[0] if keep_view and first_plot is not None else None
         self.time_cursor.detach()
         self.plots.clear()
         self.plot_items = {}
@@ -222,4 +257,6 @@ class ChannelsWorkspace(QWidget):
             self.plot_items[unit] = plot
             self.time_cursor.attach(plot)
         label_bottom_only(list(self.plot_items.values()))
+        if x_range is not None and self.plot_items:
+            next(iter(self.plot_items.values())).setXRange(*x_range, padding=0)
         self.time_cursor.set(self.model.cursor_s)
