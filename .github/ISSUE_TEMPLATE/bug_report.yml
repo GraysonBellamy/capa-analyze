@@ -26,6 +26,11 @@ body:
     id: doctor
     attributes:
       label: Output of `capa-analyze doctor`
+      description: |
+        Open PowerShell (or a terminal), type `capa-analyze doctor`, and paste
+        what it prints. If CAPA Analyzer will not start or the install
+        stopped, paste or attach the log the installer named instead (in
+        `%LOCALAPPDATA%\capa-analyze`).
       render: text
     validations:
       required: true
@@ -35,7 +40,7 @@ body:
       label: Area
       description: Best guess at where the problem lives.
       options:
-        - Desktop application
+        - CAPA Analyzer (the desktop app)
         - Command line
         - Python API
         - Reading bundles
