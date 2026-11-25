@@ -337,12 +337,18 @@ class MainWindow(QMainWindow):
 
     def _enable_run_tabs(self, on: bool) -> None:
         for widget in self._run_tabs():
-            self.tabs.setTabEnabled(self.tabs.indexOf(widget), on)
+            self._enable_tab(widget, on, "Open a run to use this tab (File, Open run)")
 
     def _enable_project_tabs(self) -> None:
         on = self.model.has_project()
         for widget in self._project_tabs():
-            self.tabs.setTabEnabled(self.tabs.indexOf(widget), on)
+            self._enable_tab(widget, on, "Open a project to use this tab (File, Open project)")
+
+    def _enable_tab(self, widget: QWidget, on: bool, why_not: str) -> None:
+        """Grey a tab or not; a greyed tab says on hover what it needs."""
+        index = self.tabs.indexOf(widget)
+        self.tabs.setTabEnabled(index, on)
+        self.tabs.setTabToolTip(index, "" if on else why_not)
 
     def _project_tabs(self) -> tuple[QWidget, ...]:
         return (self.compare, self.exports)

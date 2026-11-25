@@ -40,3 +40,14 @@ def test_plots_take_the_window_colours(qtbot: QtBot) -> None:
     assert colours.series(8) == colours.series(0)
     assert colours.series_style(0) == Qt.PenStyle.SolidLine
     assert colours.series_style(8) == Qt.PenStyle.DashLine
+
+
+def test_greyed_tabs_say_what_they_need(qtbot: QtBot) -> None:
+    window = MainWindow()
+    qtbot.addWidget(window)
+    tabs = window.tabs
+    review, compare = tabs.indexOf(window.review), tabs.indexOf(window.compare)
+    assert not tabs.isTabEnabled(review) and "Open a run" in tabs.tabToolTip(review)
+    assert not tabs.isTabEnabled(compare) and "Open a project" in tabs.tabToolTip(compare)
+    specimens = tabs.indexOf(window.specimens)
+    assert tabs.isTabEnabled(specimens) and tabs.tabToolTip(specimens) == ""
