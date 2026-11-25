@@ -73,6 +73,7 @@ from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.viewmodels.runs import RunsModel, Summary
 from capa_analyze.gui.viewmodels.specimens import SpecimensModel
 from capa_analyze.gui.widgets.add_runs_dialog import AddRunsDialog
+from capa_analyze.gui.widgets.ask import ask
 from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
 from capa_analyze.gui.widgets.job_panel import JobPanel
@@ -890,12 +891,15 @@ class MainWindow(QMainWindow):
     def ask_find_missing(self, run_id: str, path: str, state: str) -> bool:
         """The run's bundle is not where the project saw it: look for it?"""
         what = "is not" if state == "missing" else "is not the copy the project saw"
-        answer = QMessageBox.question(
+        return ask(
             self,
             "Bundle not found",
-            f"The bundle of {run_id} {what} at\n{path}\n\nFind where it is now?",
+            f"The bundle of {run_id} {what} at\n{path}",
+            "Find bundle…",
+            "Not now",
+            detail="Find bundle searches a folder you choose for this run and records where "
+            "it is now.",
         )
-        return answer == QMessageBox.StandardButton.Yes
 
     def ask_which_project(self) -> tuple[str, Path] | None:
         """Where results go: ``("open", folder)``, ``("create", folder)`` or None.
@@ -962,14 +966,15 @@ class MainWindow(QMainWindow):
 
     def ask_quit_while_running(self, title: str) -> bool:
         """A job is running: quit anyway (and cancel it)?"""
-        answer = QMessageBox.question(
+        return ask(
             self,
             "A job is running",
-            f"{title} is still running. Quit and cancel it? Nothing from it is saved.",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+            f"{title} is still running.",
+            "Quit and cancel",
+            "Keep running",
+            detail="Quitting cancels it, and nothing from it is saved.",
+            warning=True,
         )
-        return answer == QMessageBox.StandardButton.Yes
 
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""

@@ -67,10 +67,10 @@ def _today() -> QDateEdit:
     return edit
 
 
-def _buttons(dialog: QDialog) -> QDialogButtonBox:
-    box = QDialogButtonBox(
-        QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-    )
+def _buttons(dialog: QDialog, do: str) -> QDialogButtonBox:
+    """Cancel, and a button named for what the form does ("Log measurement")."""
+    box = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
+    box.addButton(do, QDialogButtonBox.ButtonRole.AcceptRole)
     box.accepted.connect(dialog.accept)
     box.rejected.connect(dialog.reject)
     return box
@@ -136,7 +136,7 @@ class MeasurementDialog(QDialog, _CommonFields):
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error)
-        layout.addWidget(_buttons(self))
+        layout.addWidget(_buttons(self, "Log measurement"))
         self.result_value: MeasurementInput | None = None
 
     def _show_understood(self, text: str) -> None:
@@ -176,7 +176,7 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         layout.addLayout(form)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.error)
-        layout.addWidget(_buttons(self))
+        layout.addWidget(_buttons(self, "Log weighings"))
         self.resize(640, 600)
         self.result_value: tuple[MeasurementInput, list[tuple[str, tuple[float, ...]]]] | None = (
             None
@@ -241,7 +241,7 @@ class RegisterDialog(QDialog):
         form.addRow("Tags", self.tags)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(_buttons(self))
+        layout.addWidget(_buttons(self, "Register"))
         self.result_value: tuple[str, int | None, dict[str, Any]] | None = None
 
     def accept(self) -> None:
@@ -286,7 +286,7 @@ class ConditioningDialog(QDialog):
         form.addRow("Note", self.note)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(_buttons(self))
+        layout.addWidget(_buttons(self, "Log conditioning"))
         self.result_value: dict[str, Any] | None = None
 
     def accept(self) -> None:
@@ -327,7 +327,7 @@ class MountingDialog(QDialog):
         form.addRow("Note", self.note)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(_buttons(self))
+        layout.addWidget(_buttons(self, "Log mounting"))
         self.result_value: dict[str, Any] | None = None
 
     def accept(self) -> None:

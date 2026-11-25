@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInput
+from capa_analyze.gui.widgets.ask import ask
 from capa_analyze.gui.widgets.facts_panel import FactsPanel
 from capa_analyze.gui.widgets.plot_pane import TimePlots
 
@@ -281,16 +282,17 @@ class ReviewWorkspace(QWidget):
 
     def ask_pack(self) -> bool:
         """Confirm packing: it writes a copy of about a quarter of the IR file into the bundle."""
-        answer = QMessageBox.question(
+        return ask(
             self,
-            "Pack the IR file?",
-            "This writes a lossless packed copy of the IR file (about a quarter of its size) "
-            "into the run folder, rebuilds the original from it and compares it with the seal, "
-            "and records the pack in repack.json. The original stays; it can be removed later "
-            "from the command line (capa-analyze ir pack --replace). It takes about two minutes "
-            "for a 45 min run.",
+            "Pack the IR file",
+            "Write a lossless packed copy of the IR file, about a quarter of its size, into "
+            "the run folder?",
+            "Pack",
+            "Cancel",
+            detail="The original is rebuilt from the copy and checked against the seal, and "
+            "the original stays; it can be removed later from the command line "
+            "(capa-analyze ir pack --replace). About two minutes for a 45 min run.",
         )
-        return answer == QMessageBox.StandardButton.Yes
 
     def ask_export_folder(self, start: Path | None) -> Path | None:
         """A folder to export into, or None."""
@@ -301,12 +303,15 @@ class ReviewWorkspace(QWidget):
 
     def ask_keep_mine(self, message: str) -> bool:
         """After a conflict: keep this result over the other person's?"""
-        answer = QMessageBox.question(
+        return ask(
             self,
             "Someone else saved a result",
-            f"{message}\n\nKeep your new result as the accepted one?",
+            message,
+            "Keep mine",
+            "Keep theirs",
+            detail="Keep mine makes your new result the accepted one. Keep theirs leaves "
+            "theirs accepted; yours stays saved and can be accepted later.",
         )
-        return answer == QMessageBox.StandardButton.Yes
 
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""

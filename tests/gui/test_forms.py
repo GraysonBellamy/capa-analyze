@@ -101,3 +101,24 @@ def test_new_folder_dialog_fills_in_and_checks(qtbot: QtBot, tmp_path: Path) -> 
     dialog.name.setText("ok")
     dialog.place.setText(str(tmp_path / "missing"))
     assert "is not a folder" in dialog.error.text()
+
+
+def test_questions_and_forms_name_their_buttons(qtbot: QtBot) -> None:
+    from PySide6.QtWidgets import QDialogButtonBox
+
+    from capa_analyze.gui.widgets.specimen_dialogs import (
+        ConditioningDialog,
+        MountingDialog,
+        RegisterDialog,
+    )
+
+    for dialog, text in (
+        (MeasurementDialog("RO-70"), "Log measurement"),
+        (WeighingSessionDialog(["RO-70"]), "Log weighings"),
+        (RegisterDialog(["Red Oak"]), "Register"),
+        (ConditioningDialog("RO-70"), "Log conditioning"),
+        (MountingDialog("RO-70"), "Log mounting"),
+    ):
+        qtbot.addWidget(dialog)
+        (box,) = dialog.findChildren(QDialogButtonBox)
+        assert sorted(b.text() for b in box.buttons()) == sorted(["Cancel", text])
