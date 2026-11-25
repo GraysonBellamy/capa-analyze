@@ -28,7 +28,16 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QMimeData, QObject, QSize, Qt, Signal
+from PySide6.QtCore import (
+    QByteArray,
+    QEventLoop,
+    QMimeData,
+    QObject,
+    QSettings,
+    QSize,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -48,6 +57,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressDialog,
     QSpinBox,
+    QSplitter,
     QStackedWidget,
     QTabWidget,
     QVBoxLayout,
@@ -212,6 +222,8 @@ class MainWindow(QMainWindow):
         self.model.projectChanged.connect(self._project_changed)
 
         self._build_menus()
+        self._saved_tab: str | None = None
+        self.restore_layout()
 
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
@@ -326,8 +338,12 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._enable_run_tabs(True)
         self.pages.setCurrentWidget(self.main_page)
-        if not (had_run and tab in self._run_tabs()):
-            self.tabs.setCurrentWidget(self.review)
+        if not had_run and self._saved_tab is not None:
+            tab = self._workspace(self._saved_tab) or self.review  # the tab in view last time
+            self._saved_tab = None
+        if not (tab in self._run_tabs() and (had_run or tab is not self.review)):
+            tab = self.review
+        self.tabs.setCurrentWidget(tab)
         job = self.model.job
         if job is None or job.done:
             self.jobs.stop()
@@ -1066,5 +1082,82 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self.export_model.cancel()
+        self.save_layout()
         self.model.close()
         super().closeEvent(event)
+
+    # What the window remembers between sessions
+
+    def layout_file(self) -> Path:
+        """Where the window's size, dividers and choices are kept between sessions."""
+        return self.model.session.settings.data_dir / "window.ini"
+
+    def _workspaces(self) -> dict[str, QWidget]:
+        return {
+            "review": self.review,
+            "channels": self.channels,
+            "mass": self.mass,
+            "ir": self.ir,
+            "video": self.video,
+            "compare": self.compare,
+            "export": self.exports,
+            "specimens": self.specimens,
+            "instruments": self.instruments,
+        }
+
+    def _workspace(self, name: str) -> QWidget | None:
+        return self._workspaces().get(name)
+
+    def save_layout(self) -> None:
+        """Keep the window's size and place, the dividers, the tab in view, the plot marks
+        shown and the temperature unit, for next time."""
+        store = QSettings(str(self.layout_file()), QSettings.Format.IniFormat)
+        store.setValue("window/geometry", self.saveGeometry())
+        store.setValue("window/state", self.saveState())
+        current = self.tabs.currentWidget()
+        for name, widget in self._workspaces().items():
+            if widget is current:
+                store.setValue("window/tab", name)
+            for i, splitter in enumerate(widget.findChildren(QSplitter)):
+                store.setValue(f"splitters/{name}/{i}", splitter.saveState())
+        for name, actions in (
+            ("review", self.review.plots.layer_actions),
+            ("mass", self.mass.layer_actions),
+        ):
+            for key, action in actions.items():
+                store.setValue(f"marks/{name}/{key}", action.isChecked())
+        store.setValue("units/kelvin", self.channels.kelvin.isChecked())
+        store.sync()
+
+    def restore_layout(self) -> None:
+        """Put back what :meth:`save_layout` kept; anything missing keeps its default."""
+        path = self.layout_file()
+        if not path.is_file():
+            return
+        store = QSettings(str(path), QSettings.Format.IniFormat)
+        geometry = store.value("window/geometry")
+        if isinstance(geometry, QByteArray):
+            self.restoreGeometry(geometry)
+        state = store.value("window/state")
+        if isinstance(state, QByteArray):
+            self.restoreState(state)
+        tab = store.value("window/tab")
+        self._saved_tab = tab if isinstance(tab, str) else None
+        for name, widget in self._workspaces().items():
+            for i, splitter in enumerate(widget.findChildren(QSplitter)):
+                saved = store.value(f"splitters/{name}/{i}")
+                if isinstance(saved, QByteArray):
+                    splitter.restoreState(saved)
+        for name, actions in (
+            ("review", self.review.plots.layer_actions),
+            ("mass", self.mass.layer_actions),
+        ):
+            for key, action in actions.items():
+                shown = store.value(f"marks/{name}/{key}")
+                if shown is not None:
+                    action.setChecked(str(shown).lower() == "true")
+        kelvin = store.value("units/kelvin")
+        if kelvin is not None:
+            (
+                self.channels.kelvin if str(kelvin).lower() == "true" else self.channels.celsius
+            ).setChecked(True)

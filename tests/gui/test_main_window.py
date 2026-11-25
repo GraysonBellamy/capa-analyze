@@ -179,3 +179,33 @@ def test_the_window_fits_a_laptop_screen(qtbot: QtBot, tmp_path: Path, bundle: P
             smallest,
         )
     assert window.width() <= 1400 and window.height() <= 900
+
+
+def test_the_window_remembers_its_layout(qtbot: QtBot, tmp_path: Path, bundle: Path) -> None:
+    from capa_analyze.app.session import Session
+    from capa_analyze.app.settings import Settings
+
+    def new_window() -> MainWindow:
+        session = Session(Settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache"))
+        window = MainWindow(session)
+        qtbot.addWidget(window)
+        window.show()
+        return window
+
+    first = new_window()
+    assert first.open_bundle(bundle)
+    first.tabs.setCurrentWidget(first.mass)
+    first.mass.layer_actions["band"].setChecked(True)
+    first.review.plots.layer_actions["steps"].setChecked(False)
+    first.channels.kelvin.setChecked(True)
+    first.resize(1100, 700)
+    first.close()
+
+    second = new_window()
+    # The test screen is narrower than the window, so Qt keeps the width on it.
+    assert second.height() == first.height() == 700
+    assert second.mass.layer_actions["band"].isChecked()
+    assert not second.review.plots.layer_actions["steps"].isChecked()
+    assert second.channels.kelvin.isChecked()
+    assert second.open_bundle(bundle)
+    assert second.tabs.currentWidget() is second.mass  # the tab in view last time

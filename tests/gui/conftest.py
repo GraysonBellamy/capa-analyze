@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6")
 
 from capa_analyze.gui.main_window import MainWindow
+
+
+@pytest.fixture(autouse=True)
+def _layout_in_tmp(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Windows keep their layout in the test's folder, never the user's."""
+    monkeypatch.setattr(MainWindow, "layout_file", lambda self: tmp_path / "window.ini")
 
 
 @pytest.fixture(autouse=True)
