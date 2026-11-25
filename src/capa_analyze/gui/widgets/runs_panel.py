@@ -83,7 +83,8 @@ class RunsPanel(QWidget):
         self._items: dict[str, list[QTreeWidgetItem]] = {}
         self._collapsed: set[str] = set()
 
-        self.title = QLabel("<b>Runs</b>")
+        # The dock's own title says "Runs"; this names the project.
+        self.title = QLabel("")
         self.add_button = QPushButton("Add runs…")
         self.add_button.setToolTip("Search a folder for run bundles and add them to the project")
         self.add_button.clicked.connect(self.addRequested)
@@ -166,7 +167,7 @@ class RunsPanel(QWidget):
         self._items = {}
         status = self.model.status
         project = self.model.project
-        self.title.setText("<b>Runs</b>" + (f" · {project.name}" if project else ""))
+        self.title.setText(f"Project <b>{project.name}</b>" if project else "")
         if status is None:
             self.footer.setText("Open a project to list its runs." if project is None else "")
             self._update_buttons()

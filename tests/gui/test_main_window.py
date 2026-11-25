@@ -222,3 +222,13 @@ def test_guidance_is_in_the_normal_text_colour(qtbot: QtBot) -> None:
     for label in (window.review.plots.key,):
         assert label.foregroundRole() == QPalette.ColorRole.WindowText
         assert "placeholder" not in label.styleSheet()
+
+
+def test_menus_show_hover_text(qtbot: QtBot) -> None:
+    from PySide6.QtWidgets import QMenu
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    menus = window.menuBar().findChildren(QMenu)
+    assert menus and all(m.toolTipsVisible() for m in menus)
+    assert window.band_tables_action.toolTip().startswith("Import the cavity model")

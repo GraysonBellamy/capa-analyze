@@ -54,6 +54,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QProgressDialog,
     QSpinBox,
@@ -224,6 +225,8 @@ class MainWindow(QMainWindow):
         self.model.projectChanged.connect(self._project_changed)
 
         self._build_menus()
+        for menu in self.menuBar().findChildren(QMenu):
+            menu.setToolTipsVisible(True)  # menus hide an action's hover text by default
         self._saved_tab: str | None = None
         self.restore_layout()
 
