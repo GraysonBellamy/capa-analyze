@@ -50,13 +50,15 @@ def _no_region_item(window: MainWindow) -> bool:
 def _process(
     qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Press Process on the Review tab (a project is made on the way) and wait."""
+    """Press Process this run (a project is made on the way) and wait."""
     monkeypatch.setattr(window, "ask_project_folder", lambda: tmp_path / "project")
     errors: list[str] = []
     monkeypatch.setattr(window, "show_error", lambda title, message: errors.append(message))
     model = window.model
     before = model.session.current_revision() if model.has_project() else None
-    window.review.process_button.click()
+    # Process this run: the bar's before a result, Review's afterwards.
+    bar = window.changes
+    (bar.apply_button if bar.isVisible() else window.review.process_button).click()
     qtbot.waitUntil(
         lambda: model.job is not None and model.job.done and not model.busy(), timeout=WAIT_MS
     )
@@ -97,14 +99,15 @@ def test_open_shows_facts_mass_and_offers_to_process(
     assert len(review.plots._decorations) > 7
     assert not review.plots.result_widget.isVisible()  # no result yet
     assert review.result_label.text() == "Not processed yet."
-    assert review.process_button.isEnabled() and review.process_button.text() == "Process"
+    # One Process button for the open run: the bar's; Review offers it again once processed.
+    assert review.process_button.isHidden()
     assert not review.export_button.isEnabled()
     # Review edits nothing: no image, no region.
     assert not hasattr(review, "image") and not hasattr(review, "apply_button")
     # The bar above the tabs offers to process the new run.
     bar = window.changes
     assert bar.isVisible() and "Not processed yet" in bar.label.text()
-    assert bar.apply_button.text() == "Process" and not bar.discard_button.isVisible()
+    assert bar.apply_button.text() == "Process this run" and not bar.discard_button.isVisible()
     # Raw is said on screen.
     assert "raw" in review.plots.mass.getAxis("left").labelText
     # The frame itself is on the IR tab, raw and uncalibrated.
@@ -196,7 +199,7 @@ def test_draw_a_region_with_undo_redo_and_discard(
     # Discard forgets the drawn region; the bar goes back to offering Process.
     bar.discard_button.click()
     assert model.roi_source == "none" and not model.changes and _no_region_item(window)
-    assert bar.apply_button.text() == "Process" and not ir.undo_button.isEnabled()
+    assert bar.apply_button.text() == "Process this run" and not ir.undo_button.isEnabled()
 
 
 def test_process_and_export_leave_the_bundle_unchanged(
@@ -213,7 +216,7 @@ def test_process_and_export_leave_the_bundle_unchanged(
     assert x is not None and x.size == 40
     assert review.plots.result_widget.isVisible() and review.plots.mlr_widget.isVisible()
     assert review.plots.result.viewRange()[0] == pytest.approx(review.plots.mass.viewRange()[0])
-    assert review.process_button.text() == "Process again"
+    assert review.process_button.text() == "Process this run again"
     assert review.export_button.isEnabled()
     assert not window.changes.isVisible()  # processed and nothing pending
     # Processing with the detected region saves no decision.

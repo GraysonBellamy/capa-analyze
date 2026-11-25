@@ -7,8 +7,9 @@ queued, processing, failed), the worst QA finding of the accepted result, and
 whether its bundle is where the project saw it; a tooltip says why. A run
 left out of a group is greyed. The open run is bold.
 
-Double-click opens a run. Process what needs it processes the runs of every
-group that need it, then averages the groups; Process selected processes the
+Double-click opens a run. Process N runs processes the runs of every group
+that need it (no result, or an out-of-date one), then averages the groups;
+Process N selected processes the
 runs chosen. The right-click menu has the actions for one run or group.
 """
 
@@ -389,11 +390,16 @@ class RunsPanel(QWidget):
     def _update_buttons(self) -> None:
         status = self.model.status
         needed = self.model.needed()
+        n = len(needed)
         self.process_needed_button.setText(
-            f"Process what needs it ({len(needed)})" if needed else "Process what needs it"
+            f"Process {n} run{'s' if n != 1 else ''}" if needed else "Nothing to process"
         )
         self.process_needed_button.setEnabled(bool(needed))
-        self.process_selected_button.setEnabled(bool(self.selected_runs()))
+        selected = len(self.selected_runs())
+        self.process_selected_button.setText(
+            f"Process {selected} selected" if selected else "Process selected"
+        )
+        self.process_selected_button.setEnabled(bool(selected))
         self.add_button.setEnabled(self.model.project is not None)
         if status is None:
             return

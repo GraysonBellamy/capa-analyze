@@ -7,8 +7,8 @@ specimen database) and Instruments (the registry), both available without a
 run from their menus.
 
 The run list sits in a dock on the left while a project is open (View, Runs):
-every run of the project and where it stands, Add runs, Process what needs it
-and Process selected. Opening another run while the open one has
+every run of the project and where it stands, Add runs, Process N runs (those
+that need it) and Process N selected. Opening another run while the open one has
 changes not applied asks first: Apply, Discard or Cancel.
 
 Above the tabs, the changes bar lists the open run's changes not applied yet
@@ -175,7 +175,6 @@ class MainWindow(QMainWindow):
         self.changes.discardRequested.connect(self.discard_changes)
         self.review.processRequested.connect(self.apply_changes)
         self.mass.showFindingsRequested.connect(self.show_findings)
-        self.mass.processRequested.connect(self.apply_changes)
         self.review.exportRequested.connect(self.show_export)
         self.mass.exportRequested.connect(self.show_export)
         self.main_page = QWidget()

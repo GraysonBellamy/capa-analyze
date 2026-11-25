@@ -78,14 +78,14 @@ class ChangesBar(QFrame):
                 "<b>Waiting to be processed.</b> It starts when one of the runs being "
                 "processed ends."
             )
-            self.apply_button.setText("Process")
+            self.apply_button.setText("Process this run")
             self.discard_button.hide()
         elif not running and not m.has_result():
             self.label.setText(
                 "<b>Not processed yet.</b> Process it with the detected window and region, "
                 "or change them on the Mass &amp; MLR and IR tabs first."
             )
-            self.apply_button.setText("Process")
+            self.apply_button.setText("Process this run")
             self.discard_button.hide()
         else:
             self.hide()

@@ -100,7 +100,7 @@ def test_the_list_shows_where_every_run_stands(
     assert items[bundles[0].name].text(1) == "not processed"
     assert items[bundles[0].name].text(3) == ""  # the bundle is where the project saw it
     assert window.runs.footer.text() == "3 runs · 3 to process"
-    assert window.runs.process_needed_button.text() == "Process what needs it (3)"
+    assert window.runs.process_needed_button.text() == "Process 3 runs"
 
     window.runs.search.setText("x-03")
     assert _visible_runs(window) == ["SYN_X-03"]
@@ -177,7 +177,7 @@ def test_process_what_needs_it_then_average(
     items = _items(window)
     assert items[RO].text(1) == "average current"
     assert "Processed 3 of 3 runs" in window.statusBar().currentMessage()
-    assert window.runs.process_needed_button.text() == "Process what needs it"
+    assert window.runs.process_needed_button.text() == "Nothing to process"
 
 
 def test_opening_another_run_with_changes_not_applied_asks_first(

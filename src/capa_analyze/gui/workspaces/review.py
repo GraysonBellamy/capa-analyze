@@ -207,7 +207,9 @@ class ReviewWorkspace(QWidget):
         m = self.model
         running = m.busy()
         has_result = m.has_run and m.has_result()
-        self.process_button.setText("Process again" if has_result else "Process")
+        # Before a result the bar above the tabs offers Process this run: one button.
+        self.process_button.setText("Process this run again")
+        self.process_button.setVisible(has_result)
         self.process_button.setEnabled(m.has_run and m.can_process() and not running)
         if m.has_run and not m.can_process():
             self.process_button.setToolTip("This bundle cannot be processed; see the banner.")

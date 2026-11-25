@@ -62,7 +62,7 @@ def test_open_process_check_window_and_export_without_a_shell(
     monkeypatch.setattr(window, "show_error", lambda title, message: errors.append(message))
     monkeypatch.setattr(window, "ask_project_folder", lambda: tmp_path / "project")
     assert mass.status.text() == "Not processed yet."
-    assert bar.isVisible() and bar.apply_button.text() == "Process"
+    assert bar.isVisible() and bar.apply_button.text() == "Process this run"
     bar.apply_button.click()
     _wait_job(qtbot, window)
     assert errors == []
@@ -267,7 +267,6 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     assert x is not None and x.size > 100  # the balance record, to place the window on
     # In place of two empty plots: what to do, with Process.
     assert not mass.empty.isHidden() and mass.mlr_widget.isHidden()
-    assert mass.empty_process.isEnabled()
 
     # A start after the end is refused at the box and not recorded.
     mass.start_box.setValue(base[1] + 1.0)
