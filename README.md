@@ -13,14 +13,16 @@ One processing engine sits behind three ways in:
 
 ## Status
 
-Not yet released. The bundle and IR readers, mass and mass loss rate, IR
-temperature with its uncertainty, groups and averages, exports, packed IR
-files and the calibration workflows work in the desktop application, the
-command line and the Python package.
+The first release is still being prepared. The bundle and IR readers, mass
+and mass loss rate, IR temperature with its uncertainty, groups and averages,
+exports and packed IR files work in CAPA Analyzer, the command line and the
+Python package. The calibration workflows run on the command line only;
+CAPA Analyzer adds the instrument entries they write.
 
 | Read this | For |
 |---|---|
-| [Installation](docs/installation.md) | installing on a lab PC or for development |
+| [Install on a lab PC](docs/installation.md) | installing CAPA Analyzer on a lab PC |
+| [Command line](docs/command-line/index.md) | processing and averaging many runs, and scripts |
 | [Changelog](CHANGELOG.md) | what has changed |
 | [Developer guide](docs/developer/index.md) | setup, checks, where code goes |
 
@@ -61,7 +63,8 @@ uv run pytest
 ```
 
 Lab PCs get a per-user install from a locked set of wheels; see
-[Installation](docs/installation.md#on-lab-pcs).
+[Install on a lab PC](docs/installation.md) and, for building that folder,
+the [developer guide](docs/developer/index.md#the-install-folder-for-lab-pcs).
 
 ## Relation to other repositories
 

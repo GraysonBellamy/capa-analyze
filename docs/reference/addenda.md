@@ -9,7 +9,7 @@ seen often exist only after the test. They can be kept with the run without
 touching what was recorded: each addition goes into its own sealed folder in
 the bundle.
 
-## In the application
+## In CAPA Analyzer
 
 Open the run, then press **Add photos, masses or notes…** under the run facts
 (or File, Add photos, masses or notes…). Add any of the following, with an

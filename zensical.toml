@@ -11,24 +11,36 @@ site_dir = "site"
 # Each tab's first bare path is that section's index page (navigation.indexes).
 nav = [
     { Home = "index.md" },
-    { Installation = "installation.md" },
+    { "Install on a lab PC" = "installation.md" },
 
-    { Develop = [
-        "developer/index.md",
+    { "Command line" = [
+        "command-line/index.md",
+        { "All commands" = "command-line/commands.md" },
+    ] },
+
+    { "How-to" = [
+        { "Log a specimen" = "how-to/log-a-specimen.md" },
     ] },
 
     { Reference = [
-        { "Python API" = "reference/api.md" },
+        "reference/index.md",
         { "QA codes" = "reference/qa-codes.md" },
         { "Output and uncertainty fields" = "reference/uncertainty-fields.md" },
-        { Filters = "reference/filters.md" },
         { "Specimen database" = "reference/specimen-database.md" },
-        { "Instrument registry" = "reference/instrument-registry.md" },
+        { Filters = "reference/filters.md" },
         { "Adding to a run after the test" = "reference/addenda.md" },
-        { "Packed IR files" = "reference/ir-pack.md" },
         { "Band tables" = "reference/band-table.md" },
+        { "Packed IR files" = "reference/ir-pack.md" },
+        { "Instrument registry" = "reference/instrument-registry.md" },
         { "Calibration workflows" = "reference/calibration.md" },
+        { "Recipe and settings" = "reference/settings.md" },
+        { "All recipe settings" = "reference/recipe-settings.md" },
+        { "Python API" = "reference/api.md" },
         { Changelog = "reference/changelog.md" },
+    ] },
+
+    { Develop = [
+        "developer/index.md",
     ] },
 ]
 

@@ -4,6 +4,9 @@ description: The lab-wide specimen database. Its folder and entry format, how co
 
 # Specimen database
 
+This page is the reference: the folder, the entry format and the rules. To
+log a measurement, see [Log a specimen](../how-to/log-a-specimen.md).
+
 The specimen database replaces the lab's samples spreadsheet. People log what
 happens to each specimen as it happens: receipt and preparation, conditioning
 and drying, dimensions and moisture, mounting, the test, and what was found
@@ -194,8 +197,9 @@ import_registry(db, "data/capa/red_oak/specimens.toml", by="gb")
 import_samples_workbook(db, "data/capa/red_oak/samples.xlsx", "Red Oak", by="gb")
 ```
 
-Import the registry first, then the workbook: production used the registry's
-weighings for the dry mass and fell back to the workbook's `Dry Mass (g)`.
+Import the registry first, then the workbook: the registry's weighings give
+the dry mass, and the workbook's `Dry Mass (g)` counts only for a specimen
+with none.
 Reading `.xlsx` needs the `excel` extra.
 
 Each import returns a report: the keys `written`, the keys `skipped`, and
@@ -262,7 +266,7 @@ Keys look like `workbook:RO-70/Diam. (mm)`.
 
 ## Working with the database
 
-- **GUI**: the Specimens tab (also from the Specimens menu without a run open)
+- **CAPA Analyzer**: the Specimens tab (also from the Specimens menu without a run open)
   lists the specimens with their derived dry mass and diameter, shows each
   one's history, and logs measurements, weighing sessions over several
   specimens, conditioning steps, mounting, photos and notes. A correction of a

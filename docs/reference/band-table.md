@@ -1,18 +1,30 @@
 ---
-description: The band-table format capa-analyze imports for a run's reflected background - the per-run cavity tables of the research repo's cavity model - and how a revision names the table it used.
+description: Whether a run needs a band table, where it comes from, how to import it, its format, and how a revision names the table it used.
 ---
 
 # Band table
 
 The back-face temperature needs the background the foil reflects toward the
-camera. In production that background comes from the research repo's cavity
-model (`scripts/capa_cavity_field.py reflection`), which writes one table per
-run. capa-analyze imports that table as it is and uses it for the frames it
-covers; the fraction table serves the rest.
+camera. A band table holds that background as measured for one run.
+
+## Do you need one?
+
+Not to get a result. A run processed without a band table takes its
+background from the fraction table, a fixed rule, and shows the finding
+[`BACKGROUND_UNMEASURED`](qa-codes.md#background_unmeasured). With the run's
+band table, the background is the one measured in that run, as the lab's
+standard results use.
+
+Band tables are made outside capa-analyze, by the lab's cavity model (the
+script `scripts/capa_cavity_field.py reflection` in the lab's research code),
+one table per run. Ask whoever looks after CAPA Analyzer in the lab for your
+runs' tables, import them as below, and process the runs again. capa-analyze
+uses a table as it is for the frames it covers; the fraction table serves the
+rest.
 
 ## Importing
 
-In the window, File, Import band tables… picks a folder (the cavity model writes
+In CAPA Analyzer, File, Import band tables… picks a folder (the cavity model writes
 one `.npz` per run, named by run id) and lists each table with the project's run
 it is for and what importing it would do; nothing is written until Import. The
 same from the command line, for a folder or for one table:
@@ -39,15 +51,15 @@ name an older one to go back to it (importing a table again that was imported
 before keeps its first import date, so it does not become the latest). Every revision records the digest, so it states exactly
 which generation of the table it used: the cavity model reads foil
 temperatures from an earlier retrieval, and the iteration to a fixed point
-stays in the research repo.
+stays with the cavity model.
 
 ## Format
 
-A NumPy `.npz` file with these arrays (production's cavity tables):
+A NumPy `.npz` file with these arrays, as the cavity model writes them:
 
 | Array | Shape | Meaning |
 |---|---|---|
-| `t` | rows | time of each row, seconds from exposure start (production's: the first balance sample in the window), increasing |
+| `t` | rows | time of each row, seconds from exposure start (the first balance sample in the exposure window), increasing |
 | `TJ` | rows × bands | radiosity temperature of each band, K |
 | `w` | bands | view factor of each band to the receiver |
 | `band_names` | bands | band names; their prefixes group them (`bore_`, `ringunder_`, `cupfloor_edge`, `holderbore_`, `holderunder_`, `cooledwall`, `gap_mouth`, `aperture`) |
@@ -57,8 +69,8 @@ A NumPy `.npz` file with these arrays (production's cavity tables):
 | `covered` | rows | rows where the bands were measured |
 | `meta` | scalar | JSON text: `run`, `case`, `receiver`, `iterations`, and notes |
 
-Other arrays (production writes `aperture_mask` and `T_open_nominal`) are
-kept but not read.
+Other arrays (the cavity model also writes `aperture_mask` and
+`T_open_nominal`) are kept but not read.
 
 ## How it is used
 
@@ -71,5 +83,5 @@ together by the band offset. Frames before the first covered row or after the
 last use the fraction table and are marked ambient unmeasured
 (`TC ambient unmeasured`).
 
-The view factors were traced for production's detected region. A run
-processed with a drawn region is warned (`BACKGROUND_RECEIVER_DIFFERS`).
+The view factors were traced for the detected region. A run processed with a
+drawn region is warned (`BACKGROUND_RECEIVER_DIFFERS`).
