@@ -185,7 +185,9 @@ def test_specimen_database_from_the_gui(
     assert model.db is None and not view.buttons["measure"].isEnabled()
     model.create(tmp_path / "db", "lab")
     assert window.model.session.settings.specimen_database() == tmp_path / "db"
-    assert view.buttons["measure"].isEnabled()
+    # With a database but no specimen selected, only what needs none can be used.
+    assert view.buttons["register"].isEnabled() and not view.buttons["measure"].isEnabled()
+    assert "Select a specimen" in view.buttons["measure"].toolTip()
     shown: list[str] = []
     monkeypatch.setattr(view, "show_info", lambda title, message: shown.append(message))
     monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", 70, {"batch": "B3"}))
@@ -195,6 +197,7 @@ def test_specimen_database_from_the_gui(
     assert [s.id for s in model.specimens()] == ["RO-70", "RO-71"]
     view.table.selectRow(0)
     assert view.selected_id() == "RO-70"
+    assert view.buttons["measure"].isEnabled() and not view.buttons["correct"].isEnabled()
     weighing = MeasurementInput(
         "mass", "wood", (17.6,), date(2026, 10, 1), "analytical", "preparation"
     )

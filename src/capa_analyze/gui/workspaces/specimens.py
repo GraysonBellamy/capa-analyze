@@ -76,6 +76,19 @@ def _describe(entry: Any) -> str:
     return str(kind)
 
 
+SPECIMEN_TIPS = {
+    "register": "Add a new specimen to the database",
+    "session": "Weigh several specimens in one go, one row each",
+    "measure": "Log a mass, diameter, thickness or moisture reading of the selected specimen",
+    "condition": "Log a drying or conditioning step of the selected specimen",
+    "mount": "Log how the selected specimen was mounted",
+    "photo": "Add a photo of the selected specimen",
+    "note": "Add a note to the selected specimen",
+    "correct": "Replace the selected measurement with a corrected one; the old one stays, struck through",
+}
+"""Hover text of each action when it can be used."""
+
+
 class SpecimensWorkspace(QWidget):
     """Browse the specimen database and log what happens to specimens."""
 
@@ -109,6 +122,7 @@ class SpecimensWorkspace(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._show_history)
         self.history = QTableWidget(0, len(HISTORY_COLUMNS))
+        self.history.itemSelectionChanged.connect(self._update_buttons)
         self.history.setHorizontalHeaderLabels(list(HISTORY_COLUMNS))
         self.history.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.history.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -204,8 +218,6 @@ class SpecimensWorkspace(QWidget):
             else f"Specimen database: {db.name} ({db.root})"
             + (f"  —  {len(db.problems)} file(s) to check" if db.problems else "")
         )
-        for button in self.buttons.values():
-            button.setEnabled(db is not None)
         self.import_button.setEnabled(db is not None)
         self.export_button.setEnabled(db is not None)
         keep = self.selected_id()
@@ -229,7 +241,23 @@ class SpecimensWorkspace(QWidget):
         self.table.resizeColumnsToContents()
         self._show_history()
 
+    def _update_buttons(self) -> None:
+        """Grey each action until what it acts on exists, and say why on hover."""
+        db = self.model.db is not None
+        chosen = db and self.selected_id() is not None
+        entry = chosen and self.selected_entry() is not None
+        for key, button in self.buttons.items():
+            if key in ("register", "session"):
+                on, why = db, "Open or create a specimen database first"
+            elif key == "correct":
+                on, why = entry, "Select a measurement in the history on the right first"
+            else:
+                on, why = chosen, "Select a specimen in the list first"
+            button.setEnabled(on)
+            button.setToolTip(SPECIMEN_TIPS[key] if on else why)
+
     def _show_history(self) -> None:
+        self._update_buttons()
         sid = self.selected_id()
         if sid is None or self.model.db is None:
             self.history.setRowCount(0)
