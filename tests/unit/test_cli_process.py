@@ -117,6 +117,21 @@ def test_process_failure_exits_non_zero(bundle_factory: BundleFactory, tmp_path:
     assert "by hand" in result.output
 
 
+def test_the_project_comes_from_p_or_the_environment(
+    bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    monkeypatch.setenv("CAPA_ANALYZE_PROJECT", str(project))
+    _ok(["process", str(bundle), "-q"])
+    assert Project.open(project).revisions(bundle.name).current() is not None
+    assert "No band table imported." in _ok(["inputs", "list", bundle.name])
+    monkeypatch.delenv("CAPA_ANALYZE_PROJECT")
+    assert "No band table imported." in _ok(["inputs", "list", bundle.name, "-p", str(project)])
+    missing = runner.invoke(app, ["inputs", "list", bundle.name])
+    assert missing.exit_code == 2 and "--project" in missing.output
+
+
 def test_recipe_commands(tmp_path: Path) -> None:
     project = tmp_path / "project"
     Project.create(project)

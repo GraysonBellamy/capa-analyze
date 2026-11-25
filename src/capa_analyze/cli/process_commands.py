@@ -37,10 +37,7 @@ from capa_analyze.pipeline.recipe import (
 )
 from capa_analyze.project import Project
 
-ProjectOpt = Annotated[
-    Path,
-    typer.Option("--project", "-p", help="The project folder that holds the results."),
-]
+ProjectOpt = common.ProjectOpt
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 
 

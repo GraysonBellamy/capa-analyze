@@ -20,6 +20,20 @@ DEBUG = False
 DEBUG_HINT = "Run the same command again with --debug for the details."
 
 
+PROJECT_ENV = "CAPA_ANALYZE_PROJECT"
+"""The environment variable that names the project when -p is not given."""
+
+ProjectOpt = Annotated[
+    Path,
+    typer.Option(
+        "--project",
+        "-p",
+        envvar=PROJECT_ENV,
+        help="The project folder that holds the results.",
+        show_default=False,
+    ),
+]
+
 QuietOpt = Annotated[
     bool, typer.Option("--quiet", "-q", help="Print no progress, only the results.")
 ]
@@ -159,6 +173,8 @@ def take_debug(args: list[str]) -> tuple[bool, list[str]]:
 __all__ = [
     "DEBUG",
     "DEBUG_HINT",
+    "PROJECT_ENV",
+    "ProjectOpt",
     "QuietOpt",
     "accepted_text",
     "fail",

@@ -29,10 +29,7 @@ from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
-ProjectOpt = Annotated[
-    Path,
-    typer.Option("--project", "-p", help="The project folder that holds the results."),
-]
+ProjectOpt = common.ProjectOpt
 JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 GroupsOpt = Annotated[
     list[str] | None,

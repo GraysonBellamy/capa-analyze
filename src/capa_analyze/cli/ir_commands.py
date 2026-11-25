@@ -10,6 +10,7 @@ from typing import Annotated
 import typer
 
 from capa_analyze.app import inputs as app_inputs
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
@@ -60,7 +61,7 @@ def init(
     ] = None,
     project: Annotated[
         Path | None,
-        typer.Option("--project", help="Make it this project's registry from now on."),
+        typer.Option("--project", "-p", help="Make it this project's registry from now on."),
     ] = None,
 ) -> None:
     """Copy the package's UMD CAPA registry into a folder that new entries can be added to.
@@ -130,9 +131,9 @@ def check(
 
 @inputs_app.command("import-band-table")
 def import_band_table(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     run: Annotated[str, typer.Argument(help="The run: its id or its bundle folder.")],
     table: Annotated[Path, typer.Argument(help="The run's band table (.npz).")],
+    project: common.ProjectOpt,
     reason: Annotated[
         str, typer.Option("--reason", help="One line: where the table came from.")
     ] = "",
@@ -151,11 +152,11 @@ def import_band_table(
 
 @inputs_app.command("import-band-tables")
 def import_band_tables(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     folder: Annotated[
         Path,
         typer.Argument(help="A folder of band tables, one .npz per run (not searched deeper)."),
     ],
+    project: common.ProjectOpt,
     reason: Annotated[
         str, typer.Option("--reason", help="One line: where the tables came from.")
     ] = "",
@@ -195,8 +196,8 @@ def import_band_tables(
 
 @inputs_app.command("list")
 def list_inputs(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     run: Annotated[str, typer.Argument(help="The run: its id or its bundle folder.")],
+    project: common.ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
     """List a run's imported band tables."""
