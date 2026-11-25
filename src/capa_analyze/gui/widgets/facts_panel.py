@@ -9,14 +9,21 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget
 
 _SEVERITY_COLOURS = {"error": "#d04040", "warning": "#d69e2e", "info": "#8c8c8c"}
+_SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
 
 
 def _row(label: str, value: object) -> str:
     return f"<tr><td><b>{escape(label)}</b></td><td>{escape(str(value))}</td></tr>"
 
 
-def facts_html(facts: dict[str, Any], health: dict[str, Any], ir: dict[str, Any] | None) -> str:
-    """The facts and health of a run as HTML."""
+def facts_html(
+    facts: dict[str, Any],
+    health: dict[str, Any],
+    ir: dict[str, Any] | None,
+    result_qa: list[dict[str, Any]] | None = None,
+) -> str:
+    """The facts and health of a run as HTML, then every finding: the recording's and,
+    once processed, the accepted result's (``result_qa``)."""
     rows = [
         _row("Run", facts["run_id"]),
         _row("Sample", f"{facts['sample']} ({facts['material']})"),
@@ -64,19 +71,46 @@ def facts_html(facts: dict[str, Any], health: dict[str, Any], ir: dict[str, Any]
         if health[key]:
             items = "".join(f"<li>{escape(p)}</li>" for p in health[key])
             parts.append(f"<p><b>{title}</b></p><ul>{items}</ul>")
-    qa = health["qa"] + (ir["qa"] if ir else [])
-    if qa:
-        parts.append("<p><b>Findings</b></p><ul>")
-        for q in qa:
-            colour = _SEVERITY_COLOURS.get(q["severity"], "#8c8c8c")
-            parts.append(
-                f"<li><span style='color:{colour}'>{escape(q['severity'])}</span> "
-                f"<code>{escape(q['code'])}</code>: {escape(q['message'])}</li>"
-            )
-        parts.append("</ul>")
-    else:
-        parts.append("<p>No findings.</p>")
+    parts.append(findings_html(health["qa"] + (ir["qa"] if ir else []), result_qa))
     return "".join(parts)
+
+
+def merge_findings(
+    recording: list[dict[str, Any]], result: list[dict[str, Any]] | None
+) -> list[dict[str, Any]]:
+    """The recording's and the result's findings in one list, worst first, each once."""
+    seen: set[tuple[str, str]] = set()
+    out = []
+    for q in [*recording, *(result or [])]:
+        key = (str(q["code"]), str(q["message"]))
+        if key not in seen:
+            seen.add(key)
+            out.append(q)
+    return sorted(out, key=lambda q: -_SEVERITY_ORDER.get(str(q["severity"]), 0))
+
+
+def findings_html(recording: list[dict[str, Any]], result: list[dict[str, Any]] | None) -> str:
+    """The Findings section: the sentence first, the code small after it.
+
+    ``result`` is None before the run is processed: the list then holds only what
+    reading the recording found, and says so.
+    """
+    findings = merge_findings(recording, result)
+    head = "<p><a name='findings'></a><b>Findings</b></p>"
+    if not findings:
+        if result is None:
+            return head + "<p>None in the recording. Processing checks more.</p>"
+        return head + "<p>None.</p>"
+    items = []
+    for q in findings:
+        severity = str(q["severity"])
+        colour = _SEVERITY_COLOURS.get(severity, "#8c8c8c")
+        items.append(
+            f"<li><span style='color:{colour}'><b>{escape(severity.capitalize())}.</b></span> "
+            f"{escape(str(q['message']))} <small><code>{escape(str(q['code']))}</code></small></li>"
+        )
+    note = "" if result is not None else "<p>From the recording; processing checks more.</p>"
+    return head + note + "<ul>" + "".join(items) + "</ul>"
 
 
 class FactsPanel(QWidget):
@@ -116,12 +150,17 @@ class FactsPanel(QWidget):
         health: dict[str, Any],
         banner: str | None,
         ir: dict[str, Any] | None = None,
+        result_qa: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Show a run."""
+        """Show a run, with the accepted result's findings when there is one."""
         self.banner.setText(banner or "")
         self.banner.setVisible(bool(banner))
-        self.text.setHtml(facts_html(facts, health, ir))
+        self.text.setHtml(facts_html(facts, health, ir, result_qa))
         self.add_button.setEnabled(health["sealed"])
+
+    def show_findings(self) -> None:
+        """Scroll to the findings."""
+        self.text.scrollToAnchor("findings")
 
     def clear(self) -> None:
         """Show nothing."""

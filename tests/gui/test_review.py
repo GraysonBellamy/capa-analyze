@@ -600,3 +600,25 @@ def test_no_axis_rescales_itself_and_mlr_is_in_kg_per_m2_s(
     assert "MLR (kg/m²/s)" in titles and not [t for t in titles if "g/m²/s" in t and "kg" not in t]
     assert not [t for t in titles if not t[:1].isupper()]
     assert ("mlr", "MLR (kg/m²/s)", "mlr", "mlr_sem", 1.0) in QUANTITIES
+
+
+def test_one_findings_list_holds_the_recording_and_the_result(
+    qtbot: QtBot, window: MainWindow, bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _open(qtbot, window, bundle)
+    review = window.review
+    text = review.facts.text.toPlainText()
+    assert "Findings" in text and "Processing checks more" in text
+    _process(qtbot, window, tmp_path, monkeypatch)
+    findings = window.model.result_findings()
+    assert findings  # the synthetic run's dry mass comes from the bundle: a warning
+    text = review.facts.text.toPlainText()
+    assert "None." not in text and "Processing checks more" not in text
+    for q in findings:
+        assert q["message"] in text
+    # The sentence comes first, the code after it.
+    first = findings[0]
+    assert text.index(first["message"]) < text.index(first["code"])
+    worst = "warning" if any(q["severity"] == "warning" for q in findings) else "info"
+    assert f"Worst finding: {worst}" in review.result_label.text()
+    assert "see Findings" in review.result_label.text()

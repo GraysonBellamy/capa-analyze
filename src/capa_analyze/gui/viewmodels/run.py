@@ -500,6 +500,14 @@ class RunModel(QObject):
             return None
         return found if found is not None and found.has_mass else None
 
+    def result_findings(self) -> list[dict[str, Any]] | None:
+        """The accepted result's findings, or None when the run has no result."""
+        try:
+            found = self.session.current_result()
+        except CapaAnalyzeError:
+            return None
+        return None if found is None else [dict(q) for q in found.qa.items]
+
     def has_result(self) -> bool:
         """True when the open run has an accepted revision."""
         try:

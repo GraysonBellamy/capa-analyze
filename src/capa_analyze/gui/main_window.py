@@ -142,6 +142,7 @@ class MainWindow(QMainWindow):
         self.changes.applyRequested.connect(self.apply_changes)
         self.changes.discardRequested.connect(self.discard_changes)
         self.review.processRequested.connect(self.apply_changes)
+        self.mass.showFindingsRequested.connect(self.show_findings)
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -350,6 +351,11 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.main_page)
         if self.model.session.run is None:
             self.tabs.setCurrentWidget(self.compare)
+
+    def show_findings(self) -> None:
+        """Show the open run's findings, on Review."""
+        self.tabs.setCurrentWidget(self.review)
+        self.review.facts.show_findings()
 
     def show_specimens(self) -> None:
         """Show the Specimens workspace (no run needed)."""

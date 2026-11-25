@@ -10,7 +10,8 @@ and a finite-difference comparison of the rate.
 
 Right: the smoothing controls (segments, and in Advanced the output
 grid and the spline axis), the exposure window, Export and the readout
-(closure, peak, total loss, sources).
+(closure, peak, total loss, sources), and how many findings the result has,
+with a link to the list on Review.
 
 A changed window or setting is not applied here: it joins the run's changes
 listed above the tabs, and Apply there saves them all and processes once.
@@ -24,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QComboBox,
@@ -33,7 +34,6 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -89,8 +89,27 @@ def _plot(left: str) -> pg.PlotWidget:
     return widget
 
 
+def _findings_line(qa: tuple[dict[str, Any], ...]) -> str:
+    """How many findings the result has, with a link to the list on Review."""
+    if not qa:
+        return "<b>Findings</b>: none."
+    order = {"info": 0, "warning": 1, "error": 2}
+    worst = max((str(q["severity"]) for q in qa), key=lambda s: order.get(s, 0))
+    n = len(qa)
+    return (
+        f"<b>Findings</b>: {n} ({'worst ' if n > 1 else ''}{worst}). "
+        "<a href='#findings'>Read them on Review</a>"
+    )
+
+
 class MassWorkspace(QWidget):
-    """Mass, residuals and mass loss rate, with the window and smoothing controls."""
+    """Mass, residuals and mass loss rate, with the window and smoothing controls.
+
+    Signals:
+        showFindingsRequested: The user wants to read the findings (on Review).
+    """
+
+    showFindingsRequested = Signal()
 
     def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -232,8 +251,10 @@ class MassWorkspace(QWidget):
         self.readout = QLabel("")
         self.readout.setWordWrap(True)
         self.readout.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.findings = QListWidget()
-        self.findings.setWordWrap(True)
+        self.findings_line = QLabel("")
+        self.findings_line.setWordWrap(True)
+        self.findings_line.setTextFormat(Qt.TextFormat.RichText)
+        self.findings_line.linkActivated.connect(lambda _link: self.showFindingsRequested.emit())
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.export_button)
@@ -244,8 +265,8 @@ class MassWorkspace(QWidget):
         layout.addLayout(buttons)
         layout.addWidget(self.status)
         layout.addWidget(self.readout)
-        layout.addWidget(QLabel("Findings"))
-        layout.addWidget(self.findings, 1)
+        layout.addWidget(self.findings_line)
+        layout.addStretch(1)
 
     # State
 
@@ -390,7 +411,7 @@ class MassWorkspace(QWidget):
         self._marks = []
         if v is None:
             self.readout.setText("")
-            self.findings.clear()
+            self.findings_line.setText("")
             self.status.setText("Not processed yet." if self.model.has_run else "Open a run first.")
             self._draw_before_processing()
             return
@@ -408,9 +429,7 @@ class MassWorkspace(QWidget):
         self.readout.setText(
             "<br>".join(f"<b>{label}</b>: {value}" for label, value in v.readout())
         )
-        self.findings.clear()
-        for item in v.qa:
-            self.findings.addItem(f"{item['severity']}: {item['code']}\n{item['message']}")
+        self.findings_line.setText(_findings_line(v.qa))
         self.status.setText(f"Accepted revision {v.rev_id}.")
         self._add_marks()
         self._redraw_layers()

@@ -69,7 +69,10 @@ def test_open_process_check_window_and_export_without_a_shell(
     x, y = _data(mass.mlr_curve)
     assert x is not None and y is not None and x.size > 10
     assert "Peak MLR" in mass.readout.text() and "Closure error" in mass.readout.text()
-    assert mass.findings.count() >= 1
+    assert "Findings</b>: " in mass.findings_line.text()
+    mass.findings_line.linkActivated.emit("#findings")
+    assert window.tabs.currentWidget() is window.review
+    window.tabs.setCurrentWidget(mass)
     first = mass.view
     assert first is not None and first.window_source == "contact_switch"
 

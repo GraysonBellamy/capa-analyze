@@ -40,6 +40,8 @@ from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInp
 from capa_analyze.gui.widgets.facts_panel import FactsPanel
 from capa_analyze.gui.widgets.plot_pane import TimePlots
 
+_SEVERITY = {"info": 0, "warning": 1, "error": 2}
+
 
 class ReviewWorkspace(QWidget):
     """Facts, health, the result's curves and numbers, Process and Export.
@@ -90,7 +92,12 @@ class ReviewWorkspace(QWidget):
         box_layout = QVBoxLayout(box)
         self.result_label = QLabel("Not processed yet.")
         self.result_label.setWordWrap(True)
-        self.result_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.result_label.setTextFormat(Qt.TextFormat.RichText)
+        self.result_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+            | Qt.TextInteractionFlag.LinksAccessibleByMouse
+        )
+        self.result_label.linkActivated.connect(lambda _link: self.facts.show_findings())
         box_layout.addWidget(self.result_label)
 
         self.process_button = QPushButton("Process")
@@ -123,9 +130,13 @@ class ReviewWorkspace(QWidget):
 
     # Model updates
 
+    def _show_facts(self) -> None:
+        """The facts, and every finding: the recording's and the accepted result's."""
+        m = self.model
+        self.facts.show_run(m.facts(), m.health(), m.banner(), m.ir_summary(), m.result_findings())
+
     def _run_opened(self) -> None:
         m = self.model
-        self.facts.show_run(m.facts(), m.health(), m.banner())
         self.plots.clear()
         mass = m.mass()
         if mass is not None:
@@ -136,13 +147,11 @@ class ReviewWorkspace(QWidget):
         self._result_changed()
 
     def _run_changed(self) -> None:
-        m = self.model
-        self.facts.show_run(m.facts(), m.health(), m.banner(), m.ir_summary())
+        self._show_facts()
 
     def _ir_ready(self) -> None:
-        m = self.model
-        self.facts.show_run(m.facts(), m.health(), m.banner(), m.ir_summary())
-        self.plots.set_clock_gaps(m.gaps())
+        self._show_facts()
+        self.plots.set_clock_gaps(self.model.gaps())
 
     def _result_changed(self) -> None:
         m = self.model
@@ -179,9 +188,16 @@ class ReviewWorkspace(QWidget):
                 lines.append(f"Back-face temperature up to {float(kelvin.max()):.0f} K.")
         if counts is not None:
             lines.append(f"Region {m.region_state()}; {counts[0].size} frames.")
-        if mass is not None:
-            lines.append(f"Worst finding: {mass.qa.worst or 'none'}.")
-        self.result_label.setText("\n".join(lines) if lines else "Not processed yet.")
+        findings = m.result_findings()
+        if findings is not None:
+            worst = max(findings, key=lambda q: _SEVERITY.get(str(q["severity"]), 0), default=None)
+            lines.append(
+                "No findings."
+                if worst is None
+                else f"Worst finding: {worst['severity']} (<a href='#findings'>see Findings</a>)."
+            )
+        self.result_label.setText("<br>".join(lines) if lines else "Not processed yet.")
+        self._show_facts()
         self._update_actions()
 
     def _update_actions(self) -> None:
