@@ -127,8 +127,11 @@ def test_scrub_and_the_shared_cursor(qtbot: QtBot, window: MainWindow, bundle: P
     ir.next_button.click()
     assert model.frame == 18
     # Dragging the cursor on the Review plots moves the frame to the nearest timed frame.
-    review.plots.cursors[0].setValue(19.04)
-    review.plots._dragged(review.plots.cursors[0])
+    line = review.plots.time_cursor.lines[0]
+    line.setValue(19.04)
+    review.plots.time_cursor._dragged(line)
+    # The line is on all three plots: mass, mass loss rate and the result.
+    assert len(review.plots.time_cursor.lines) == 3
     assert model.frame == 30
     assert ir.slider.value() == 30
     ir.frame_box.setValue(5)

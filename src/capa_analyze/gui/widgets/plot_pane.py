@@ -3,8 +3,8 @@
 The mass plot shows the raw mass record; the mass loss rate and the result plot
 (back-face temperature, or the region's raw counts when the result has no
 temperature) appear below it once the run is processed. They share the x axis
-(run seconds, from 0 to the end of the run) and the yellow time cursor, which
-marks the IR frame in view.
+(run seconds, from 0 to the end of the run) and the run's shared time cursor,
+on all three plots, which marks the IR frame in view.
 
 What else is drawn is up to the user: right-click a plot and use the **Show**
 menu. The layers are the method steps, the contact-switch closure, the balance
@@ -34,7 +34,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 from capa_analyze.core.frames import CLOCK_GAP_NS, ClockGap
 from capa_analyze.core.windows import Window
 from capa_analyze.gui import colours
-from capa_analyze.gui.widgets.time_cursor import cursor_pen
+from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 MAX_CURVE_POINTS = 8000
 LABEL_MIN_FRACTION = 0.04
@@ -169,17 +169,10 @@ class TimePlots(QWidget):
         self._decorations: list[tuple[pg.PlotItem, pg.GraphicsObject, str]] = []
         self._mass: tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.bool_]] | None
         self._mass = None
-        self.cursors = [
-            pg.InfiniteLine(angle=90, movable=True, pen=cursor_pen(), hoverPen=cursor_pen(True))
-            for _ in range(2)
-        ]
-        for plot, line in zip((self.mass, self.result), self.cursors, strict=True):
-            plot.addItem(line, ignoreBounds=True)
-            line.sigDragged.connect(self._dragged)
-        pg.InfLineLabel(
-            self.cursors[0], text="{value:.1f} s", position=0.06, color=colours.ink(), movable=True
-        )
-        self._mute = False
+        self.time_cursor = TimeCursor(parent=self)
+        for plot in (self.mass, self.mlr, self.result):
+            self.time_cursor.attach(plot)
+        self.time_cursor.moved.connect(self.cursorMoved)
 
         self.layer_actions: dict[str, QAction] = {}
         for layer in LAYERS:
@@ -344,20 +337,8 @@ class TimePlots(QWidget):
 
     def cursor_s(self) -> float:
         """Cursor position, run seconds."""
-        return float(self.cursors[0].value())
+        return float(self.time_cursor.lines[0].value())
 
     def set_cursor(self, seconds: float) -> None:
         """Move the cursor without emitting ``cursorMoved``."""
-        self._mute = True
-        try:
-            for line in self.cursors:
-                line.setValue(seconds)
-        finally:
-            self._mute = False
-
-    def _dragged(self, line: pg.InfiniteLine) -> None:
-        if self._mute:
-            return
-        value = float(line.value())
-        self.set_cursor(value)
-        self.cursorMoved.emit(value)
+        self.time_cursor.set(seconds)
