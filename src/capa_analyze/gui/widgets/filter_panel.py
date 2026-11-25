@@ -182,7 +182,7 @@ class _Number(QWidget):
         self.box = QDoubleSpinBox()
         self.box.setKeyboardTracking(False)
         self.box.setDecimals(decimals)
-        self.box.setRange(0.0, max(self.hi * 10, 1e6))
+        self.box.setRange(self.lo, self.hi)  # the setting's limits, as on the slider
         if meta.get("unit"):
             self.box.setSuffix(f" {meta['unit']}")
         self.box.setToolTip(str(meta.get("help", "")))
@@ -216,7 +216,13 @@ class _Number(QWidget):
         self.committed.emit(value)
 
     def set(self, value: float) -> None:
-        """Show a value without committing it."""
+        """Show a value without committing it.
+
+        A saved value outside the setting's limits (from a filter file) is shown as
+        it is: the box's range widens to hold it rather than clamping it.
+        """
+        value = float(value)
+        self.box.setRange(min(self.lo, value), max(self.hi, value))
         self.box.blockSignals(True)
         self.slider.blockSignals(True)
         self.box.setValue(float(value))

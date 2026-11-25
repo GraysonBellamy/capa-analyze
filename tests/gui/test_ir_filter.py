@@ -156,3 +156,19 @@ def test_filter_panel(
     assert path.is_file() and "guard_mm = 6.0" in path.read_text()
     assert window.model.changes.settings["ir.filter.name"] == "wide_margin"
     qtbot.waitUntil(lambda: panel.choice.findData("wide_margin") >= 0, timeout=WAIT_MS)
+
+
+def test_a_number_box_keeps_to_the_setting_limits(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.filter_panel import _Number
+    from capa_analyze.methods.filters.steps import setting
+
+    meta = setting("Heat lost", "W/m²", 0.0, 2000.0, "")
+    number = _Number(meta, integer=False, default=250.0)
+    qtbot.addWidget(number)
+    committed: list[float] = []
+    number.committed.connect(committed.append)
+    number.box.setValue(1e6)
+    assert committed == [2000.0]
+    # A saved value outside the limits is shown as it is, not clamped.
+    number.set(3000.0)
+    assert number.box.value() == 3000.0
