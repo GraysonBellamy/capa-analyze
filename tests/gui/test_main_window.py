@@ -157,3 +157,25 @@ def test_the_app_writes_a_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
             if handler not in before:
                 root.removeHandler(handler)
                 handler.close()
+
+
+def test_the_window_fits_a_laptop_screen(qtbot: QtBot, tmp_path: Path, bundle: Path) -> None:
+    from capa_analyze.app.session import Session
+    from capa_analyze.app.settings import Settings
+
+    session = Session(Settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache"))
+    window = MainWindow(session)
+    qtbot.addWidget(window)
+    window.show()
+    window.model.create_project(tmp_path / "project")
+    assert window.open_bundle(bundle)
+    window.mass.advanced.setChecked(True)
+    # A 1366 × 768 screen less the taskbar and the title bar.
+    for i in range(window.tabs.count()):
+        window.tabs.setCurrentIndex(i)
+        smallest = window.minimumSizeHint()
+        assert smallest.width() <= 1300 and smallest.height() <= 680, (
+            window.tabs.tabText(i),
+            smallest,
+        )
+    assert window.width() <= 1400 and window.height() <= 900

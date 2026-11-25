@@ -28,7 +28,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEventLoop, QMimeData, QObject, Qt, Signal
+from PySide6.QtCore import QEventLoop, QMimeData, QObject, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -101,6 +101,12 @@ class _Relay(QObject):
     done = Signal()
 
 
+def _first_size() -> QSize:
+    """1400 × 900, or 90 % of the screen when that is smaller (a laptop)."""
+    free = QGuiApplication.primaryScreen().availableGeometry()
+    return QSize(min(1400, int(free.width() * 0.9)), min(900, int(free.height() * 0.9)))
+
+
 class MainWindow(QMainWindow):
     """Top-level window: menus, the changes bar, the workspaces and the job panel."""
 
@@ -108,7 +114,7 @@ class MainWindow(QMainWindow):
         super().__init__(parent)
         apply_plot_colours()  # before any plot is made
         self.setWindowTitle(APP_TITLE)
-        self.resize(1400, 900)
+        self.resize(_first_size())
         self.model = RunModel(session, self)
         self.review = ReviewWorkspace(self.model)
         self.channels = ChannelsWorkspace(self.model)
@@ -509,8 +515,9 @@ class MainWindow(QMainWindow):
         if self.runs_dock.isHidden():
             self.runs_dock.show()
             width = self.runs.tree.header().length() + 40
+            most = max(260, int(self.width() * 0.3))  # leave the tabs room on a laptop
             self.resizeDocks(
-                [self.runs_dock], [min(max(width, 360), 520)], Qt.Orientation.Horizontal
+                [self.runs_dock], [min(max(width, 360), 520, most)], Qt.Orientation.Horizontal
             )
 
     def _update_title(self) -> None:

@@ -31,11 +31,13 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSpinBox,
     QSplitter,
     QVBoxLayout,
@@ -197,9 +199,16 @@ class MassWorkspace(QWidget):
         plots_layout.addWidget(key)
 
         self._build_side()
+        # The side panel scrolls rather than setting the window's smallest height.
+        side_scroll = QScrollArea()
+        side_scroll.setWidgetResizable(True)
+        side_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        side_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side_scroll.setWidget(self.side)
+        side_scroll.setMinimumWidth(self.side.minimumWidth() + 16)
         splitter = QSplitter()
         splitter.addWidget(plots)
-        splitter.addWidget(self.side)
+        splitter.addWidget(side_scroll)
         splitter.setStretchFactor(0, 4)
         splitter.setStretchFactor(1, 1)
         layout = QVBoxLayout(self)

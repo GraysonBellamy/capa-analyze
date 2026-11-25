@@ -19,6 +19,7 @@ from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -129,23 +130,43 @@ class SpecimensWorkspace(QWidget):
         splitter.addWidget(left)
         splitter.addWidget(right)
 
+        # The actions in rows by what they act on, so they fit a laptop's width: the
+        # database, then the selected specimen.
         self.buttons: dict[str, QPushButton] = {}
-        actions = QHBoxLayout()
-        for key, label, slot in (
-            ("register", "Register specimen…", self.request_register),
-            ("measure", "Log measurement…", self.request_measurement),
-            ("session", "Weighing session…", self.request_session),
-            ("condition", "Log conditioning…", self.request_conditioning),
-            ("mount", "Log mounting…", self.request_mounting),
-            ("photo", "Add photo…", self.request_photo),
-            ("note", "Add note…", self.request_note),
-            ("correct", "Correct selected entry…", self.request_correction),
-        ):
-            button = QPushButton(label)
-            button.clicked.connect(slot)
-            actions.addWidget(button)
-            self.buttons[key] = button
-        actions.addStretch(1)
+        actions = QGridLayout()
+        rows = (
+            (
+                "Database:",
+                (
+                    ("register", "Register specimen…", self.request_register),
+                    ("session", "Weighing session…", self.request_session),
+                ),
+            ),
+            (
+                "Selected specimen:",
+                (
+                    ("measure", "Log measurement…", self.request_measurement),
+                    ("condition", "Log conditioning…", self.request_conditioning),
+                    ("mount", "Log mounting…", self.request_mounting),
+                ),
+            ),
+            (
+                "",
+                (
+                    ("photo", "Add photo…", self.request_photo),
+                    ("note", "Add note…", self.request_note),
+                    ("correct", "Correct selected entry…", self.request_correction),
+                ),
+            ),
+        )
+        for row, (title, buttons) in enumerate(rows):
+            actions.addWidget(QLabel(title), row, 0)
+            for col, (key, label, slot) in enumerate(buttons, start=1):
+                button = QPushButton(label)
+                button.clicked.connect(slot)
+                actions.addWidget(button, row, col)
+                self.buttons[key] = button
+        actions.setColumnStretch(4, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)

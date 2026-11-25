@@ -63,8 +63,18 @@ LAYERS = (
     Layer("gaps", "IR clock gaps", False),
 )
 
-COUNTS_TITLE = "Region mean of the accepted result (raw counts, uncalibrated)"
-TEMPERATURE_TITLE = "Back-face temperature of the accepted result"
+COUNTS_TITLE = "Result: region mean (raw counts, uncalibrated)"
+TEMPERATURE_TITLE = "Result: back-face temperature"
+MLR_TITLE = "Result: mass loss rate"
+
+
+def set_title(plot: pg.PlotItem, text: str) -> None:
+    """A small title that never widens the plot: a long title in a narrow window would
+    make this plot wider than the ones linked to it, and their times would not line up."""
+    plot.setTitle(text, size="9pt", justify="left")
+    plot.titleLabel.setMinimumWidth(0)
+    plot.titleLabel.setMaximumWidth(1)  # takes no width; the text runs on to the right
+
 
 KEY = (
     "The dark vertical line is the time of the IR frame shown; drag it to move through the "
@@ -175,12 +185,12 @@ class TimePlots(QWidget):
         self.result_widget = _plot("Region mean (counts)")
         self.mass = self.mass_widget.getPlotItem()
         self.result = self.result_widget.getPlotItem()
-        self.result.setTitle(COUNTS_TITLE, size="9pt")
+        set_title(self.result, COUNTS_TITLE)
         self.result.setXLink(self.mass)
         self.result_widget.hide()
         self.mlr_widget = _plot("MLR (kg/m²/s)")
         self.mlr = self.mlr_widget.getPlotItem()
-        self.mlr.setTitle("Mass loss rate of the accepted result", size="9pt")
+        set_title(self.mlr, MLR_TITLE)
         self.mlr.setXLink(self.mass)
         self.mlr_widget.hide()
         self.mlr_curve = self.mlr.plot(pen=colours.series_pen(colours.GREEN))
@@ -343,7 +353,7 @@ class TimePlots(QWidget):
     ) -> None:
         """Show the accepted result's back-face temperature (``kelvin``) or region mean
         (raw counts), broken where frames are missing."""
-        self.result.setTitle(TEMPERATURE_TITLE if kelvin else COUNTS_TITLE, size="9pt")
+        set_title(self.result, TEMPERATURE_TITLE if kelvin else COUNTS_TITLE)
         self.result.setLabel(
             "left", "Back-face temperature (K)" if kelvin else "Region mean (counts)"
         )
