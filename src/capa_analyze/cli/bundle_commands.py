@@ -27,7 +27,9 @@ from capa_analyze.core.errors import CapaAnalyzeError
 BundleArg = Annotated[
     Path, typer.Argument(help="The run bundle folder.", exists=False, show_default=False)
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the report as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the report as JSON for scripts.", metavar="")
+]
 
 
 _fail = common.fail
@@ -57,6 +59,7 @@ def inspect(
         typer.Option(
             "--frames/--no-frames",
             help="Index the IR frames (reads every frame header once, then cached).",
+            metavar="",
         ),
     ] = True,
 ) -> None:
@@ -188,7 +191,10 @@ def _findings(r: dict[str, Any]) -> list[str]:
 def verify(
     bundle: BundleArg,
     full: Annotated[
-        bool, typer.Option("--full", help="Also hash the camera files (all the bytes; slow).")
+        bool,
+        typer.Option(
+            "--full", help="Also hash the camera files (all the bytes; slow).", metavar=""
+        ),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:
@@ -307,7 +313,9 @@ def add(
     ] = None,
     adopt_extra: Annotated[
         bool,
-        typer.Option("--adopt-extra", help="Adopt every such file (photos copied in by hand)."),
+        typer.Option(
+            "--adopt-extra", help="Adopt every such file (photos copied in by hand).", metavar=""
+        ),
     ] = False,
     measure: Annotated[
         list[str] | None,
@@ -325,7 +333,7 @@ def add(
         str | None, typer.Option("--author", help="Who adds it; default the login name.")
     ] = None,
     dry_run: Annotated[
-        bool, typer.Option("--dry-run", help="Show what would be added; write nothing.")
+        bool, typer.Option("--dry-run", help="Show what would be added; write nothing.", metavar="")
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:

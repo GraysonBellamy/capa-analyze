@@ -31,7 +31,9 @@ DbOpt = Annotated[
     Path | None,
     typer.Option("--db", help="The specimen database folder (default: your default database)."),
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
 _fail = common.fail
@@ -69,7 +71,9 @@ def init(
     use: Annotated[
         bool,
         typer.Option(
-            "--use/--no-use", help="Make it your default (it is, unless --no-use is given)."
+            "--use/--no-use",
+            help="Make it your default (it is, unless --no-use is given).",
+            metavar="",
         ),
     ] = True,
 ) -> None:

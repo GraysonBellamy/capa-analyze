@@ -20,7 +20,9 @@ calibrate_app = typer.Typer(
     no_args_is_help=True,
 )
 
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 RegistryOpt = Annotated[
     Path | None,
     typer.Option(
@@ -170,7 +172,8 @@ def emissivity(
         Path | None, typer.Option("--out", help="Write every row's emissivity here.")
     ] = None,
     write: Annotated[
-        bool, typer.Option("--write", help="Add the curve to --registry as a new entry.")
+        bool,
+        typer.Option("--write", help="Add the curve to --registry as a new entry.", metavar=""),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:

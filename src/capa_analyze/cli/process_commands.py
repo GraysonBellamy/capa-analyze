@@ -38,7 +38,9 @@ from capa_analyze.pipeline.recipe import (
 from capa_analyze.project import Project
 
 ProjectOpt = common.ProjectOpt
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
 _fail = common.fail
@@ -98,7 +100,7 @@ def process(
     ] = None,
     jobs: Annotated[int, typer.Option("--jobs", "-j", min=1, help="Runs processed at once.")] = 1,
     accept: Annotated[
-        bool, typer.Option("--accept/--no-accept", help="Accept each new revision.")
+        bool, typer.Option("--accept/--no-accept", help="Accept each new revision.", metavar="")
     ] = True,
     quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,
@@ -411,7 +413,9 @@ def _named(value: str) -> Recipe:
 @recipe_app.command("init")
 def recipe_init(
     project: ProjectOpt,
-    force: Annotated[bool, typer.Option("--force", help="Replace an existing recipe.")] = False,
+    force: Annotated[
+        bool, typer.Option("--force", help="Replace an existing recipe.", metavar="")
+    ] = False,
 ) -> None:
     """Write the project recipe (recipes/default.toml) from the defaults, every value listed.
 

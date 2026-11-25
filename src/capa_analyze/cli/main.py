@@ -39,6 +39,9 @@ The usual order, with the results kept in a project folder:
 batch processes each run that needs it and averages each group. Set
 CAPA_ANALYZE_PROJECT to the project folder to leave out -p. Each command has
 its own --help, with an example.
+
+Every command exits 0 when all went well, 1 when something it did failed (a run,
+a group, a check) and 2 when it could not run at all.
 """
 
 RESULTS = "Runs and results"
@@ -70,6 +73,7 @@ def _root(
             help="Print the version and exit.",
             callback=_version_callback,
             is_eager=True,
+            metavar="",
         ),
     ] = False,
     debug: Annotated[
@@ -77,6 +81,7 @@ def _root(
         typer.Option(
             "--debug",
             help="Show the full details of an unexpected error. Works anywhere on the line.",
+            metavar="",
         ),
     ] = False,
 ) -> None:
@@ -97,7 +102,7 @@ def version() -> None:
 
 def doctor(
     as_json: Annotated[
-        bool, typer.Option("--json", help="Print the report as JSON for scripts.")
+        bool, typer.Option("--json", help="Print the report as JSON for scripts.", metavar="")
     ] = False,
 ) -> None:
     """Report the environment and which optional features are installed."""

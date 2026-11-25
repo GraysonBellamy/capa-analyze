@@ -30,7 +30,9 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
 ProjectOpt = common.ProjectOpt
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 GroupsOpt = Annotated[
     list[str] | None,
     typer.Option("--group", "-g", help="A group id; repeat for several (default: every group)."),
@@ -472,7 +474,8 @@ def batch_command(
         Path | None, typer.Option("--specimens", help="Specimen database folder.")
     ] = None,
     force: Annotated[
-        bool, typer.Option("--force", help="Process every run, even those already current.")
+        bool,
+        typer.Option("--force", help="Process every run, even those already current.", metavar=""),
     ] = False,
     quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,

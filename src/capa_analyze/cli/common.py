@@ -37,7 +37,7 @@ ProjectOpt = Annotated[
 ]
 
 QuietOpt = Annotated[
-    bool, typer.Option("--quiet", "-q", help="Print no progress, only the results.")
+    bool, typer.Option("--quiet", "-q", help="Print no progress, only the results.", metavar="")
 ]
 
 

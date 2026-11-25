@@ -21,7 +21,9 @@ ir_app = typer.Typer(
 
 BundleArg = Annotated[Path, typer.Argument(help="The run bundle folder.", show_default=False)]
 CameraOpt = Annotated[str, typer.Option("--camera", help="The IR camera.")]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
 _fail = common.fail
@@ -122,6 +124,7 @@ def pack(
         typer.Option(
             "--replace",
             help="Delete the original once the packed copy has been rebuilt and matched the seal.",
+            metavar="",
         ),
     ] = False,
     as_json: JsonOpt = False,
@@ -173,6 +176,7 @@ def unpack(
         typer.Option(
             "--remove-packed",
             help="Also delete the packed copy and its record, once the original matches the seal.",
+            metavar="",
         ),
     ] = False,
     as_json: JsonOpt = False,

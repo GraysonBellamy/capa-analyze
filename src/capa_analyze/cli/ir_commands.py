@@ -30,7 +30,9 @@ RegOpt = Annotated[
         "--registry", help="A registry folder (default: the package's UMD CAPA snapshot)."
     ),
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
 _fail = common.fail
