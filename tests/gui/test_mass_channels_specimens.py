@@ -263,3 +263,28 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     _wait_job(qtbot, window)
     assert mass.view is not None and mass.view.window_source == "manual"
     assert mass.view.window[0] == pytest.approx(base[0] + 1.0, abs=0.01)
+
+
+def test_every_smoothing_control_is_labelled_and_explained(
+    qtbot: QtBot, window: MainWindow
+) -> None:
+    from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QFormLayout
+
+    mass = window.mass
+    window.pages.setCurrentWidget(window.main_page)
+    window.tabs.setTabEnabled(window.tabs.indexOf(mass), True)
+    window.tabs.setCurrentWidget(mass)
+    mass.advanced.setChecked(True)
+    qtbot.waitExposed(mass)
+    form = mass.advanced.layout()
+    assert isinstance(form, QFormLayout)
+    for box in (mass.grid_box, mass.axis_box):
+        label = form.labelForField(box)
+        assert label is not None and label.width() > 40 and label.isVisible()
+    controls = [
+        *mass.side.findChildren(QAbstractSpinBox),
+        *mass.side.findChildren(QComboBox),
+        *mass.side.findChildren(QAbstractButton),
+    ]
+    assert len(controls) >= 6
+    assert not [c for c in controls if not c.toolTip()]

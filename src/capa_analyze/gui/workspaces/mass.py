@@ -205,6 +205,11 @@ class MassWorkspace(QWidget):
         form = QFormLayout(controls)
         self.segments_box = QSpinBox()
         self.segments_box.setRange(5, 500)
+        self.segments_box.setToolTip(
+            "How many equal pieces the mass curve is fitted with over the exposure. More "
+            "pieces can follow faster changes in the mass loss rate; how smooth the curve is "
+            "is still chosen from the data. The default is 70."
+        )
         self.segments_box.valueChanged.connect(self._setting_changed)
         form.addRow("Segments", self.segments_box)
         self.cost_label = QLabel("")
@@ -213,17 +218,29 @@ class MassWorkspace(QWidget):
         self.advanced = QGroupBox("Advanced")
         self.advanced.setCheckable(True)
         self.advanced.setChecked(False)
+        self.advanced.setToolTip("Settings most runs never need; tick to change them")
         advanced = QFormLayout(self.advanced)
+        # Labels above their dropdowns: beside them, the panel squeezed them to nothing.
+        advanced.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
         self.grid_box = QComboBox()
-        self.grid_box.addItem("interpolate samples (default)", "interpolate_samples")
-        self.grid_box.addItem("evaluate spline on the grid", "evaluate_spline")
+        self.grid_box.addItem("Interpolated from the samples (default)", "interpolate_samples")
+        self.grid_box.addItem("From the curve at each second", "evaluate_spline")
+        self.grid_box.setToolTip(
+            "How the one-per-second values are made: worked out at each balance sample and "
+            "interpolated to whole seconds (the default), or read from the fitted curve at "
+            "each second"
+        )
         self.grid_box.currentIndexChanged.connect(self._setting_changed)
-        advanced.addRow("1 s grid", self.grid_box)
+        advanced.addRow("Values on whole seconds", self.grid_box)
         self.axis_box = QComboBox()
-        self.axis_box.addItem("epoch microseconds (default)", "epoch_microseconds")
-        self.axis_box.addItem("seconds from exposure start", "exposure_seconds")
+        self.axis_box.addItem("Microseconds since 1970 (default)", "epoch_microseconds")
+        self.axis_box.addItem("Seconds from the exposure start", "exposure_seconds")
+        self.axis_box.setToolTip(
+            "The time numbers the curve is fitted on. Keep the default unless you are "
+            "checking whether it matters."
+        )
         self.axis_box.currentIndexChanged.connect(self._setting_changed)
-        advanced.addRow("Spline axis", self.axis_box)
+        advanced.addRow("Time scale of the fit", self.axis_box)
         form.addRow(self.advanced)
 
         window = QGroupBox("Exposure window (run time)")
@@ -235,16 +252,29 @@ class MassWorkspace(QWidget):
             box.setRange(0.0, 1e6)
             box.setSuffix(" s")
             box.valueChanged.connect(self._window_typed)
+        self.start_box.setToolTip(
+            "When the exposure starts, in run seconds. Type a time or drag the left edge of "
+            "the shaded window on the mass plot."
+        )
+        self.end_box.setToolTip(
+            "When the exposure ends, in run seconds. Type a time or drag the right edge of "
+            "the shaded window on the mass plot."
+        )
         wform.addRow("Start", self.start_box)
         wform.addRow("End", self.end_box)
         self.window_state = QLabel("")
         self.window_state.setWordWrap(True)
         wform.addRow(self.window_state)
         self.reset_window_button = QPushButton("Back to the detected window")
+        self.reset_window_button.setToolTip(
+            "Forget the window set by hand; processing finds it again from the contact "
+            "switch or the wall temperature"
+        )
         self.reset_window_button.clicked.connect(self.request_reset_window)
         wform.addRow(self.reset_window_button)
 
         self.export_button = QPushButton("Export CSV and Excel…")
+        self.export_button.setToolTip("Write the results, one row per second, as Excel and CSV")
         self.export_button.clicked.connect(self.request_export)
         self.status = QLabel("Not processed yet.")
         self.status.setWordWrap(True)
