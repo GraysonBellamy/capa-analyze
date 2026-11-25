@@ -491,6 +491,10 @@ def batch_command(
         capa-analyze batch -p ~/capa-analysis -j 2
     """
     proj = _open(project)
+    try:
+        common.check_before_processing(proj, recipe)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
     say = common.progress_lines(quiet, as_json)
 
     try:

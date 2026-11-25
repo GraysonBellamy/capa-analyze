@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import sys
 import time
+import tomllib
 from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
@@ -14,6 +16,7 @@ from pydantic import ValidationError
 
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.pipeline.recipe import migrate, resolve
 from capa_analyze.project import Project
 
 DEBUG = False
@@ -88,6 +91,10 @@ def describe(exc: BaseException) -> str:
                 message += f", not {got!r}"
             parts.append(f"{where}: {message}" if where else message)
         return "; ".join(parts) or "The values given are not valid."
+    cause = exc.__cause__
+    if isinstance(cause, ValidationError) and "validation error" in str(exc):
+        # Such as "The recipe is not valid: 1 validation error for Recipe ...".
+        return f"{str(exc).split(': ', 1)[0]}: {describe(cause)}"
     if isinstance(exc, KeyError) and exc.args:
         return f"{exc.args[0]} was not found."
     if isinstance(exc, OSError) and exc.filename is not None:
@@ -204,6 +211,34 @@ def known_run_id(project: Project, value: str) -> str:
     return run_id
 
 
+def check_before_processing(project: Project, recipe_file: Path | None) -> None:
+    """Find a recipe that cannot be used, or a project that cannot be written, before
+    any run is processed rather than after.
+
+    Raises:
+        CapaAnalyzeError: Either one; the message says which and why.
+    """
+    try:
+        if recipe_file is not None:
+            text = Path(recipe_file).read_text(encoding="utf-8")
+            resolve(migrate(tomllib.loads(text)))
+        else:
+            resolve(project.recipe_data())
+    except (CapaAnalyzeError, OSError, ValueError) as exc:
+        which = f"The recipe {recipe_file}" if recipe_file else "The project recipe"
+        raise CapaAnalyzeError(f"{which} cannot be used: {describe(exc)}") from exc
+    probe = project.root / "analysis" / f".write-check-{os.getpid()}"
+    try:
+        probe.parent.mkdir(exist_ok=True)
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as exc:
+        raise CapaAnalyzeError(
+            f"The project {project.root} cannot be written to ({describe(exc)}). Choose a "
+            "project folder you can write to."
+        ) from exc
+
+
 def known_revision(project: Project, run_id: str, rev_id: str) -> str:
     """``rev_id`` when it is one of the run's revisions.
 
@@ -243,6 +278,7 @@ __all__ = [
     "ProjectOpt",
     "QuietOpt",
     "accepted_text",
+    "check_before_processing",
     "count",
     "describe",
     "fail",

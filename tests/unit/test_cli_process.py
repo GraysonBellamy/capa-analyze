@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -159,6 +160,28 @@ def test_the_project_comes_from_p_or_the_environment(
     assert "No band table imported." in _ok(["inputs", "list", bundle.name, "-p", str(project)])
     missing = runner.invoke(app, ["inputs", "list", bundle.name])
     assert missing.exit_code == 2 and "--project" in missing.output
+
+
+def test_a_bad_recipe_or_read_only_project_stops_before_any_run(
+    bundle: Path, tmp_path: Path
+) -> None:
+    project = tmp_path / "project"
+    Project.create(project)
+    bad = tmp_path / "bad.toml"
+    bad.write_text("[mass.smooth]\nsegmentz = 3\n")
+    for command in (["process", str(bundle)], ["batch"]):
+        result = runner.invoke(app, [*command, "-p", str(project), "--recipe", str(bad)])
+        assert result.exit_code == 2
+        assert "cannot be used: The recipe is not valid: mass.smooth.segmentz" in result.output
+        assert "http" not in result.output and "Finding the exposure window" not in result.output
+    if sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0:
+        return  # folder permissions do not stop writes there
+    (project / "analysis").chmod(0o500)
+    try:
+        result = runner.invoke(app, ["process", str(bundle), "-p", str(project)])
+    finally:
+        (project / "analysis").chmod(0o700)
+    assert result.exit_code == 2 and "cannot be written to" in result.output
 
 
 def test_commands_always_say_something(tmp_path: Path) -> None:

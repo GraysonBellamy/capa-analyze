@@ -123,6 +123,7 @@ def process(
     """
     try:
         proj = Project.open(project)
+        common.check_before_processing(proj, recipe)
         opened = [_open_run(proj, value) for value in runs]
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
