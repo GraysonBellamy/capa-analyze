@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.bundle.addenda import Measurement, NewFile, Observation, guess_kind
+from capa_analyze.gui.numbers import parse_number
 
 
 @dataclass
@@ -57,10 +58,6 @@ def _table(headers: Sequence[str]) -> QTableWidget:
 def _text(table: QTableWidget, row: int, col: int) -> str:
     item = table.item(row, col)
     return item.text().strip() if item is not None else ""
-
-
-def _number(text: str) -> float:
-    return float(text.replace(",", "."))
 
 
 class AdditionDialog(QDialog):
@@ -216,14 +213,14 @@ class AdditionDialog(QDialog):
                 measurements.append(
                     Measurement(
                         name=name,
-                        value=_number(value),
+                        value=parse_number(value),
                         unit=unit,
-                        uncertainty=_number(sigma) if sigma else None,
+                        uncertainty=parse_number(sigma) if sigma else None,
                         note=note or None,
                     )
                 )
             except ValueError as exc:
-                raise ValueError(f"Measurement {r + 1}: {value!r} is not a number.") from exc
+                raise ValueError(f"Measurement {r + 1}: {exc}") from exc
         observations = []
         for r in range(self.notes.rowCount()):
             run_time, text = _text(self.notes, r, 0), _text(self.notes, r, 1)
@@ -231,12 +228,10 @@ class AdditionDialog(QDialog):
                 continue
             try:
                 observations.append(
-                    Observation(text=text, run_time_s=_number(run_time) if run_time else None)
+                    Observation(text=text, run_time_s=parse_number(run_time) if run_time else None)
                 )
             except ValueError as exc:
-                raise ValueError(
-                    f"Note {r + 1}: {run_time!r} is not a run time in seconds."
-                ) from exc
+                raise ValueError(f"Note {r + 1}, run time: {exc}") from exc
         return AdditionInput(self.reason.text().strip(), files, adopt, measurements, observations)
 
     def accept(self) -> None:

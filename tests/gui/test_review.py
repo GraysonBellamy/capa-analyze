@@ -341,7 +341,7 @@ def test_add_photos_masses_and_notes_after_the_test(
     qtbot.addWidget(dialog)
     dialog.reason.setText("post-test photos and residue")
     dialog.add_files([photo])
-    dialog.add_measurement_row("residue mass", "4,1234", "g", "0.0002")
+    dialog.add_measurement_row("residue mass", "4.1234", "g", "0.0002")
     dialog.add_note_row("312", "flaming ignition")
     dialog.add_note_row("", "char cracked in the middle")
     dialog.add_measurement_row("broken", "four", "g")

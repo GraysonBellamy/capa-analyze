@@ -1,0 +1,79 @@
+"""Numbers typed into the app's forms follow one rule, and the forms say what they read."""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from pytestqt.qtbot import QtBot
+
+from capa_analyze.gui.numbers import describe_readings, parse_number, parse_readings
+from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog
+from capa_analyze.gui.widgets.specimen_dialogs import MeasurementDialog, WeighingSessionDialog
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("17.47", (17.47,)),
+        ("17.4 17.5", (17.4, 17.5)),
+        ("17.4; 17.5", (17.4, 17.5)),
+        ("17.4, 17.5", (17.4, 17.5)),
+        ("  17  ", (17.0,)),
+    ],
+)
+def test_readings_are_read_one_way(text: str, expected: tuple[float, ...]) -> None:
+    assert parse_readings(text) == expected
+
+
+@pytest.mark.parametrize("text", ["17,47", "1,234", "17.1,17.2"])
+def test_a_comma_between_digits_is_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="point for decimals"):
+        parse_readings(text)
+    with pytest.raises(ValueError, match="point for decimals"):
+        parse_number(text)
+
+
+def test_plain_messages_for_what_is_not_a_number() -> None:
+    with pytest.raises(ValueError, match=r"^x is not a number\.$"):
+        parse_readings("17 x")
+    with pytest.raises(ValueError, match="at least one reading"):
+        parse_readings(" ; ")
+    with pytest.raises(ValueError, match="not a number"):
+        parse_number("nan")
+
+
+def test_what_was_understood_in_words() -> None:
+    assert describe_readings((17.1, 17.2), "g") == "2 readings: 17.1, 17.2 g; mean 17.15 g"
+    assert describe_readings((69.04,)) == "1 reading: 69.04"
+
+
+def test_measurement_form_shows_and_refuses(qtbot: QtBot) -> None:
+    dialog = MeasurementDialog("RO-70")
+    qtbot.addWidget(dialog)
+    dialog.readings.setText("17.4 17.6")
+    assert dialog.understood.text().startswith("2 readings: 17.4, 17.6")
+    dialog.readings.setText("17,47")
+    assert "point for decimals" in dialog.understood.text()
+    dialog.accept()
+    assert dialog.result_value is None and "point for decimals" in dialog.error.text()
+
+
+def test_weighing_session_shows_each_row(qtbot: QtBot) -> None:
+    dialog = WeighingSessionDialog(["RO-70", "RO-71"])
+    qtbot.addWidget(dialog)
+    dialog.table.item(0, 1).setText("18.1 18.3")  # type: ignore[union-attr]
+    dialog.table.item(1, 1).setText("17,47")  # type: ignore[union-attr]
+    assert dialog.table.item(0, 2).text().startswith("2 readings")  # type: ignore[union-attr]
+    assert "point for decimals" in dialog.table.item(1, 2).text()  # type: ignore[union-attr]
+    dialog.accept()
+    assert dialog.result_value is None and "Row 2" in dialog.error.text()
+
+
+def test_addition_form_refuses_a_decimal_comma(qtbot: QtBot) -> None:
+    dialog = AdditionDialog([])
+    qtbot.addWidget(dialog)
+    dialog.add_measurement_row("dry mass", "1,234", "g")
+    with pytest.raises(ValueError, match=r"Measurement 1: Use a point for decimals"):
+        dialog.collect()

@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from PySide6.QtCore import QDate
+from PySide6.QtCore import QDate, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from capa_analyze.gui.numbers import describe_readings, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 
 QUANTITIES = ("mass", "diameter", "thickness", "moisture_content")
@@ -52,18 +53,6 @@ PHASES = (
 METHODS = ("oven", "vacuum_oven", "desiccator", "room", "other")
 
 
-def parse_readings(text: str) -> tuple[float, ...]:
-    """Numbers separated by spaces, commas or semicolons.
-
-    Raises:
-        ValueError: Something is not a number, or there is none.
-    """
-    parts = [p for p in text.replace(",", " ").replace(";", " ").split() if p]
-    if not parts:
-        raise ValueError("Type at least one reading.")
-    return tuple(float(p) for p in parts)
-
-
 def _editable(values: tuple[str, ...]) -> QComboBox:
     box = QComboBox()
     box.setEditable(True)
@@ -85,6 +74,16 @@ def _buttons(dialog: QDialog) -> QDialogButtonBox:
     box.accepted.connect(dialog.accept)
     box.rejected.connect(dialog.reject)
     return box
+
+
+def _understood(text: str) -> str:
+    """What typed readings are read as, or why they cannot be read."""
+    if not text.strip():
+        return ""
+    try:
+        return describe_readings(parse_readings(text))
+    except ValueError as exc:
+        return str(exc)
 
 
 class _CommonFields:
@@ -129,12 +128,20 @@ class MeasurementDialog(QDialog, _CommonFields):
         self.readings = QLineEdit()
         self.readings.setPlaceholderText("17.47692  (repeats separated by spaces)")
         form.insertRow(2, "Readings", self.readings)
+        self.understood = QLabel("")
+        self.understood.setWordWrap(True)
+        form.insertRow(3, "", self.understood)
+        self.readings.textChanged.connect(self._show_understood)
         self.error = QLabel("")
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.error)
         layout.addWidget(_buttons(self))
         self.result_value: MeasurementInput | None = None
+
+    def _show_understood(self, text: str) -> None:
+        """Say what the readings were read as, before anything is saved."""
+        self.understood.setText(_understood(text))
 
     def accept(self) -> None:
         """Check the readings before closing."""
@@ -154,22 +161,34 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         self.setWindowTitle("Weighing session")
         form = QFormLayout()
         self.build(form)
-        self.table = QTableWidget(len(specimens), 2)
-        self.table.setHorizontalHeaderLabels(["Specimen", "Readings (blank: skip)"])
+        self.table = QTableWidget(len(specimens), 3)
+        self.table.setHorizontalHeaderLabels(["Specimen", "Readings (blank: skip)", "Read as"])
         for row, sid in enumerate(specimens):
             self.table.setItem(row, 0, QTableWidgetItem(sid))
             self.table.setItem(row, 1, QTableWidgetItem(""))
+            shown = QTableWidgetItem("")
+            shown.setFlags(shown.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.table.setItem(row, 2, shown)
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.itemChanged.connect(self._show_understood)
         self.error = QLabel("")
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.error)
         layout.addWidget(_buttons(self))
-        self.resize(520, 600)
+        self.resize(640, 600)
         self.result_value: tuple[MeasurementInput, list[tuple[str, tuple[float, ...]]]] | None = (
             None
         )
+
+    def _show_understood(self, item: QTableWidgetItem) -> None:
+        """Fill the row's "Read as" cell when its readings change."""
+        if item.column() != 1:
+            return
+        shown = self.table.item(item.row(), 2)
+        if shown is not None:
+            shown.setText(_understood(item.text()) if item.text().strip() else "")
 
     def accept(self) -> None:
         """Collect the filled rows."""
