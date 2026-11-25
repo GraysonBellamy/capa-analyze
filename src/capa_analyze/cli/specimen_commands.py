@@ -9,8 +9,9 @@ from typing import Annotated, Any
 
 import typer
 
+from capa_analyze.app.processing import DEFAULT_DATABASE
 from capa_analyze.app.settings import Settings, user_name
-from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.core.errors import CapaAnalyzeError, SpecimenError
 from capa_analyze.export.specimens_excel import export_specimens
 from capa_analyze.specimens import SpecimenDatabase
 from capa_analyze.specimens.entries import MeasurementEntry
@@ -34,13 +35,18 @@ def _fail(exc: Exception) -> typer.Exit:
 
 
 def _db(path: Path | None) -> SpecimenDatabase:
-    chosen = path or Settings().specimen_database()
+    if path is not None:
+        return SpecimenDatabase.open(path)
+    chosen = Settings().specimen_database()
     if chosen is None:
         raise CapaAnalyzeError(
             "No specimen database given. Use --db, or set a default with "
             '"capa-analyze specimens use FOLDER".'
         )
-    return SpecimenDatabase.open(chosen)
+    try:
+        return SpecimenDatabase.open(chosen)
+    except SpecimenError as exc:
+        raise SpecimenError(f"{DEFAULT_DATABASE} cannot be used. {exc}") from exc
 
 
 @specimens_app.command("init")

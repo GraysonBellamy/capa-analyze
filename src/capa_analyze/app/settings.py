@@ -27,6 +27,11 @@ def user_name() -> str:
         return os.environ.get("USERNAME") or os.environ.get("USER") or "unknown"
 
 
+def _full(path: Path | str) -> Path:
+    """An absolute path; a relative one is taken from the current folder."""
+    return Path(path).expanduser().absolute()
+
+
 @dataclass
 class Settings:
     """User folders and preferences.
@@ -56,9 +61,12 @@ class Settings:
         return Path(value) if isinstance(value, str) and value else None
 
     def set_specimen_database(self, path: Path | None) -> None:
-        """Remember (or forget, with None) the default specimen database."""
+        """Remember (or forget, with None) the default specimen database.
+
+        The full path is kept, so the default works from any folder.
+        """
         prefs = self._prefs()
-        prefs["specimen_database"] = None if path is None else str(path)
+        prefs["specimen_database"] = None if path is None else str(_full(path))
         try:
             self.data_dir.mkdir(parents=True, exist_ok=True)
             self._prefs_file.write_text(json.dumps(prefs, indent=2))

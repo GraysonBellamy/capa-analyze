@@ -399,8 +399,8 @@ class Project:
         return self.recipe_path
 
     def set_specimen_database(self, path: Path | None) -> None:
-        """Name the specimen database this project uses (None to clear)."""
-        value = None if path is None else str(path)
+        """Name the specimen database this project uses (None to clear); its full path is kept."""
+        value = None if path is None else str(Path(path).expanduser().absolute())
         if self.config.specimen_database == value:
             return
         self.config = self.config.model_copy(update={"specimen_database": value})

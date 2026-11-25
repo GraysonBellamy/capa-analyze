@@ -160,3 +160,31 @@ def test_specimens_commands(tmp_path: Path) -> None:
     entries = list(book["Entries"].iter_rows(values_only=True))
     assert any(r[5] == "diameter" and r[8] == pytest.approx(69.05) for r in entries[1:])
     assert (tmp_path / "specimens.xlsx.provenance.json").is_file()
+
+
+def test_the_default_specimen_database_works_from_any_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from capa_analyze.app.settings import Settings
+    from capa_analyze.cli import specimen_commands
+
+    settings = Settings(tmp_path / "data", tmp_path / "cache")
+    monkeypatch.setattr(specimen_commands, "Settings", lambda: settings)
+    monkeypatch.chdir(tmp_path)
+    _ok(["specimens", "init", "specdb"])
+    assert settings.specimen_database() == tmp_path / "specdb"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+    _ok(["specimens", "list"])
+    # A default that is no longer a database says where the path came from.
+    settings.set_specimen_database(elsewhere)
+    result = runner.invoke(app, ["specimens", "list"])
+    assert result.exit_code == 2
+    assert "Your default specimen database" in result.output
+    assert "specimens use" in result.output
+    from capa_analyze.app import processing
+    from capa_analyze.core.errors import SpecimenError
+
+    with pytest.raises(SpecimenError, match="Your default specimen database"):
+        processing.specimen_database(settings=settings)
