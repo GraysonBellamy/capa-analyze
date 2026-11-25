@@ -62,6 +62,8 @@ def test_overlay_average_leave_out(window: tuple[MainWindow, Project, list[str]]
     # The mean is drawn with its band (two edges and the fill).
     assert len(compare.plot_items["mlr"].listDataItems()) >= 4
     assert compare.table.rowCount() == 3 + 3  # three runs, mean, sd, n
+    assert compare.table.editTriggers() == compare.table.EditTrigger.NoEditTriggers
+    assert win.exports.preview.editTriggers() == compare.table.EditTrigger.NoEditTriggers
     assert compare.table.item(0, 0).text() == runs[0]  # type: ignore[union-attr]
 
     compare.select("run", GROUP, runs[1])

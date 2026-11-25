@@ -56,7 +56,7 @@ from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
 from capa_analyze.gui.widgets.image_view import IrImageView
-from capa_analyze.gui.widgets.plot_pane import style_plot
+from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 from capa_analyze.methods.filters import STEPS
 
@@ -103,6 +103,12 @@ def _plot(left: str, bottom: str = "Exposure time (s)") -> pg.PlotWidget:
     widget = pg.PlotWidget()
     style_plot(widget.getPlotItem(), left, bottom)
     return widget
+
+
+def _angle(theta_rad: float) -> str:
+    """Degrees to one decimal, never "-0.0"."""
+    text = f"{math.degrees(theta_rad):.1f}"
+    return "0.0" if text == "-0.0" else text
 
 
 def _budget_key(budget_colours: dict[str, int] = BUDGET_COLOURS) -> str:
@@ -173,6 +179,7 @@ class IrWorkspace(QWidget):
         self.curve = _plot("Emissivity", bottom="Temperature (K)")
         self.signal.setXLink(self.temperature)
         self.budget.setXLink(self.temperature)
+        label_bottom_only([w.getPlotItem() for w in (self.temperature, self.signal, self.budget)])
         # The shared time cursor, on exposure time here.
         self.time_cursor = TimeCursor(label="exposure {value:.1f} s", parent=self)
         for widget in (self.temperature, self.signal, self.budget):
@@ -550,7 +557,7 @@ class IrWorkspace(QWidget):
         else:
             text = (
                 f"Region ({r.region_state()}): centre ({roi.cx:.1f}, {roi.cy:.1f}) px, "
-                f"axes {roi.a:.1f} × {roi.b:.1f} px, {math.degrees(roi.theta_rad):.1f}°."
+                f"axes {roi.a:.1f} × {roi.b:.1f} px, {_angle(roi.theta_rad)}°."
             )
         self.region_label.setText(text)
         self.detect_button.setEnabled(source in ("edited", "saved"))

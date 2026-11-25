@@ -140,9 +140,19 @@ def test_smoothing_settings_and_show_menu(
     mass.layer_actions["comparison"].setChecked(True)
     fd_x, _ = _data(mass.fd_curve)
     assert fd_x is not None and fd_x.size > 0
+    # The marks are offered by a visible Show button, not only on right-click.
+    menu = mass.show_button.menu()
+    assert menu is not None and mass.layer_actions["raw"] in menu.actions()
+    # The record as recorded does not set the scale: its spikes would flatten the curve.
+    mass.mass_plot.enableAutoRange()
+    before = mass.mass_plot.getViewBox().childrenBounds()[1]
     mass.layer_actions["raw"].setChecked(True)
     raw_x, _ = _data(mass.raw_curve)
     assert raw_x is not None and raw_x.size > 0
+    assert mass.mass_plot.getViewBox().childrenBounds()[1] == before
+    # Only the lowest plot repeats no "Run time (s)".
+    shown = [p.getAxis("bottom").label.isVisible() for p in (mass.mass_plot, mass.mlr_plot)]
+    assert shown == [False, True]
     mass.layer_actions["band"].setChecked(True)
     assert _data(mass.lower_curve)[0] is not None
 
@@ -248,7 +258,7 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     assert base is not None and 0.0 < base[0] < base[1]
     assert mass.start_box.isEnabled() and mass.start_box.value() == pytest.approx(base[0], abs=0.01)
     assert mass.window_region.isVisible() and "contact switch" in mass.window_state.text()
-    x, _ = _data(mass.raw_curve)
+    x, _ = _data(mass.sample_curve)
     assert x is not None and x.size > 100  # the balance record, to place the window on
 
     # A start after the end is refused at the box and not recorded.

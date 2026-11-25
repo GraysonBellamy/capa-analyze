@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
-from capa_analyze.gui.widgets.plot_pane import style_plot
+from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 
 ROLE = Qt.ItemDataRole.UserRole
 
@@ -79,7 +79,9 @@ class CompareWorkspace(QWidget):
             else:
                 plot.setXLink(first)
             self.plot_items[key] = plot
+        label_bottom_only(list(self.plot_items.values()))
         self.table = QTableWidget()
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)  # a read-out
         right = QSplitter(Qt.Orientation.Vertical)
         right.addWidget(self.plots)
         right.addWidget(self.table)

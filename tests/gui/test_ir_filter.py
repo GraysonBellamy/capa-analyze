@@ -172,3 +172,9 @@ def test_a_number_box_keeps_to_the_setting_limits(qtbot: QtBot) -> None:
     # A saved value outside the limits is shown as it is, not clamped.
     number.set(3000.0)
     assert number.box.value() == 3000.0
+
+
+def test_a_flat_angle_never_reads_minus_zero() -> None:
+    from capa_analyze.gui.workspaces.ir import _angle
+
+    assert _angle(-1e-6) == "0.0" and _angle(0.5) == "28.6"

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.run import RunModel
-from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
+from capa_analyze.gui.widgets.plot_pane import label_bottom_only, peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 TEMPERATURE_UNITS = {"degC", "K"}
@@ -177,4 +177,5 @@ class ChannelsWorkspace(QWidget):
                 plot.plot(x, y, pen=colours.series_pen(slots[name], width=1), name=name)
             self.plot_items[unit] = plot
             self.time_cursor.attach(plot)
+        label_bottom_only(list(self.plot_items.values()))
         self.time_cursor.set(self.model.cursor_s)

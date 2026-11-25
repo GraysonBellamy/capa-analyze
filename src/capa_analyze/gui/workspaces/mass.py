@@ -3,8 +3,8 @@
 Three plots on run time, linked to each other: the mass (balance samples in
 the window, shifted to the dry mass, and the smoothed mass with its band), the
 residuals, and the mass loss rate with its band. The exposure window is a
-shaded region on the mass plot that can be dragged. A right-click **Show**
-menu adds the optional marks: the balance record as recorded (shifted the same
+shaded region on the mass plot that can be dragged. The **Show** button above
+the plots (the same menu is on right-click) adds the optional marks: the balance record as recorded (shifted the same
 way, spikes included), the contact closure, the method steps, the mass band
 and a finite-difference comparison of the rate.
 
@@ -47,7 +47,12 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
 from capa_analyze.gui.viewmodels.run import RunModel
-from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
+from capa_analyze.gui.widgets.plot_pane import (
+    label_bottom_only,
+    peak_decimate,
+    show_button,
+    style_plot,
+)
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 _RAW_PEN = pg.mkPen("#9a9a9a", width=1)  # mid grey: quiet on a light or a dark plot
@@ -122,6 +127,7 @@ class MassWorkspace(QWidget):
         self.mlr_plot = self.mlr_widget.getPlotItem()
         self.residual_plot.setXLink(self.mass_plot)
         self.mlr_plot.setXLink(self.mass_plot)
+        label_bottom_only([self.mass_plot, self.residual_plot, self.mlr_plot])
 
         blue, green = colours.series(colours.BLUE), colours.series(colours.GREEN)
         orange, violet = colours.series(colours.ORANGE), colours.series(colours.VIOLET)
@@ -130,7 +136,10 @@ class MassWorkspace(QWidget):
         self.smooth_curve = self.mass_plot.plot(pen=pg.mkPen(blue, width=2))
         self.lower_curve = self.mass_plot.plot(pen=band)
         self.upper_curve = self.mass_plot.plot(pen=band)
-        self.raw_curve = self.mass_plot.plot(pen=pg.mkPen(violet, width=1))
+        # The record as recorded keeps its spikes; it must not set the scale (they reach
+        # hundreds of grams and would flatten the curve), so it is left out of the range.
+        self.raw_curve = pg.PlotDataItem(pen=pg.mkPen(violet, width=1))
+        self.mass_plot.addItem(self.raw_curve, ignoreBounds=True)
         self.residual_curve = self.residual_plot.plot(pen=_RAW_PEN)
         self.mlr_curve = self.mlr_plot.plot(pen=pg.mkPen(green, width=2))
         self.mlr_lower = self.mlr_plot.plot(pen=pg.mkPen(None))
@@ -175,11 +184,16 @@ class MassWorkspace(QWidget):
         plots_layout.addWidget(self.mlr_widget, 3)
         key = QLabel(
             "Blue: smoothed mass. Shaded blue: the exposure window; drag its edges, then Apply "
-            "above the tabs. Green: mass loss rate and its band. Right-click a plot for more "
-            "marks."
+            "above the tabs. Green: mass loss rate and its band. Show, above the plots, adds "
+            "more marks."
         )
         key.setWordWrap(True)
         key.setStyleSheet("color: palette(placeholder-text);")
+        self.show_button = show_button(list(self.layer_actions.values()), self)
+        top = QHBoxLayout()
+        top.addStretch(1)
+        top.addWidget(self.show_button)
+        plots_layout.insertLayout(0, top)
         plots_layout.addWidget(key)
 
         self._build_side()
@@ -477,7 +491,7 @@ class MassWorkspace(QWidget):
             return
         t_ns, grams, spikes = record
         keep = ~spikes  # balance spikes would set the scale and flatten the record
-        self.raw_curve.setData(*peak_decimate(t_ns[keep] / 1e9, grams[keep]))
+        self.sample_curve.setData(*peak_decimate(t_ns[keep] / 1e9, grams[keep]))
         self.window_region.blockSignals(True)
         self.window_region.setRegion(expected[:2])
         self.window_region.blockSignals(False)

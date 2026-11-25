@@ -80,6 +80,7 @@ class ExportWorkspace(QWidget):
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.preview = QTableWidget(0, len(COLUMNS))
+        self.preview.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)  # a read-out
         self.preview.setHorizontalHeaderLabels(list(COLUMNS))
         self.preview.verticalHeader().setVisible(False)
 

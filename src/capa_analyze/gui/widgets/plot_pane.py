@@ -6,8 +6,8 @@ temperature) appear below it once the run is processed. They share the x axis
 (run seconds, from 0 to the end of the run) and the run's shared time cursor,
 on all three plots, which marks the IR frame in view.
 
-What else is drawn is up to the user: right-click a plot and use the **Show**
-menu. The layers are the method steps, the contact-switch closure, the balance
+What else is drawn is up to the user: the **Show** button above the plots (the
+same menu is on right-click). The layers are the method steps, the contact-switch closure, the balance
 spikes (samples the production despike rule drops; hidden by default, values
 unchanged) and the IR clock gaps (hidden by default). The region curve always
 breaks where IR frames are missing. Choices last for the whole session.
@@ -29,7 +29,7 @@ import pyqtgraph as pg
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from capa_analyze.core.frames import CLOCK_GAP_NS, ClockGap
 from capa_analyze.core.windows import Window
@@ -68,7 +68,8 @@ TEMPERATURE_TITLE = "Back-face temperature of the accepted result"
 
 KEY = (
     "The dark vertical line is the time of the IR frame shown; drag it to move through the "
-    "run. "
+    "run. Show, above the plots, adds or hides the method steps, the contact closure, "
+    "balance spikes and IR clock gaps."
     "Right-click a plot to show or hide method steps, the contact closure, balance spikes "
     "and IR clock gaps."
 )
@@ -131,6 +132,26 @@ def style_plot(plot: pg.PlotItem, left: str, bottom: str | None = "Run time (s)"
         plot.getAxis(side).enableAutoSIPrefix(False)
 
 
+def label_bottom_only(plots: Sequence[pg.PlotItem]) -> None:
+    """Stacked plots on one time axis, top to bottom: only the lowest carries the axis
+    title, rather than every plot repeating it."""
+    for plot in plots:
+        plot.getAxis("bottom").showLabel(plot is plots[-1])
+
+
+def show_button(actions: Sequence[QAction], parent: QWidget) -> QToolButton:
+    """A "Show" button above the plots for the optional marks (also on right-click)."""
+    button = QToolButton(parent)
+    button.setText("Show")
+    button.setToolTip("Choose which optional marks the plots show")
+    button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+    menu = QMenu(button)
+    for action in actions:
+        menu.addAction(action)
+    button.setMenu(menu)
+    return button
+
+
 def _plot(left: str) -> pg.PlotWidget:
     widget = pg.PlotWidget()
     plot = widget.getPlotItem()
@@ -191,8 +212,13 @@ class TimePlots(QWidget):
         self.key = QLabel(KEY)
         self.key.setWordWrap(True)
         self.key.setStyleSheet("color: palette(placeholder-text);")
+        self.show_button = show_button(list(self.layer_actions.values()), self)
+        top = QHBoxLayout()
+        top.addStretch(1)
+        top.addWidget(self.show_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.addLayout(top)
         layout.addWidget(self.mass_widget, 3)
         layout.addWidget(self.mlr_widget, 2)
         layout.addWidget(self.result_widget, 2)
@@ -227,6 +253,7 @@ class TimePlots(QWidget):
         self.result_widget.hide()
         self.mlr_curve.setData([], [])
         self.mlr_widget.hide()
+        self._label_bottom()
         for plot, item, _ in self._decorations:
             plot.removeItem(item)
         self._decorations = []
@@ -323,15 +350,24 @@ class TimePlots(QWidget):
         x, y = broken_at_gaps(t_ns / 1e9, values, CLOCK_GAP_NS / 1e9)
         self.result_curve.setData(x, y, connect="finite", skipFiniteCheck=False)
         self.result_widget.setVisible(x.size > 0)
+        self._label_bottom()
 
     def set_mlr(self, run_s: NDArray[np.float64] | None, mlr: NDArray[np.float64] | None) -> None:
         """Show the accepted mass loss rate against run time, or hide the plot (None)."""
         if run_s is None or mlr is None or run_s.size == 0:
             self.mlr_curve.setData([], [])
             self.mlr_widget.hide()
-            return
-        self.mlr_curve.setData(run_s, mlr)
-        self.mlr_widget.show()
+        else:
+            self.mlr_curve.setData(run_s, mlr)
+            self.mlr_widget.show()
+        self._label_bottom()
+
+    def _label_bottom(self) -> None:
+        """Only the lowest plot shown carries "Run time (s)"."""
+        widgets = (self.mass_widget, self.mlr_widget, self.result_widget)
+        shown = [w for w in widgets if not w.isHidden()]
+        for w in widgets:
+            w.getPlotItem().getAxis("bottom").showLabel(bool(shown) and w is shown[-1])
 
     # Cursor
 
