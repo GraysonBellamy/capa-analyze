@@ -299,7 +299,11 @@ class SpecimensWorkspace(QWidget):
         if report is not None:
             text = f"{len(report.written)} entries written, {len(report.skipped)} already there."
             if report.problems:
-                text += "\n\nTo check:\n" + "\n".join(report.problems[:20])
+                shown = report.problems[:20]
+                more = len(report.problems) - len(shown)
+                text += "\n\nTo check:\n" + "\n".join(shown)
+                if more:
+                    text += f"\n… and {more} more."
             self.show_info("Import done", text)
 
     def request_register(self) -> None:

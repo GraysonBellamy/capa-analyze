@@ -41,6 +41,11 @@ from capa_analyze.gui.widgets.hint import make_hint
 from capa_analyze.gui.widgets.plot_pane import TimePlots
 
 _SEVERITY = {"info": 0, "warning": 1, "error": 2}
+PROCESS_TIP = (
+    "Process the run: mass, mass loss rate and back-face temperature, with the detected "
+    "exposure window and region unless they were set by hand, and with any changes listed "
+    "above the tabs"
+)
 
 
 class ReviewWorkspace(QWidget):
@@ -103,11 +108,7 @@ class ReviewWorkspace(QWidget):
         box_layout.addWidget(self.result_label)
 
         self.process_button = QPushButton("Process")
-        self.process_button.setToolTip(
-            "Process the run: mass, mass loss rate and back-face temperature, with the "
-            "detected exposure window and region unless they were set by hand, and with any "
-            "changes listed above the tabs"
-        )
+        self.process_button.setToolTip(PROCESS_TIP)
         self.process_button.setEnabled(False)
         self.process_button.clicked.connect(self.processRequested)
         self.export_button = QPushButton("Export…")
@@ -211,8 +212,11 @@ class ReviewWorkspace(QWidget):
         self.process_button.setText("Process this run again")
         self.process_button.setVisible(has_result)
         self.process_button.setEnabled(m.has_run and m.can_process() and not running)
-        if m.has_run and not m.can_process():
-            self.process_button.setToolTip("This bundle cannot be processed; see the banner.")
+        self.process_button.setToolTip(
+            "This bundle cannot be processed; see the banner."
+            if m.has_run and not m.can_process()
+            else PROCESS_TIP
+        )
         self.export_button.setEnabled(has_result and not running)
 
     def _job_started(self, title: str) -> None:

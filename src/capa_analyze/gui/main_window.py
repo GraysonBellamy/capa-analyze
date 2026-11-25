@@ -88,6 +88,7 @@ from capa_analyze.gui.widgets.ask import ask
 from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
 from capa_analyze.gui.widgets.job_panel import JobPanel
+from capa_analyze.gui.widgets.list_dialog import ListDialog
 from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
 from capa_analyze.gui.widgets.runs_panel import RunsPanel
 from capa_analyze.gui.widgets.welcome import WelcomePage, short_version
@@ -839,7 +840,7 @@ class MainWindow(QMainWindow):
         if lines:
             if summary.not_averaged:
                 lines += [f"{g} not averaged: {why}" for g, why in summary.not_averaged.items()]
-            self.show_error("Some runs were not processed", "\n".join(lines))
+            self.show_failures(lines)
 
     def ask_unapplied_changes(self, run_id: str, changes: list[str]) -> str | None:
         """The open run has changes not applied: ``"apply"``, ``"discard"`` or None (stay)."""
@@ -1039,6 +1040,17 @@ class MainWindow(QMainWindow):
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""
         QMessageBox.warning(self, title, message)
+
+    def show_failures(self, lines: list[str]) -> None:
+        """Several runs were not processed: one row each, in a list that scrolls."""
+        n = sum(1 for line in lines if " not averaged: " not in line)
+        ListDialog(
+            "Some runs were not processed",
+            f"{n} run{'s' if n != 1 else ''} were not processed or not accepted. Each line says "
+            "why; Copy puts them on the clipboard.",
+            lines,
+            self,
+        ).exec()
 
     # Jobs
 

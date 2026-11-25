@@ -24,3 +24,14 @@ def _quit_without_asking(monkeypatch: pytest.MonkeyPatch) -> None:
     A test that checks the question patches ``ask_quit_with_changes`` itself.
     """
     monkeypatch.setattr(MainWindow, "ask_quit_with_changes", lambda self, run_id, changes: True)
+
+
+@pytest.fixture(autouse=True)
+def _failures_as_errors(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The list of runs not processed goes through show_error, which tests capture,
+    rather than a dialog that would wait for a click."""
+    monkeypatch.setattr(
+        MainWindow,
+        "show_failures",
+        lambda self, lines: self.show_error("Some runs were not processed", "\n".join(lines)),
+    )

@@ -235,6 +235,7 @@ def test_process_and_export_leave_the_bundle_unchanged(
     exports.start_export()
     qtbot.waitUntil(lambda: not window.export_model.busy, timeout=WAIT_MS)
     qtbot.waitUntil(lambda: "Wrote" in exports.status.text(), timeout=10_000)
+    assert not exports.show_folder_button.isHidden()  # Show in folder, once written
     names = [p.name for p in out.iterdir()]
     assert any(n.endswith("_detailed.csv") for n in names) and any(
         n.endswith(".xlsx") for n in names

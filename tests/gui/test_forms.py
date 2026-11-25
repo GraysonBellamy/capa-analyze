@@ -122,3 +122,16 @@ def test_questions_and_forms_name_their_buttons(qtbot: QtBot) -> None:
         qtbot.addWidget(dialog)
         (box,) = dialog.findChildren(QDialogButtonBox)
         assert sorted(b.text() for b in box.buttons()) == sorted(["Cancel", text])
+
+
+def test_a_long_list_scrolls_and_copies(qtbot: QtBot) -> None:
+    from PySide6.QtGui import QGuiApplication
+
+    from capa_analyze.gui.widgets.list_dialog import ListDialog
+
+    lines = [f"RUN-{i}: the bundle cannot be read" for i in range(40)]
+    dialog = ListDialog("Some runs were not processed", "why", lines)
+    qtbot.addWidget(dialog)
+    assert dialog.list.count() == 40
+    dialog.copy()
+    assert QGuiApplication.clipboard().text().splitlines() == lines

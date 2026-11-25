@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from PySide6.QtCore import QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -90,9 +92,14 @@ class ExportWorkspace(QWidget):
         row.addWidget(self.folder, 1)
         row.addWidget(browse)
         form.addLayout(row)
+        self.show_folder_button = QPushButton("Show in folder")
+        self.show_folder_button.setToolTip("Open the folder the files were written into")
+        self.show_folder_button.clicked.connect(self.show_folder)
+        self.show_folder_button.hide()
         buttons = QHBoxLayout()
         buttons.addWidget(self.export_button)
         buttons.addWidget(self.cancel_button)
+        buttons.addWidget(self.show_folder_button)
         form.addLayout(buttons)
         form.addWidget(self.bar)
         form.addWidget(self.status)
@@ -309,6 +316,7 @@ class ExportWorkspace(QWidget):
         self.bar.setVisible(True)
         self.bar.setRange(0, 0)
         self.status.setText("Exporting…")
+        self.show_folder_button.hide()
 
     def _progress(self, done: object, total: object, message: str) -> None:
         if isinstance(done, int) and isinstance(total, int) and total > 0:
@@ -320,6 +328,11 @@ class ExportWorkspace(QWidget):
         self._stopped()
         shown = [f for f in files if not f.endswith(".provenance.json")]
         self.status.setText(f"Wrote {len(shown)} files into {self.folder.text()}.")
+        self.show_folder_button.show()
+
+    def show_folder(self) -> None:
+        """Open the export folder in the file manager."""
+        QDesktopServices.openUrl(QUrl.fromLocalFile(self.folder.text()))
 
     def _failed(self, message: str) -> None:
         self._stopped()
