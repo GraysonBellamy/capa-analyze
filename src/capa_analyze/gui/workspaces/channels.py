@@ -13,6 +13,7 @@ from collections import defaultdict
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QHBoxLayout,
@@ -131,6 +132,20 @@ class ChannelsWorkspace(QWidget):
             return "K" if self.kelvin.isChecked() else "°C"
         return unit
 
+    def _show_swatches(self) -> dict[str, int]:
+        """Each channel's colour, fixed by its place in the list (so ticking another does
+        not repaint it), shown beside each ticked name: the list is the legend."""
+        slots: dict[str, int] = {}
+        self.channel_list.blockSignals(True)
+        for i in range(self.channel_list.count()):
+            item = self.channel_list.item(i)
+            name = str(item.data(Qt.ItemDataRole.UserRole))
+            slots[name] = i
+            ticked = item.checkState() == Qt.CheckState.Checked
+            item.setIcon(colours.swatch(i) if ticked else QIcon())
+        self.channel_list.blockSignals(False)
+        return slots
+
     def redraw(self) -> None:
         """Draw the ticked channels, one plot per unit."""
         self.time_cursor.detach()
@@ -139,6 +154,7 @@ class ChannelsWorkspace(QWidget):
         run = self.model.session.run
         if run is None:
             return
+        slots = self._show_swatches()
         groups: dict[str, list[str]] = defaultdict(list)
         for name, unit in self.ticked():
             groups[self._shown_unit(unit)].append(name)
@@ -146,12 +162,11 @@ class ChannelsWorkspace(QWidget):
         for row, (unit, names) in enumerate(sorted(groups.items())):
             plot = self.plots.addPlot(row=row, col=0)
             style_plot(plot, axis_title(unit))
-            plot.addLegend(offset=(10, 5))
             if first is None:
                 first = plot
             else:
                 plot.setXLink(first)
-            for k, name in enumerate(names):
+            for name in names:
                 series = run.channel(name)
                 values = series.values
                 if series.unit == "degC" and self.kelvin.isChecked():
@@ -159,7 +174,7 @@ class ChannelsWorkspace(QWidget):
                 elif series.unit == "K" and not self.kelvin.isChecked():
                     values = values - 273.15
                 x, y = peak_decimate(series.t_ns / 1e9, values)
-                plot.plot(x, y, pen=colours.series_pen(k, width=1), name=name)
+                plot.plot(x, y, pen=colours.series_pen(slots[name], width=1), name=name)
             self.plot_items[unit] = plot
             self.time_cursor.attach(plot)
         self.time_cursor.set(self.model.cursor_s)

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QGuiApplication, QPalette
+from PySide6.QtGui import QColor, QGuiApplication, QIcon, QPainter, QPalette, QPixmap
 
 SERIES_LIGHT = (
     "#257de0",  # blue
@@ -66,6 +66,19 @@ def series_pen(index: int, width: float = 1.5) -> pg.QtGui.QPen:
     return pg.mkPen(series(index), width=width, style=series_style(index))
 
 
+def swatch(index: int) -> QIcon:
+    """A small picture of curve ``index``'s line, for the row that names it."""
+    pixmap = QPixmap(22, 12)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    pen = series_pen(index, width=3)
+    pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+    painter.setPen(pen)
+    painter.drawLine(1, 6, 21, 6)
+    painter.end()
+    return QIcon(pixmap)
+
+
 def surface() -> QColor:
     """The plot background: the window's base colour."""
     return _palette().color(QPalette.ColorRole.Base)
@@ -105,4 +118,5 @@ __all__ = [
     "series_pen",
     "series_style",
     "surface",
+    "swatch",
 ]

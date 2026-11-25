@@ -16,7 +16,7 @@ from typing import Any
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtGui import QBrush, QColor, QIcon
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
@@ -74,7 +74,6 @@ class CompareWorkspace(QWidget):
         for row, (key, label, _, _, _) in enumerate(QUANTITIES):
             plot = self.plots.addPlot(row=row, col=0)
             style_plot(plot, label, "Exposure time (s)")
-            plot.addLegend(offset=(10, 5))
             if first is None:
                 first = plot
             else:
@@ -170,6 +169,21 @@ class CompareWorkspace(QWidget):
         data: Any = item.data(0, ROLE)
         return (str(data[0]), str(data[1]), None if data[2] is None else str(data[2]))
 
+    def _show_swatches(self, slots: dict[tuple[str, str, str | None], int]) -> None:
+        """Each ticked row shows its curve's line: the plots need no legend over them."""
+        self.tree.blockSignals(True)
+        for item in self._rows():
+            key = self._key(item)
+            ticked = key in slots and item.checkState(0) == Qt.CheckState.Checked
+            item.setIcon(0, colours.swatch(slots[key]) if ticked else QIcon())
+        self.tree.blockSignals(False)
+
+    def colour_slots(self) -> dict[tuple[str, str, str | None], int]:
+        """Each row's place in the fixed colour order: its position in the list, so a
+        run keeps its colour whatever else is ticked."""
+        keys = [self._key(item) for item in self._rows() if self._key(item)[0] != "excluded"]
+        return {key: i for i, key in enumerate(keys)}
+
     def ticked(self) -> list[tuple[str, str, str | None]]:
         """``(kind, group, run)`` of every ticked row."""
         return [
@@ -208,7 +222,8 @@ class CompareWorkspace(QWidget):
         """Draw the ticked runs and group means."""
         for plot in self.plot_items.values():
             plot.clear()
-        colour = 0
+        slots = self.colour_slots()
+        self._show_swatches(slots)
         for kind, group, run in self.ticked():
             curve: Curve | None
             if kind == "group":
@@ -218,15 +233,13 @@ class CompareWorkspace(QWidget):
                 curve = self.model.run_curve(run)
             if curve is None:
                 continue
-            pen_colour = colours.series(colour)
-            colour += 1
+            slot = slots[(kind, group, run)]
+            pen_colour = colours.series(slot)
             for key, _, _, _, _ in QUANTITIES:
                 values = curve.values[key]
                 plot = self.plot_items[key]
                 width = 2.5 if curve.band is not None else 1.0
-                plot.plot(
-                    curve.time, values, pen=pg.mkPen(pen_colour, width=width), name=curve.label
-                )
+                plot.plot(curve.time, values, pen=colours.series_pen(slot, width), name=curve.label)
                 if curve.band is not None:
                     band = curve.band[key]
                     lower = pg.PlotDataItem(curve.time, values - band, pen=None)

@@ -39,6 +39,21 @@ def test_overlay_average_leave_out(window: tuple[MainWindow, Project, list[str]]
     ticked = compare.ticked()
     assert ("group", GROUP, None) in ticked and len(ticked) == 4
     assert len(compare.plot_items["mass"].listDataItems()) == 3
+    # Each run keeps its colour whatever else is ticked, shown beside its name; no
+    # legend covers the curves.
+    pens = {
+        i.name(): i.opts["pen"].color().name() for i in compare.plot_items["mass"].listDataItems()
+    }
+    compare.set_ticked([("run", GROUP, runs[2])])
+    compare.redraw()
+    (only,) = compare.plot_items["mass"].listDataItems()
+    assert only.opts["pen"].color().name() == pens[only.name()]
+    assert all(plot.legend is None for plot in compare.plot_items.values())
+    rows = {compare._key(item): item for item in compare._rows()}
+    assert not rows[("run", GROUP, runs[2])].icon(0).isNull()
+    assert rows[("run", GROUP, runs[0])].icon(0).isNull()
+    compare.set_ticked(ticked)
+    compare.redraw()
 
     compare.select("group", GROUP)
     assert compare.table.rowCount() == 0  # no statistics before an average
