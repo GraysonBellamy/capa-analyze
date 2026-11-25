@@ -1,119 +1,80 @@
 ---
-description: How to install capa-analyze on a lab PC, for development, or without the desktop application.
+description: How a lab member installs CAPA Analyzer on a lab PC, what success looks like, what to do if the install stops, and how to upgrade or uninstall.
 ---
 
-# Installation
+# Install on a lab PC
 
-## For development
+CAPA Analyzer installs for you alone. It needs no administrator rights, puts
+a shortcut on the desktop and in the Start menu, and works without a network
+once installed. To install it from a copy of the code instead, see the
+[developer guide](developer/index.md#install-from-a-checkout).
 
-Requires [uv](https://docs.astral.sh/uv/). uv fetches a suitable Python
-(3.12 or 3.13) if the machine has none.
+## What you need
 
-```sh
-git clone https://github.com/GraysonBellamy/capa-analyze
-cd capa-analyze
-uv sync --group dev --extra gui
-```
+- **The install folder.** Its name says the version, such as
+  `capa-analyze-0.1.0-lab-install`. Ask whoever looks after CAPA Analyzer in
+  your lab for the install folder.
+- **Internet access the first time,** to fetch uv (the installer's helper) and
+  Python. A PC without internet needs `uv.exe` (version 0.13.6) in the install
+  folder and Python 3.13 already installed for you.
 
-The development groups include the GUI, video and Excel packages, so every
-test runs.
+## Install
 
-Check the install:
+1. Copy the whole install folder to your computer, for example to
+   Documents.
+2. Open it and double-click **Install CAPA Analyzer.cmd**. Do not choose "Run
+   as administrator".
+3. A window shows each step. It takes a few minutes. When it says **Done**,
+   press a key to close it.
 
-```sh
-uv run capa-analyze doctor
-uv run capa-analyze gui
-```
+## What success looks like
 
-`doctor` prints the version, the Python in use and which optional features
-are installed. `gui` opens the CAPA Analyzer window; `gui <bundle>` opens it on
-a run.
+- The window ends with "Done … Start CAPA Analyzer from the desktop shortcut
+  or the Start menu." in green.
+- **CAPA Analyzer** is on the desktop and in the Start menu.
+- The last check (`capa-analyze doctor`) lists the version and each optional
+  feature. `jpegls` shows as not installed. That is expected: it is needed only
+  to read IR files recorded with Atlas compression on. If you need it, ask for
+  an install folder built with it.
+- For the [command line](command-line/index.md), open a **new** PowerShell
+  window (one opened before the install does not know the command yet) and
+  type `capa-analyze --help`.
 
-Look at a bundle from the command line:
+## If the install stops
 
-```sh
-uv run capa-analyze inspect <bundle>          # facts, channels, windows, IR frames, health
-uv run capa-analyze inspect <bundle> --json   # the same for scripts
-uv run capa-analyze verify <bundle>           # check the seal; --full also hashes the video
-```
+The window says **STOPPED** and why, and gives the path of its log, a file in
+`%LOCALAPPDATA%\capa-analyze`.
 
-Neither command writes anything inside the bundle. `inspect` keeps the IR
-frame index in your user cache folder so the next look is instant.
-
-Process runs and export the results (results live in a project folder):
-
-```sh
-uv run capa-analyze specimens init ~/capa-specimens           # once: the lab's specimen database
-uv run capa-analyze specimens import .../red_oak/specimens.toml
-uv run capa-analyze specimens import .../red_oak/samples.xlsx --material "Red Oak"
-uv run capa-analyze project init ~/capa-analysis                               # once: the folder results go in
-uv run capa-analyze process <bundle> --project ~/capa-analysis                # fraction-table background
-uv run capa-analyze inputs import-band-tables ~/capa-analysis <folder of .npz>  # one table per run
-uv run capa-analyze process <bundle> --project ~/capa-analysis                # now with its band table
-uv run capa-analyze export <bundle> --project ~/capa-analysis                 # results as Excel and CSV
-```
-
-## Optional features
-
-| Extra | Adds | Install |
+| The window says | Why | What to do |
 |---|---|---|
-| `gui` | the desktop application and the visible video (PyAV) | `capa-analyze[gui]` |
-| `excel` | Excel export and the workbook importer | `capa-analyze[excel]` |
-| `plots` | figures (PDF, PNG) and reports | `capa-analyze[plots]` |
-| `jpegls` | reading IR files recorded with Atlas compression on (raw counts only until such a recording has been qualified) | `capa-analyze[jpegls]` |
-| `app` | gui + plots + excel: what a lab PC needs | `capa-analyze[app]` |
+| "… is missing. Copy the whole install folder again." | Only part of the folder was copied. | Copy the whole folder again and run the installer again. |
+| "… wheel(s) are missing or damaged." | A file was damaged in the copy. | The same. |
+| "This window runs with administrator rights." | The installer was started with "Run as administrator". | Press Enter to stop, then double-click **Install CAPA Analyzer.cmd** without it. |
+| "uv could not be downloaded" | No internet, and the folder has no `uv.exe`. | Connect to the internet and run the installer again. |
+| "Python 3.13 could not be installed." | No internet the first time. | Connect and run the installer again. |
+| "CAPA Analyzer is open." | The program is running and holds its files. | Close it, then run the installer again. |
+| "uv could not install capa-analyze." | Usually CAPA Analyzer was open. | Close it and run the installer again. If it stops again, see below. |
+| "running scripts is disabled on this system" | The `.ps1` script was started directly. | Double-click **Install CAPA Analyzer.cmd** instead. |
 
-The first processing of a 45 min run reads its 15 GB IR file twice and runs
-the 800-draw Monte Carlo for the temperature band: about 5 to 10 minutes on
-4 threads and 1 GB of memory on a recent laptop. The job says so before
-it starts; the IR overview, frame counts and IR solution are
-stored and reused while their inputs are unchanged. The thread count is the
-preference `ir_threads` (by default half the processors, at most 4).
+For anything else, send the log to whoever looks after CAPA Analyzer in the
+lab, or [open an issue](https://github.com/GraysonBellamy/capa-analyze/issues)
+with the log attached.
 
-## Without the desktop application
+## Upgrade
 
-The command line and the Python package work without Qt. `--no-dev` leaves
-out the development tools, which include Qt for the GUI tests:
+Run a newer install folder's **Install CAPA Analyzer.cmd** the same way. It
+replaces the program only. Your projects, the specimen database, your settings
+and the shortcuts are kept. Running an older folder's installer is also how to
+go back to an earlier version.
 
-```sh
-uv sync --no-dev
-uv run --no-dev capa-analyze doctor
-```
+## Uninstall
 
-`doctor` then reports the `gui` feature as not installed and names the command
-that adds it.
+1. Close CAPA Analyzer.
+2. Open PowerShell and type `uv tool uninstall capa-analyze`.
+3. Delete the **CAPA Analyzer** shortcut from the desktop, and from
+   `%APPDATA%\Microsoft\Windows\Start Menu\Programs`.
+4. To remove your settings, caches and install logs as well, delete the folder
+   `%LOCALAPPDATA%\capa-analyze`.
 
-## On lab PCs
-
-A lab PC gets a per-user install: no administrator rights, a desktop
-shortcut, and no network needed once installed.
-
-On a development machine with uv and internet, build the install folder:
-
-```sh
-git tag -a v0.1.0 -m "v0.1.0"                     # so the wheel has a clean version number
-tools/installer/build-wheelhouse.sh dist/lab-install
-```
-
-The folder holds capa-analyze and every dependency as Windows wheels pinned
-to `uv.lock`, their hashes (`SHA256SUMS.txt`) and the install script. Copy it
-to the lab PC, on a USB stick or the lab share.
-
-On the lab PC, as the person who will use it (not "Run as administrator"),
-open PowerShell and run:
-
-```powershell
-cd "C:\Users\<you>\Documents\lab-install"
-powershell -ExecutionPolicy Bypass -File .\install-capa-analyze.ps1
-```
-
-The script checks every wheel against its hash, installs uv and Python for
-the user if they are missing, installs `capa-analyze[app]` from the folder
-only, puts a **CAPA Analyzer** shortcut on the desktop and runs `doctor`. It
-prints where its log is.
-
-A PC without internet needs `uv.exe` (version 0.13.6, as in the script) in the
-folder and Python 3.13 already installed for the user.
-
-Running the script again with another version's folder replaces the install;
-that is also how to go back to an earlier version.
+Projects and the specimen database are folders you chose. Uninstalling never
+touches them. uv and Python stay, as other programs may use them.

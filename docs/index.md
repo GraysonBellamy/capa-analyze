@@ -23,7 +23,7 @@ command line and the Python package.
 
 | Page | For |
 |---|---|
-| [Installation](installation.md) | installing on a lab PC or for development |
+| [Install on a lab PC](installation.md) | installing CAPA Analyzer on a lab PC |
 | [Changelog](reference/changelog.md) | what has changed |
 | [Developer guide](developer/index.md) | setup, checks, where code goes |
 

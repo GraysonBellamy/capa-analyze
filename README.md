@@ -20,7 +20,7 @@ command line and the Python package.
 
 | Read this | For |
 |---|---|
-| [Installation](docs/installation.md) | installing on a lab PC or for development |
+| [Install on a lab PC](docs/installation.md) | installing CAPA Analyzer on a lab PC |
 | [Changelog](CHANGELOG.md) | what has changed |
 | [Developer guide](docs/developer/index.md) | setup, checks, where code goes |
 
@@ -61,7 +61,8 @@ uv run pytest
 ```
 
 Lab PCs get a per-user install from a locked set of wheels; see
-[Installation](docs/installation.md#on-lab-pcs).
+[Install on a lab PC](docs/installation.md) and, for building that folder,
+the [developer guide](docs/developer/index.md#the-install-folder-for-lab-pcs).
 
 ## Relation to other repositories
 

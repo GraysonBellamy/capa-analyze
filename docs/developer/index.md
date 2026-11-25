@@ -6,17 +6,53 @@ description: Developer guide for capa-analyze. Setup, the five checks, where cod
 
 This page is the working manual: how to set up, what must pass, and where a piece of code belongs.
 
-## Setup
+## Install from a checkout
+
+Requires [uv](https://docs.astral.sh/uv/). uv fetches a suitable Python
+(3.12 or 3.13) if the machine has none.
 
 ```sh
+git clone https://github.com/GraysonBellamy/capa-analyze
+cd capa-analyze
 uv sync --group dev --extra gui
 uv run pre-commit install
+uv run capa-analyze doctor
+uv run capa-analyze gui
 ```
 
-The hook runs on every commit: formatting, lint, the layer rules and mypy,
-the same as CI. Only the tests are left for you to run.
+The development groups include the GUI, video and Excel packages, so every
+test runs. The hook runs on every commit: formatting, lint, the layer rules
+and mypy, the same as CI. Only the tests are left for you to run.
+
+`doctor` prints the version, the Python in use and which optional features
+are installed. `gui` opens the CAPA Analyzer window; `gui <bundle>` opens it on
+a run. In a checkout every command of the [command line](../command-line/index.md)
+starts with `uv run`.
 
 Add `--group docs` to build this site locally with `uv run zensical serve`.
+
+### Optional features
+
+| Extra | Adds | Install |
+|---|---|---|
+| `gui` | the desktop application and the visible video (PyAV) | `capa-analyze[gui]` |
+| `excel` | Excel export and the workbook importer | `capa-analyze[excel]` |
+| `plots` | figures (PDF, PNG) and reports | `capa-analyze[plots]` |
+| `jpegls` | reading IR files recorded with Atlas compression on (raw counts only until such a recording has been qualified) | `capa-analyze[jpegls]` |
+| `app` | gui + plots + excel: what a lab PC gets | `capa-analyze[app]` |
+
+### Without the desktop application
+
+The command line and the Python package work without Qt. `--no-dev` leaves
+out the development tools, which include Qt for the GUI tests:
+
+```sh
+uv sync --no-dev
+uv run --no-dev capa-analyze doctor
+```
+
+`doctor` then reports the `gui` feature as not installed and names the command
+that adds it.
 
 ## The five checks
 
@@ -165,6 +201,24 @@ edit.
 3. Publish a GitHub release for the tag. The
    [release workflow](https://github.com/GraysonBellamy/capa-analyze/blob/main/.github/workflows/release.yml)
    builds the wheel and sdist, checks them, and attaches them to the release.
+4. Build the install folder for lab PCs (below) and put it on the lab share.
+
+### The install folder for lab PCs
+
+Lab members install from a folder that holds capa-analyze and every
+dependency as Windows wheels pinned to `uv.lock`, their hashes, the install
+script, a double-click launcher and a read-me. Build it on a machine with uv
+and internet, from the release tag so the wheel has a clean version number:
+
+```sh
+git checkout v0.1.0
+tools/installer/build-wheelhouse.sh    # writes dist/capa-analyze-0.1.0-lab-install
+```
+
+The build refuses a folder that is not empty and is not an earlier build, so
+it never deletes anything else. `EXTRAS=app,jpegls` before the command builds
+a folder that also reads Atlas-compressed IR files. A lab member then follows
+[Install on a lab PC](../installation.md).
 
 Two parts of the automation are switched off until their accounts exist. Each
 is turned on with a repository variable:
