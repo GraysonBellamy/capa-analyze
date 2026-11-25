@@ -13,6 +13,11 @@ nav = [
     { Home = "index.md" },
     { Installation = "installation.md" },
 
+    { "Command line" = [
+        "command-line/index.md",
+        { "All commands" = "command-line/commands.md" },
+    ] },
+
     { Develop = [
         "developer/index.md",
     ] },
