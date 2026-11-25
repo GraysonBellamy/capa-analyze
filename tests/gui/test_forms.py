@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -77,3 +79,25 @@ def test_addition_form_refuses_a_decimal_comma(qtbot: QtBot) -> None:
     dialog.add_measurement_row("dry mass", "1,234", "g")
     with pytest.raises(ValueError, match=r"Measurement 1: Use a point for decimals"):
         dialog.collect()
+
+
+def test_new_folder_dialog_fills_in_and_checks(qtbot: QtBot, tmp_path: Path) -> None:
+    from capa_analyze.gui.widgets.new_folder_dialog import NewFolderDialog, free_name
+
+    (tmp_path / "capa-analysis").mkdir()
+    (tmp_path / "capa-analysis" / "x").write_text("")
+    assert free_name(tmp_path, "capa-analysis") == "capa-analysis-2"
+    dialog = NewFolderDialog(
+        "Where should results go?", "why", "capa-analysis-2", tmp_path, "Create project folder"
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.create_button.text() == "Create project folder"
+    assert dialog.create_button.isEnabled() and str(tmp_path) in dialog.full.text()
+    assert dialog.folder() == tmp_path / "capa-analysis-2"
+    dialog.name.setText("capa-analysis")  # taken and not empty
+    assert not dialog.create_button.isEnabled() and "not empty" in dialog.error.text()
+    dialog.name.setText("a/b")
+    assert "cannot hold" in dialog.error.text()
+    dialog.name.setText("ok")
+    dialog.place.setText(str(tmp_path / "missing"))
+    assert "is not a folder" in dialog.error.text()

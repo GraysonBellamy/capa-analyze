@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput, SpecimensModel
+from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
 from capa_analyze.gui.widgets.specimen_dialogs import (
     ConditioningDialog,
     MeasurementDialog,
@@ -450,13 +451,15 @@ class SpecimensWorkspace(QWidget):
 
     def ask_new_folder(self) -> Path | None:
         """A new folder for a database, or None."""
-        path, _ = QFileDialog.getSaveFileName(
+        return ask_new_folder(
             self,
-            "Name a new specimen database folder",
-            str(Path.home() / "capa-specimens"),
-            options=QFileDialog.Option.DontConfirmOverwrite,
+            "New specimen database",
+            "A specimen database holds the lab's specimens and their weighings. A lab usually "
+            "keeps one, on a shared drive; ask before making another.",
+            "capa-specimens",
+            Path.home(),
+            "Create database folder",
         )
-        return Path(path) if path else None
 
     def ask_import_file(self) -> Path | None:
         """A registry or workbook to import, or None."""

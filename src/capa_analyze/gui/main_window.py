@@ -76,6 +76,7 @@ from capa_analyze.gui.widgets.add_runs_dialog import AddRunsDialog
 from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
 from capa_analyze.gui.widgets.job_panel import JobPanel
+from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
 from capa_analyze.gui.widgets.runs_panel import RunsPanel
 from capa_analyze.gui.widgets.welcome import WelcomePage, short_version
 from capa_analyze.gui.workspaces.channels import ChannelsWorkspace
@@ -931,27 +932,26 @@ class MainWindow(QMainWindow):
         return None
 
     def ask_project_folder(self) -> Path | None:
-        """A new folder for the first project, or None."""
-        answer = QMessageBox.question(
-            self,
-            "A project folder is needed",
-            "Results are kept in a project folder, never in the bundle. Create one now?",
+        """A new folder for the first project, or None: where results should go."""
+        return self._ask_project_folder(
+            "Where should results go?",
+            "Results are kept in a project folder of your own, never in the run's folder. A "
+            "project holds as many runs as you like; File, Open recent project opens it again.",
         )
-        if answer != QMessageBox.StandardButton.Yes:
-            return None
-        return self.ask_new_project_folder()
 
     def ask_new_project_folder(self) -> Path | None:
         """Name a new project folder, or None."""
-        recent = self.model.session.settings.recent_projects()
-        start = recent[0].parent / "capa-analysis" if recent else Path.home() / "capa-analysis"
-        path, _ = QFileDialog.getSaveFileName(
-            self,
-            "Name a new project folder",
-            str(start),
-            options=QFileDialog.Option.DontConfirmOverwrite,
+        return self._ask_project_folder(
+            "New project",
+            "A project is a folder where results go: processing, averages and exports.",
         )
-        return Path(path) if path else None
+
+    def _ask_project_folder(self, title: str, explanation: str) -> Path | None:
+        recent = self.model.session.settings.recent_projects()
+        place = recent[0].parent if recent else Path.home()
+        return ask_new_folder(
+            self, title, explanation, "capa-analysis", place, "Create project folder"
+        )
 
     def ask_existing_project(self) -> Path | None:
         """Pick an existing project folder, or None."""
