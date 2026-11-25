@@ -15,7 +15,7 @@ from pytestqt.qtbot import QtBot
 from capa_analyze.app.session import Session
 from capa_analyze.app.settings import Settings
 from capa_analyze.gui.main_window import MainWindow
-from capa_analyze.gui.viewmodels.ir import OVERVIEW_MODES
+from capa_analyze.gui.viewmodels.ir import MODE_HELP, OVERVIEW_MODES
 from capa_analyze.gui.workspaces.ir import IrWorkspace
 from capa_analyze.testing.snapshot import differences, snapshot
 from tests.conftest import BundleFactory
@@ -200,7 +200,7 @@ def test_ir_modes_without_statistic_images(
     qtbot.waitUntil(lambda: ir.model.result is not None, timeout=WAIT_MS)
 
     offered = _offered(ir)
-    assert offered["object"] == (True, "")
+    assert offered["object"] == (True, MODE_HELP["object"])  # its description, no reason
     for key in OVERVIEW_MODES:
         enabled, why = offered[key]
         assert not enabled and "drawn by hand" in why, key

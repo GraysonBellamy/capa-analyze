@@ -209,7 +209,7 @@ def test_process_and_export_leave_the_bundle_unchanged(
     _open(qtbot, window, bundle)
     review = window.review
     _process(qtbot, window, tmp_path, monkeypatch)
-    qtbot.waitUntil(lambda: "Revision" in review.result_label.text(), timeout=WAIT_MS)
+    qtbot.waitUntil(lambda: "Processed" in review.result_label.text(), timeout=WAIT_MS)
     assert "Peak MLR" in review.result_label.text()
     assert "Region detected; 40 frames" in review.result_label.text()
     x, _ = review.plots.result_curve.getData()

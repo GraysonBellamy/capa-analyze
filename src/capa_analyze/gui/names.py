@@ -6,6 +6,7 @@ test condition (``Red Oak · 25 kW, 21 % O₂``); the ids stay in the tooltips.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from capa_analyze.project import Project
@@ -36,4 +37,32 @@ def run_name(project: Project | None, run_id: str) -> str:
     return meta.sample_id if meta is not None and meta.sample_id else run_id
 
 
-__all__ = ["condition", "group_name", "run_name"]
+def when_processed(rev_id: str | None) -> str:
+    """A result's id as when it was processed, in local time: ``25 Nov 2026, 14:14``.
+
+    Ids start with the UTC time they were made (``2026-11-25T141440_0160d3``); an id
+    that does not is shown as it is.
+    """
+    if not rev_id:
+        return "—"
+    try:
+        made = datetime.strptime(rev_id[:17], "%Y-%m-%dT%H%M%S").replace(tzinfo=UTC)
+    except ValueError:
+        return rev_id
+    return f"{made.astimezone():%d %b %Y, %H:%M}"
+
+
+def local_time(utc_text: str | None) -> str:
+    """An ISO time in UTC (``2026-01-05T12:00:00Z``) in local time, to the minute."""
+    if not utc_text:
+        return "unknown"
+    try:
+        moment = datetime.fromisoformat(utc_text.replace("Z", "+00:00"))
+    except ValueError:
+        return utc_text
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return f"{moment.astimezone():%d %b %Y, %H:%M}"
+
+
+__all__ = ["condition", "group_name", "local_time", "run_name", "when_processed"]

@@ -48,6 +48,7 @@ from capa_analyze.app import processing
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
 from capa_analyze.gui.messages import LOG
+from capa_analyze.gui.names import when_processed
 from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.hint import make_hint
@@ -510,7 +511,8 @@ class MassWorkspace(QWidget):
             "<br>".join(f"<b>{label}</b>: {value}" for label, value in v.readout())
         )
         self.findings_line.setText(_findings_line(v.qa))
-        self.status.setText(f"Accepted revision {v.rev_id}.")
+        self.status.setText(f"Result processed {when_processed(v.rev_id)}.")
+        self.status.setToolTip(f"Result {v.rev_id}")
         self._add_marks()
         self._redraw_layers()
         self.mass_plot.enableAutoRange()

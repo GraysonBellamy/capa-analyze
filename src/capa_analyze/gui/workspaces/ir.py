@@ -50,7 +50,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.filter import FilterModel
-from capa_analyze.gui.viewmodels.ir import MODES, OVERVIEW_MODES, IrModel
+from capa_analyze.gui.viewmodels.ir import MODE_HELP, MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
@@ -669,7 +669,7 @@ class IrWorkspace(QWidget):
             reason = self._unavailable(str(self.mode.itemData(i)))
             item = items.item(i)
             item.setEnabled(reason is None)
-            item.setToolTip(reason or "")
+            item.setToolTip(reason or MODE_HELP.get(str(self.mode.itemData(i)), ""))
         if self._unavailable(self.current_mode()) is not None:
             self.mode.blockSignals(True)  # the caller draws the image
             self.mode.setCurrentIndex(self.mode.findData("counts"))

@@ -6,16 +6,36 @@ from html import escape
 from typing import Any
 
 from PySide6.QtCore import QUrl, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QLabel, QPushButton, QTextBrowser, QToolTip, QVBoxLayout, QWidget
 
 from capa_analyze.gui import links
+from capa_analyze.gui.names import local_time
 
 _SEVERITY_COLOURS = {"error": "#d04040", "warning": "#d69e2e", "info": "#8c8c8c"}
 _SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
 
 
+TERMS = {
+    "Started": "Local time; the bundle records it in UTC.",
+    "Seal": "The list of every recorded file with its checksum, written when the "
+    "recording ended. Sealed: every file is there and unchanged.",
+    "IR clock gaps": "Places where the camera's frames are further apart in time than "
+    "they should be (frames dropped or the clock jumped).",
+    "IR profile": "Qualified: the camera's constants are known, so frames convert to "
+    "temperature. Not qualified: raw counts only.",
+    "Missing files": "Files the seal lists that are not in the folder.",
+    "Extra files": "Files in the folder that the seal does not list, such as a photo "
+    "copied in later; they are not part of the recording.",
+}
+"""What the less familiar facts mean, shown when the pointer rests on their name."""
+
+
 def _row(label: str, value: object) -> str:
-    return f"<tr><td><b>{escape(label)}</b></td><td>{escape(str(value))}</td></tr>"
+    name = escape(label)
+    if label in TERMS:  # a link only so the browser reports the hover; it opens nothing
+        name = f"<a href='term:{name}' style='text-decoration:none'>{name}</a>"
+    return f"<tr><td><b>{name}</b></td><td>{escape(str(value))}</td></tr>"
 
 
 def facts_html(
@@ -30,7 +50,7 @@ def facts_html(
         _row("Run", facts["run_id"]),
         _row("Sample", f"{facts['sample']} ({facts['material']})"),
         _row("Operator", facts["operator"]),
-        _row("Started (UTC)", facts["started_utc"].replace("T", " ")[:19]),
+        _row("Started", local_time(facts["started_utc"])),
         _row(
             "Duration",
             "unknown" if facts["duration_s"] is None else f"{facts['duration_s'] / 60:.1f} min",
@@ -67,8 +87,8 @@ def facts_html(
         parts.append("</ul>")
     for title, key in (
         ("Missing", "missing"),
-        ("Extra (no seal covers them)", "extra"),
-        ("SQLite side files (no run data)", "side_files"),
+        ("Extra files, not part of the recording", "extra"),
+        ("Database side files (made when the data was read; no run data)", "side_files"),
     ):
         if health[key]:
             items = "".join(f"<li>{escape(p)}</li>" for p in health[key])
@@ -137,6 +157,7 @@ class FactsPanel(QWidget):
         self.text.setOpenLinks(False)
         self.text.setToolTip("A finding's code links to what it means and what to do")
         self.text.anchorClicked.connect(self._link)
+        self.text.highlighted.connect(self._hover)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.banner)
@@ -162,6 +183,14 @@ class FactsPanel(QWidget):
         self.banner.setVisible(bool(banner))
         self.text.setHtml(facts_html(facts, health, ir, result_qa))
         self.add_button.setEnabled(health["sealed"])
+
+    def _hover(self, url: QUrl) -> None:
+        """The pointer rests on a fact's name: say what it means."""
+        text = url.toString()
+        if text.startswith("term:"):
+            QToolTip.showText(QCursor.pos(), TERMS.get(text.removeprefix("term:"), ""), self)
+        else:
+            QToolTip.hideText()
 
     def _link(self, url: QUrl) -> None:
         """A finding's code was clicked: open its page in the browser."""

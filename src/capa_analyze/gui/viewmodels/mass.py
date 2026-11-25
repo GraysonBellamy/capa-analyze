@@ -14,6 +14,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from capa_analyze.app.results import Result
+from capa_analyze.gui.names import when_processed
 from capa_analyze.methods.mass.mlr import finite_difference_rate
 
 COMPARISON_INTERVAL_S = 8.0
@@ -136,7 +137,7 @@ class MassView:
             return "—" if value is None else f"{value:{fmt}}{unit}"
 
         lines = [
-            ("Revision", self.rev_id),
+            ("Processed", when_processed(self.rev_id)),
             (
                 "Fit",
                 f"{SMOOTHERS.get(str(fit.get('smoother')), fit.get('smoother'))} "

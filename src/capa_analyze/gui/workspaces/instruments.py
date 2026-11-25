@@ -37,7 +37,7 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.messages import StatusLine
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
 
-COLUMNS = ("Kind", "Id", "Applies from", "Measured on", "Digest")
+COLUMNS = ("Kind", "Id", "Applies from", "Measured on", "Checksum")
 
 
 def _qdate(d: date) -> QDate:

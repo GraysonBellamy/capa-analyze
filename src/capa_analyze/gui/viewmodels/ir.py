@@ -54,6 +54,19 @@ MODES = (
     ("filter", "Filter step map"),
 )
 """Display modes: key and label."""
+MODE_HELP = {
+    "counts": "What the camera recorded, before any conversion.",
+    "apparent": "Temperature as if the surface were a black body: the view the region is found on.",
+    "object": "Temperature of the painted foil, with its emissivity and the reflected "
+    "background taken out.",
+    "mean": "The average of every frame: a quick look at the whole run.",
+    "variance": "How much each pixel changes over the run; the region is found on it.",
+    "maximum": "The highest value each pixel reached.",
+    "range": "Highest minus lowest value of each pixel.",
+    "argmax_frame": "The frame in which each pixel was hottest.",
+    "filter": "One filter step's map, chosen on the Filter side tab.",
+}
+"""What each display mode shows, for its hover text."""
 
 OVERVIEW_MODES = ("mean", "variance", "maximum", "range", "argmax_frame")
 """The modes shown from the overview's statistic images."""

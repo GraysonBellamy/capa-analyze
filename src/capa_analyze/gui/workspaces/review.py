@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.messages import LOG
+from capa_analyze.gui.names import when_processed
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInput
 from capa_analyze.gui.widgets.ask import ask
@@ -96,7 +97,7 @@ class ReviewWorkspace(QWidget):
     def _build_side(self) -> None:
         self.side = QWidget()
         self.side.setMinimumWidth(260)
-        box = QGroupBox("Accepted result")
+        box = QGroupBox("Result")
         box_layout = QVBoxLayout(box)
         self.result_label = QLabel("Not processed yet.")
         self.result_label.setWordWrap(True)
@@ -175,7 +176,8 @@ class ReviewWorkspace(QWidget):
             self.plots.result_widget.hide()
         rev_id = mass.rev_id if mass is not None else (counts[2] if counts is not None else None)
         if rev_id is not None:
-            lines.append(f"Revision {rev_id}.")
+            lines.append(f"Processed {when_processed(rev_id)}.")
+        self.result_label.setToolTip("" if rev_id is None else f"Result {rev_id}")
         if mass is None:
             self.plots.set_mlr(None, None)
         else:

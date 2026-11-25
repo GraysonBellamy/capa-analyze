@@ -270,3 +270,31 @@ def test_every_message_is_kept_and_errors_are_marked(qtbot: QtBot) -> None:
     assert "⚠ The group could not be averaged" in recent[1]
     view = window.menuBar().actions()[2].menu()
     assert view is not None and "&Messages" in [a.text() for a in view.actions()]  # type: ignore[attr-defined]
+
+
+def test_results_and_times_in_words() -> None:
+    from capa_analyze.gui.names import local_time, when_processed
+    from capa_analyze.gui.widgets.facts_panel import TERMS, facts_html
+
+    shown = when_processed("2026-11-25T141440_0160d3")
+    assert "Nov 2026" in shown and ":" in shown and "0160d3" not in shown
+    assert when_processed("odd-id") == "odd-id"
+    assert "Jan 2026" in local_time("2026-01-05T12:00:00Z")
+    facts = {
+        "run_id": "R",
+        "sample": "S",
+        "material": "Red Oak",
+        "operator": "O",
+        "started_utc": "2026-01-05T12:00:00Z",
+        "duration_s": 60.0,
+    }
+    health = {
+        "state": "sealed",
+        "sealed": True,
+        "missing": [],
+        "extra": [],
+        "side_files": [],
+        "qa": [],
+    }
+    html = facts_html(facts, health, None)
+    assert "term:Seal" in html and "Started (UTC)" not in html and "Seal" in TERMS
