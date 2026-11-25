@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from capa_analyze.bundle.layout import unreadable
 from capa_analyze.bundle.sqlite import connect_immutable
 from capa_analyze.core.events import Event, EventLog
 from capa_analyze.core.time import RunClock
@@ -35,13 +37,19 @@ def _metadata(text: str | None) -> dict[str, Any]:
 
 
 def read_events(path: Path, clock: RunClock) -> EventLog:
-    """Every event in an ``events.sqlite`` file, opened immutable."""
+    """Every event in an ``events.sqlite`` file, opened immutable.
+
+    Raises:
+        BundleError: The file cannot be read as a database.
+    """
     con = connect_immutable(path)
     try:
         rows = con.execute(
             "SELECT id, t_mono_ns, t_utc, kind, severity, source, message, metadata_json "
             "FROM events ORDER BY t_mono_ns, id"
         ).fetchall()
+    except sqlite3.DatabaseError as exc:
+        raise unreadable(path, exc) from exc
     finally:
         con.close()
     events = [

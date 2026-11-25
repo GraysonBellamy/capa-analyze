@@ -131,7 +131,12 @@ class Project:
         folder = Path(root).expanduser().absolute()
         path = folder / PROJECT_FILE
         if not path.is_file():
-            raise ProjectError(f"{folder} is not a capa-analyze project (no {PROJECT_FILE})")
+            what = "does not exist" if not folder.exists() else f"has no {PROJECT_FILE}"
+            raise ProjectError(
+                f"{folder} is not a capa-analyze project: it {what}. Create a project there "
+                '("capa-analyze project init", or New project in the desktop app), or give '
+                "the folder of an existing one."
+            )
         try:
             config = ProjectConfig.model_validate(tomllib.loads(path.read_text(encoding="utf-8")))
         except (ValueError, OSError) as exc:
@@ -252,6 +257,29 @@ class Project:
         refuse_inside_bundle(self.root, "A project")
         self.remember_run(run.identity, run.path, RunMeta.from_run(run))
 
+    def remove(self, run_id: str) -> None:
+        """Forget a run: where its bundle is, and every group decision about it.
+
+        Its revisions stay in the project folder and are its results again if the
+        run is added back.
+
+        Raises:
+            ProjectError: The project does not have the run.
+        """
+        if run_id not in self.config.runs:
+            raise ProjectError(f"{run_id} is not a run of this project.")
+
+        def change(config: ProjectConfig) -> ProjectConfig:
+            runs = {k: v for k, v in config.runs.items() if k != run_id}
+            groups = {}
+            for group_id, group in config.groups.items():
+                kept = group.without(run_id)
+                if kept != GroupConfig() or group == GroupConfig():
+                    groups[group_id] = kept
+            return config.model_copy(update={"runs": runs, "groups": groups})
+
+        self._update(change)
+
     def run_ids(self) -> list[str]:
         """The runs the project knows, in run-id order."""
         return sorted(self.config.runs)
@@ -341,6 +369,26 @@ class Project:
 
         self._change_group(group_id, change)
 
+    def remove_group(self, group_id: str) -> None:
+        """Remove a group of hand-picked runs and its decisions; its averages stay on disk.
+
+        Raises:
+            ProjectError: There is no such group, or its members come from the runs'
+                facts (leave runs out of such a group instead).
+        """
+        group = self.group(group_id)
+        if group.rule is not None:
+            raise ProjectError(
+                f"{group_id} is made from the runs' facts, so it cannot be removed; leave runs "
+                "out of it instead."
+            )
+
+        def change(config: ProjectConfig) -> ProjectConfig:
+            groups = {k: v for k, v in config.groups.items() if k != group_id}
+            return config.model_copy(update={"groups": groups})
+
+        self._update(change)
+
     def set_group_setting(
         self, group_id: str, path: str, value: object, reason: str | None, author: str
     ) -> None:
@@ -399,8 +447,8 @@ class Project:
         return self.recipe_path
 
     def set_specimen_database(self, path: Path | None) -> None:
-        """Name the specimen database this project uses (None to clear)."""
-        value = None if path is None else str(path)
+        """Name the specimen database this project uses (None to clear); its full path is kept."""
+        value = None if path is None else str(Path(path).expanduser().absolute())
         if self.config.specimen_database == value:
             return
         self.config = self.config.model_copy(update={"specimen_database": value})

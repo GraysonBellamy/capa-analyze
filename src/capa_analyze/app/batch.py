@@ -12,6 +12,7 @@ group. One outcome per run and per group; nothing stops at the first failure.
 
 from __future__ import annotations
 
+import traceback
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,7 +21,7 @@ from typing import Any
 from capa_analyze import __version__
 from capa_analyze.app import processing
 from capa_analyze.app.groups import GroupOutcome, average, is_current
-from capa_analyze.app.jobs import JobRunner, JobState
+from capa_analyze.app.jobs import UNEXPECTED, JobRunner, JobState
 from capa_analyze.app.results import Result
 from capa_analyze.app.settings import Settings
 from capa_analyze.bundle import Run
@@ -40,12 +41,22 @@ class RunOutcome:
         state: ``processed``, ``current`` (left as it was) or ``failed``.
         outcome: The processing outcome when processed.
         error: Why it failed.
+        detail: The full details (a traceback) when an unexpected error stopped it.
     """
 
     run_id: str
     state: str
     outcome: processing.Outcome | None = None
     error: str | None = None
+    detail: str | None = None
+
+
+def unexpected_error(exc: BaseException) -> str:
+    """Why a run failed, for an error nothing expected (a fault in a library, say)."""
+    text = str(exc).strip()
+    first = text.splitlines()[0] if text else ""
+    what = f"{type(exc).__name__}: {first}" if first else type(exc).__name__
+    return f"an unexpected error stopped it ({what})"
 
 
 @dataclass
@@ -56,11 +67,17 @@ class GroupLine:
         group_id: The group.
         outcome: The average when it succeeded.
         error: Why it failed.
+        skipped: Why it was not averaged (a group with no runs), when it was not.
     """
 
     group_id: str
     outcome: GroupOutcome | None = None
     error: str | None = None
+    skipped: str | None = None
+
+
+EMPTY_GROUP = "it has no runs, so it was not averaged"
+"""Why a group with no members is skipped when every group is averaged."""
 
 
 @dataclass
@@ -106,6 +123,7 @@ class _Collect:
     def __init__(self) -> None:
         self.result: dict[str, Any] | None = None
         self.error: str | None = None
+        self.detail: str | None = None
 
     def job_progress(self, done: int, total: int, message: str) -> None:
         pass
@@ -115,6 +133,7 @@ class _Collect:
 
     def job_failed(self, message: str, detail: str) -> None:
         self.error = message
+        self.detail = detail or None
 
     def job_cancelled(self) -> None:
         self.error = "cancelled"
@@ -131,12 +150,23 @@ def process_runs(
     accept: bool = True,
     say: Say | None = None,
 ) -> list[RunOutcome]:
-    """Process runs and accept each new revision; one outcome per run, in the order given."""
+    """Process runs and accept each new revision; one outcome per run, in the order given.
+
+    ``say`` hears each run's stages, then ``done (3 of 20)`` or ``failed (3 of 20)``
+    as each run finishes.
+    """
     settings = settings or Settings()
+    finished = [0]
 
     def tell(run_id: str, message: str) -> None:
         if say is not None:
             say(run_id, message)
+
+    def done(outcome: RunOutcome) -> RunOutcome:
+        finished[0] += 1
+        word = "done" if outcome.state == "processed" else "failed"
+        tell(outcome.run_id, f"{word} ({finished[0]} of {len(runs)})")
+        return outcome
 
     if jobs <= 1 or len(runs) <= 1:
         out = []
@@ -154,9 +184,10 @@ def process_runs(
                         "inputs have not changed)",
                     )
 
-                def report(done: int, total: int, message: str, run_id: str = run.run_id) -> None:
+                def report(n: int, total: int, message: str, run_id: str = run.run_id) -> None:
                     # One line per stage: the pipeline repeats the stage's name on every tick.
-                    if stage.get(run_id) != message:
+                    # Its last stage, "Done", is said with the count below instead.
+                    if stage.get(run_id) != message and message != "Done":
                         stage[run_id] = message
                         tell(run_id, message)
 
@@ -169,11 +200,22 @@ def process_runs(
                     accept=accept,
                     report=report,
                 )
-                out.append(RunOutcome(run.run_id, "processed", outcome))
+                out.append(done(RunOutcome(run.run_id, "processed", outcome)))
             except (CapaAnalyzeError, OSError) as exc:
-                out.append(RunOutcome(run.run_id, "failed", error=str(exc)))
+                out.append(done(RunOutcome(run.run_id, "failed", error=str(exc))))
+            except Exception as exc:  # one bad run must not stop the others
+                out.append(
+                    done(
+                        RunOutcome(
+                            run.run_id,
+                            "failed",
+                            error=unexpected_error(exc),
+                            detail=traceback.format_exc(),
+                        )
+                    )
+                )
         return out
-    return _parallel(project, runs, recipe_file, specimens, jobs, accept, tell)
+    return _parallel(project, runs, recipe_file, specimens, jobs, accept, tell, done)
 
 
 def _parallel(
@@ -184,6 +226,7 @@ def _parallel(
     jobs: int,
     accept: bool,
     tell: Callable[[str, str], None],
+    done: Callable[[RunOutcome], RunOutcome],
 ) -> list[RunOutcome]:
     runner = JobRunner()
     pending = list(runs)
@@ -196,7 +239,7 @@ def _parallel(
                 recipe, _ = processing.run_recipe(project, run.run_id, recipe_file=recipe_file)
                 processing.require_capabilities(recipe)
             except CapaAnalyzeError as exc:
-                results[run.run_id] = RunOutcome(run.run_id, "failed", error=str(exc))
+                results[run.run_id] = done(RunOutcome(run.run_id, "failed", error=str(exc)))
                 continue
             project.add(run)
             expected = project.revisions(run.run_id).current()
@@ -210,7 +253,15 @@ def _parallel(
         run, handle, observer, expected = active.pop(0)
         if handle.wait() != JobState.FINISHED or observer.result is None:
             error = observer.error or "the job failed"
-            results[run.run_id] = RunOutcome(run.run_id, "failed", error=error)
+            unexpected = error.startswith(UNEXPECTED)
+            results[run.run_id] = done(
+                RunOutcome(
+                    run.run_id,
+                    "failed",
+                    error=error,
+                    detail=observer.detail if unexpected else None,
+                )
+            )
             continue
         store = project.revisions(run.run_id)
         rev_id = observer.result["rev_id"]
@@ -222,7 +273,7 @@ def _parallel(
             except CapaAnalyzeError as exc:
                 conflict = str(exc)
         outcome = processing.Outcome(Result(store.load(rev_id), run), accepted, conflict)
-        results[run.run_id] = RunOutcome(run.run_id, "processed", outcome)
+        results[run.run_id] = done(RunOutcome(run.run_id, "processed", outcome))
     return [results[run.run_id] for run in runs]
 
 
@@ -277,19 +328,26 @@ def batch(
     )
     report.runs.sort(key=lambda r: r.run_id)
     for group in chosen:
+        if not groups and not group.members:
+            report.groups.append(GroupLine(group.id, skipped=EMPTY_GROUP))
+            continue
         try:
             outcome = average(project, group.id)
             report.groups.append(GroupLine(group.id, outcome))
         except CapaAnalyzeError as exc:
             report.groups.append(GroupLine(group.id, error=str(exc)))
+        except Exception as exc:  # one bad group must not stop the others
+            report.groups.append(GroupLine(group.id, error=unexpected_error(exc)))
     return report
 
 
 __all__ = [
+    "EMPTY_GROUP",
     "BatchReport",
     "GroupLine",
     "RunOutcome",
     "batch",
     "open_known_run",
     "process_runs",
+    "unexpected_error",
 ]

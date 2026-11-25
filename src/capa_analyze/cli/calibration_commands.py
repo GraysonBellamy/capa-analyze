@@ -11,14 +11,18 @@ from typing import Annotated
 import typer
 
 from capa_analyze.app import calibration as app_cal
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 calibrate_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="Calibration workflows: the camera from a blackbody session, the mirror, the paint.",
     no_args_is_help=True,
 )
 
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 RegistryOpt = Annotated[
     Path | None,
     typer.Option(
@@ -36,18 +40,11 @@ AppliesOpt = Annotated[
 ]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
-def _date(text: str | None) -> date | None:
-    if text is None:
-        return None
-    try:
-        return date.fromisoformat(text)
-    except ValueError as exc:
-        raise typer.BadParameter(f"{text!r} is not a date (YYYY-MM-DD)") from exc
+def _date(text: str | None, option: str = "--on") -> date | None:
+    return None if text is None else common.read_date(text, option)
 
 
 @calibrate_app.command("blackbody")
@@ -87,6 +84,10 @@ def blackbody(
     calibration JSON. With
     --registry it adds a camera entry and a mirror entry, dated so that no
     existing run moves unless --applies-from says otherwise.
+
+    Example:
+
+        capa-analyze calibrate blackbody session.toml --out blackbody-2026-10
     """
     last = [0.0]
 
@@ -122,7 +123,9 @@ def blackbody(
         sigma = d["sigma"].get(k)
         typer.echo(f"  {k:<3} {v:.4f}" + ("" if sigma is None else f" ± {sigma:.4f}"))
     if d["mirror"]:
-        typer.echo(f"Mirror ρ = {d['mirror']['rho']:.4f} ± {d['mirror']['sigma_rho']:.4f}")
+        typer.echo(
+            f"Mirror reflectance rho = {d['mirror']['rho']:.4f} ± {d['mirror']['sigma_rho']:.4f}"
+        )
     for f in outcome.files:
         typer.echo(f"Wrote {f}")
     for e in outcome.entries:
@@ -171,7 +174,8 @@ def emissivity(
         Path | None, typer.Option("--out", help="Write every row's emissivity here.")
     ] = None,
     write: Annotated[
-        bool, typer.Option("--write", help="Add the curve to --registry as a new entry.")
+        bool,
+        typer.Option("--write", help="Add the curve to --registry as a new entry.", metavar=""),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:

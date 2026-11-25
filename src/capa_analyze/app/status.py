@@ -32,6 +32,7 @@ from capa_analyze.app.groups import currency, current_group_result
 from capa_analyze.bundle.integrity import seal_digest
 from capa_analyze.bundle.layout import MANIFEST
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.pipeline.revision import Revision
 from capa_analyze.project import Group, Project
 
 
@@ -51,6 +52,7 @@ class RunStatus:
         groups: The groups it is averaged in.
         left_out_of: The groups it was left out of.
         unplaced: Why it is in no automatic group, or None.
+        qa: The accepted revision's finding codes, most severe first.
     """
 
     run_id: str
@@ -64,6 +66,7 @@ class RunStatus:
     groups: tuple[str, ...]
     left_out_of: tuple[str, ...]
     unplaced: str | None
+    qa: tuple[str, ...] = ()
 
     @property
     def label(self) -> str:
@@ -123,6 +126,7 @@ class ProjectStatus:
             line["group"] = r.groups[0] if r.groups else None
             line["groups"] = list(r.groups)
             line["left_out_of"] = list(r.left_out_of)
+            line["qa"] = list(r.qa)
             runs.append(line)
         return {
             "project": self.name,
@@ -176,6 +180,15 @@ def _group_status(project: Project, group: Group, labels: dict[str, str]) -> Gro
     )
 
 
+def _codes(rev: Revision) -> tuple[str, ...]:
+    """A revision's finding codes; none when its record cannot be read."""
+    try:
+        items = rev.json("qa.json")
+    except (OSError, ValueError, CapaAnalyzeError):
+        return ()
+    return tuple(str(i.get("code")) for i in items if isinstance(i, dict))
+
+
 def project_status(project: Project) -> ProjectStatus:
     """Every run's and group's state, from the project folder only."""
     found = project.groups()
@@ -192,9 +205,11 @@ def project_status(project: Project) -> ProjectStatus:
         location = project.location(run_id)
         rev_id = project.revisions(run_id).current()
         worst = None
+        codes: tuple[str, ...] = ()
         if rev_id is not None:
-            summary = project.revisions(run_id).load(rev_id).manifest.get("summary", {})
-            worst = summary.get("worst_qa")
+            rev = project.revisions(run_id).load(rev_id)
+            worst = rev.manifest.get("summary", {}).get("worst_qa")
+            codes = _codes(rev)
         state, why = run_state(project, run_id)
         runs[run_id] = RunStatus(
             run_id=run_id,
@@ -208,6 +223,7 @@ def project_status(project: Project) -> ProjectStatus:
             groups=tuple(member_of.get(run_id, ())),
             left_out_of=tuple(left_out.get(run_id, ())),
             unplaced=found.unplaced.get(run_id),
+            qa=codes,
         )
     labels = {r.run_id: r.label for r in runs.values()}
     groups = {g.id: _group_status(project, g, labels) for g in found.groups.values()}

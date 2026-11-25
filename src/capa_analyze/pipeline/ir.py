@@ -536,7 +536,7 @@ def _run_with_source(
                 _qa(
                     QaCode.IR_TEMPERATURE_SKIPPED,
                     Severity.ERROR,
-                    f"No temperature: {exc}. Draw the region in the IR workspace.",
+                    f"No temperature: {exc}. Draw the region on the IR tab of the desktop app.",
                 )
             )
             return result
@@ -654,8 +654,8 @@ def _run_with_source(
                 QaCode.REGION_EMPTY,
                 Severity.WARNING,
                 f"No temperature: the {spec.title} filter left no pixel of the region "
-                f"({removed}). Adjust its steps for this run on the IR tab, or choose another "
-                "filter.",
+                f"({removed}). Adjust its steps for this run on the IR tab of the desktop app, "
+                "or choose another filter in the recipe (ir.filter.name).",
             )
         )
         # The frames still describe the whole region, so the IR workspace can show the

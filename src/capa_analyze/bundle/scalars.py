@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from capa_analyze.bundle.layout import unreadable
 from capa_analyze.core.errors import BundleError
 from capa_analyze.core.series import Series
 from capa_analyze.core.time import NS_PER_S
@@ -51,27 +52,30 @@ def list_channels(path: Path) -> tuple[ChannelInfo, ...]:
     """Every channel in a long-layout scalars file, sorted by name.
 
     Raises:
-        BundleError: A channel has more than one unit.
+        BundleError: A channel has more than one unit, or the file cannot be read.
     """
-    summary = (
-        pl.scan_parquet(path)
-        .select(
-            pl.col("channel").cast(pl.String),
-            pl.col("unit").cast(pl.String),
-            pl.col("status").cast(pl.String).fill_null(""),
-            "t_mono_ns",
+    try:
+        summary = (
+            pl.scan_parquet(path)
+            .select(
+                pl.col("channel").cast(pl.String),
+                pl.col("unit").cast(pl.String),
+                pl.col("status").cast(pl.String).fill_null(""),
+                "t_mono_ns",
+            )
+            .group_by("channel")
+            .agg(
+                pl.len().alias("rows"),
+                pl.col("unit").unique().sort().alias("units"),
+                pl.col("status").unique().sort().alias("statuses"),
+                pl.col("t_mono_ns").min().alias("first"),
+                pl.col("t_mono_ns").max().alias("last"),
+            )
+            .sort("channel")
+            .collect()
         )
-        .group_by("channel")
-        .agg(
-            pl.len().alias("rows"),
-            pl.col("unit").unique().sort().alias("units"),
-            pl.col("status").unique().sort().alias("statuses"),
-            pl.col("t_mono_ns").min().alias("first"),
-            pl.col("t_mono_ns").max().alias("last"),
-        )
-        .sort("channel")
-        .collect()
-    )
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        raise unreadable(path, exc) from exc
     out = []
     for row in summary.iter_rows(named=True):
         units = [u for u in row["units"] if u is not None]
@@ -95,20 +99,23 @@ def read_channel(path: Path, name: str) -> Series:
 
     Raises:
         KeyError: The file has no such channel.
-        BundleError: The channel has more than one unit.
+        BundleError: The channel has more than one unit, or the file cannot be read.
     """
-    frame = (
-        pl.scan_parquet(path)
-        .filter(pl.col("channel").cast(pl.String) == name)
-        .select(
-            "t_mono_ns",
-            "value",
-            pl.col("unit").cast(pl.String),
-            pl.col("status").cast(pl.String).fill_null(""),
+    try:
+        frame = (
+            pl.scan_parquet(path)
+            .filter(pl.col("channel").cast(pl.String) == name)
+            .select(
+                "t_mono_ns",
+                "value",
+                pl.col("unit").cast(pl.String),
+                pl.col("status").cast(pl.String).fill_null(""),
+            )
+            .sort("t_mono_ns", maintain_order=True)
+            .collect()
         )
-        .sort("t_mono_ns", maintain_order=True)
-        .collect()
-    )
+    except (pl.exceptions.PolarsError, OSError) as exc:
+        raise unreadable(path, exc) from exc
     if frame.height == 0:
         raise KeyError(name)
     units = frame["unit"].unique().drop_nulls().to_list()

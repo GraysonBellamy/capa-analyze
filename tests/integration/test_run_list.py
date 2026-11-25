@@ -227,7 +227,7 @@ def test_band_tables_from_a_folder(project: Project, tmp_path: Path) -> None:
         inputs.import_band_tables(project, again)
 
     out = CliRunner().invoke(
-        app, ["inputs", "import-band-tables", str(project.root), str(folder), "--json"]
+        app, ["inputs", "import-band-tables", str(folder), "-p", str(project.root), "--json"]
     )
     assert out.exit_code == 0, out.output
     lines = {Path(line["file"]).name: line for line in json.loads(out.output)}

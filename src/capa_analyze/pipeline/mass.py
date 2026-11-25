@@ -179,8 +179,8 @@ def exposure_stage(run: Run, recipe: Recipe, manual_note: str | None = None) -> 
     if window is None:
         raise CapaAnalyzeError(
             "No exposure window could be found: the contact switch never closed and the wall "
-            "temperature shows no heater. Set the window by hand in the Mass & MLR workspace "
-            "and give a reason."
+            "temperature shows no heater. Set the window by hand on the Mass & MLR tab of the "
+            "desktop app, with a reason (the command line cannot set it)."
         )
 
     facts: dict[str, Any] = {

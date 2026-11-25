@@ -21,17 +21,18 @@ from capa_analyze.app.services import (
 )
 from capa_analyze.bundle import Run
 from capa_analyze.bundle.addenda import NewFile
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 BundleArg = Annotated[
     Path, typer.Argument(help="The run bundle folder.", exists=False, show_default=False)
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the report as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the report as JSON for scripts.", metavar="")
+]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 STATUS_NOTES = {
@@ -58,10 +59,16 @@ def inspect(
         typer.Option(
             "--frames/--no-frames",
             help="Index the IR frames (reads every frame header once, then cached).",
+            metavar="",
         ),
     ] = True,
 ) -> None:
-    """Show run facts, channels, windows, health and capabilities of a bundle."""
+    """Show run facts, channels, windows, health and capabilities of a bundle.
+
+    Example:
+
+        capa-analyze inspect D:/runs/2026-10-27_141500_RO-70
+    """
     try:
         report = inspect_run(bundle, frames=frames)
     except (CapaAnalyzeError, OSError) as exc:
@@ -92,7 +99,7 @@ def _print_inspect(r: dict[str, Any]) -> None:
             f"{', '.join(c['statuses'])}"
         )
     if "channels_error" in r:
-        echo(f"  {r['channels_error']}")
+        echo("  cannot be read; see Health below")
     seen = sorted({s for c in r.get("channels", []) for s in c["statuses"]} - {"ok"})
     if seen:
         echo("  The last column is the status each instrument put on its readings:")
@@ -110,6 +117,8 @@ def _print_inspect(r: dict[str, Any]) -> None:
             f"  {w['name']:<14} {_fmt(w['start_s']):>12} to {_fmt(w['end_s']):>12}   "
             f"{_fmt(w['duration_s'])}"
         )
+    if "windows_error" in r:
+        echo("  cannot be read; see Health below")
     echo("")
     echo("Cameras")
     for cam in r["cameras"]:
@@ -140,7 +149,7 @@ def _print_inspect(r: dict[str, Any]) -> None:
             qualified = "yes" if ir["profile_qualified"] else "no (raw counts only)"
             echo(f"    Qualified recording profile: {qualified}")
         if "ir_error" in cam:
-            echo(f"    {cam['ir_error']}")
+            echo("    the IR file cannot be read; see Health below")
     if f.get("addenda"):
         echo("")
         echo("Added after the run")
@@ -157,14 +166,8 @@ def _print_inspect(r: dict[str, Any]) -> None:
                 echo(f"    {file['kind']:<12} {file['path']} ({file['origin']})")
     echo("")
     echo("Health")
-    h = r["health"]
-    if not h["qa"]:
-        echo("  no findings")
-    for q in h["qa"]:
-        echo(f"  [{q['severity']}] {q['code']}: {q['message']}")
-    for cam in r["cameras"]:
-        for q in cam.get("ir", {}).get("qa", []):
-            echo(f"  [{q['severity']}] {q['code']}: {q['message']}")
+    for line in _findings(r) or ["no findings"]:
+        echo(textwrap.fill(line, 88, initial_indent="  ", subsequent_indent="    "))
     echo("")
     echo("Capabilities")
     for c in r["capabilities"]["install"]:
@@ -173,10 +176,25 @@ def _print_inspect(r: dict[str, Any]) -> None:
         echo(f"  {name:<10} {', '.join(caps)}")
 
 
+def _findings(r: dict[str, Any]) -> list[str]:
+    """Every finding of an inspect report: files that cannot be read, then the checks'."""
+    errors = [r[key] for key in ("channels_error", "windows_error") if key in r]
+    errors += [f"{cam['name']}: {cam['ir_error']}" for cam in r["cameras"] if "ir_error" in cam]
+    lines = [f"[error] {e}" for e in errors]
+    qa = list(r["health"]["qa"])
+    for cam in r["cameras"]:
+        qa += cam.get("ir", {}).get("qa", [])
+    lines += [f"[{q['severity']}] {q['code']}: {q['message']}" for q in qa]
+    return lines
+
+
 def verify(
     bundle: BundleArg,
     full: Annotated[
-        bool, typer.Option("--full", help="Also hash the camera files (all the bytes; slow).")
+        bool,
+        typer.Option(
+            "--full", help="Also hash the camera files (all the bytes; slow).", metavar=""
+        ),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:
@@ -184,6 +202,10 @@ def verify(
 
     Exit code 0 when sealed and every checked file matches with none missing,
     1 otherwise, 2 when the bundle cannot be read.
+
+    Example:
+
+        capa-analyze verify D:/runs/2026-10-27_141500_RO-70 --full
     """
     # Progress only on a terminal, and only once the check has run 5 s: a quick
     # verify (about a second) prints none, and a piped report stays clean.
@@ -241,6 +263,41 @@ def verify(
     raise typer.Exit(code=0 if report["ok"] else 1)
 
 
+def _check_run_times(observations: list[Any], duration_ns: int | None) -> None:
+    """Refuse a note whose run time falls outside the recording: it is likely a typo,
+    and an addition cannot be taken back."""
+    if duration_ns is None:
+        return
+    end = duration_ns / 1e9
+    for o in observations:
+        t = o.run_time_s
+        if t is not None and not 0 <= t <= end:
+            raise CapaAnalyzeError(
+                f"The note at {t:g} s is outside the recording, which runs from 0 to "
+                f"{end:.0f} s. Check the time; for a note tied to no run time, leave the time out."
+            )
+
+
+def _say_dry_run(
+    run_id: str,
+    files: list[Path],
+    adopted: list[str],
+    measurements: list[Any],
+    observations: list[Any],
+) -> None:
+    typer.echo(f"Would add to {run_id}:")
+    for path in files:
+        typer.echo(f"  file         {path}")
+    for rel in adopted:
+        typer.echo(f"  adopt        {rel}")
+    for m in measurements:
+        typer.echo(f"  measurement  {m.describe()}")
+    for o in observations:
+        at = "" if o.run_time_s is None else f"at {o.run_time_s:g} s: "
+        typer.echo(f"  observation  {at}{o.text}")
+    typer.echo("Nothing was written (--dry-run).")
+
+
 def add(
     bundle: BundleArg,
     files: Annotated[
@@ -256,7 +313,9 @@ def add(
     ] = None,
     adopt_extra: Annotated[
         bool,
-        typer.Option("--adopt-extra", help="Adopt every such file (photos copied in by hand)."),
+        typer.Option(
+            "--adopt-extra", help="Adopt every such file (photos copied in by hand).", metavar=""
+        ),
     ] = False,
     measure: Annotated[
         list[str] | None,
@@ -273,26 +332,41 @@ def add(
     author: Annotated[
         str | None, typer.Option("--author", help="Who adds it; default the login name.")
     ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show what would be added; write nothing.", metavar="")
+    ] = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Add photos, measurements or notes to a sealed bundle after the run.
 
     The recording's files and seal are not touched. The addition goes into its
-    own sealed folder, addenda/<id>/, which verify checks.
+    own sealed folder, addenda/<id>/, which verify checks. It stays in the bundle
+    for good: nothing removes it, so check it first with --dry-run. A note's run
+    time must fall within the recording.
+
+    Example:
+
+        capa-analyze add D:/runs/2026-10-27_141500_RO-70 --file residue.jpg --measure "residue mass=4.1234 g" --reason "weighed after cooling"
     """
     try:
         run = Run.open(bundle)
         adopted = list(adopt or [])
         if adopt_extra:
             adopted += [p for p in adoptable_files(run) if p not in adopted]
+        measurements = [parse_measurement(m) for m in measure or []]
+        observations = [parse_observation(o) for o in observe or []]
+        _check_run_times(observations, run.duration_ns)
+        if dry_run:
+            _say_dry_run(run.run_id, files or [], adopted, measurements, observations)
+            return
         record = add_to_bundle(
             run,
             reason=reason,
             author=author,
             files=[NewFile(p) for p in files or []],
             adopt=adopted,
-            measurements=[parse_measurement(m) for m in measure or []],
-            observations=[parse_observation(o) for o in observe or []],
+            measurements=measurements,
+            observations=observations,
         )
     except (CapaAnalyzeError, OSError, ValueError) as exc:
         raise _fail(exc) from exc

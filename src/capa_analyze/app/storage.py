@@ -454,9 +454,13 @@ def unpack_ir(
         camera: The IR camera.
         remove_packed: Also delete the packed copy and its ``repack.json`` entry.
 
+    With ``remove_packed`` and the original already there, the original is
+    checked against the seal first, and the packed copy is kept when it fails.
+
     Raises:
         BundleError: The file was not packed, or the original is already there.
-        IrFormatError: The rebuilt bytes do not match the seal.
+        IrFormatError: The rebuilt bytes do not match the seal, or the original
+            that is already there fails it.
     """
     started = time.monotonic()
     run = path if isinstance(path, Run) else Run.open(Path(path))
@@ -467,6 +471,24 @@ def unpack_ir(
     if t.original.is_file():
         if not remove_packed:
             raise BundleError(f"{t.rel} is already present; there is nothing to restore")
+        # The packed copy may be the only good one: delete it only when the
+        # original is whole.
+        size = t.original.stat().st_size
+        done = 0
+
+        def hashed(n: int) -> None:
+            nonlocal done
+            done += n
+            if progress is not None:
+                progress("check", done, size)
+
+        sha = hash_file(t.original, hashed, cancelled)
+        if sha != t.seal_entry:
+            raise IrFormatError(
+                f"{t.rel} fails its seal (SHA-256 {sha}, sealed {t.seal_entry}), so the packed "
+                f"copy {file.name} may be the only good one; it was kept. Move the damaged "
+                "file out of the bundle, then run ir unpack again to restore it."
+            )
     else:
         with irpack.PackedFile(file) as pf:
             size = pf.info.source_size

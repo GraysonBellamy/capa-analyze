@@ -10,21 +10,23 @@ from typing import Annotated, Any
 import typer
 
 from capa_analyze.app import storage
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
 ir_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="A run's IR file: pack it losslessly, restore it, check it against the seal.",
     no_args_is_help=True,
 )
 
 BundleArg = Annotated[Path, typer.Argument(help="The run bundle folder.", show_default=False)]
 CameraOpt = Annotated[str, typer.Option("--camera", help="The IR camera.")]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _progress(quiet: bool) -> storage.StepProgress:
@@ -62,7 +64,12 @@ def info(
     camera: CameraOpt = "ir_cam0",
     as_json: JsonOpt = False,
 ) -> None:
-    """Show a camera's IR file and whether it is packed, or a packed file's facts."""
+    """Show a camera's IR file and whether it is packed, or a packed file's facts.
+
+    Example:
+
+        capa-analyze ir info D:/runs/2026-10-27_141500_RO-70
+    """
     try:
         report = storage.ir_info(path, camera)
     except (CapaAnalyzeError, OSError, KeyError) as exc:
@@ -117,6 +124,7 @@ def pack(
         typer.Option(
             "--replace",
             help="Delete the original once the packed copy has been rebuilt and matched the seal.",
+            metavar="",
         ),
     ] = False,
     as_json: JsonOpt = False,
@@ -127,6 +135,10 @@ def pack(
     never packed), the original bytes are rebuilt from the packed copy and
     compared with the seal, and the pack is recorded in repack.json. Only with
     --replace is the original deleted. Exit code 0 on success, 2 otherwise.
+
+    Example:
+
+        capa-analyze ir pack D:/runs/2026-10-27_141500_RO-70 --replace
     """
     try:
         outcome = storage.pack_ir(
@@ -161,11 +173,20 @@ def unpack(
     camera: CameraOpt = "ir_cam0",
     remove_packed: Annotated[
         bool,
-        typer.Option("--remove-packed", help="Also delete the packed copy and its record."),
+        typer.Option(
+            "--remove-packed",
+            help="Also delete the packed copy and its record, once the original matches the seal.",
+            metavar="",
+        ),
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:
-    """Restore the original IR file from its packed copy, checked against the seal."""
+    """Restore the original IR file from its packed copy, checked against the seal.
+
+    Example:
+
+        capa-analyze ir unpack D:/runs/2026-10-27_141500_RO-70
+    """
     try:
         report = storage.unpack_ir(
             bundle, camera, remove_packed=remove_packed, progress=_progress(as_json)
@@ -194,6 +215,10 @@ def verify(
     """Rebuild the original from its packed copy and compare it with the seal.
 
     Exit code 0 when it matches, 1 when it does not, 2 when it cannot be checked.
+
+    Example:
+
+        capa-analyze ir verify D:/runs/2026-10-27_141500_RO-70
     """
     try:
         report = storage.verify_packed(bundle, camera, packed=packed, progress=_progress(as_json))
@@ -227,6 +252,10 @@ def clip(
     The frames with a clock row in [START, END] (run seconds) are taken, from
     the original or its packed copy. A .csq clip holds the original records
     byte for byte; whether FLIR's software opens it is not verified.
+
+    Example:
+
+        capa-analyze ir clip D:/runs/2026-10-27_141500_RO-70 --start 300 --end 320 --out clips
     """
     from capa_analyze.bundle import Run
     from capa_analyze.export.ir_clip import write_clip

@@ -105,7 +105,7 @@ def test_without_imagecodecs_the_message_names_the_extra(
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", no_codecs)
-    with pytest.raises(MissingCapabilityError, match=r"capa-analyze\[jpegls\]"):
+    with pytest.raises(MissingCapabilityError, match=r"\"jpegls\" extra"):
         open_ir(Run.open(pair[1]))
 
 

@@ -118,6 +118,20 @@ def test_a_file_that_fails_its_seal_is_never_packed(bundle: Path) -> None:
     assert _file_changes(before, bundle) == []
 
 
+def test_unpack_keeps_the_packed_copy_when_the_original_is_damaged(bundle: Path) -> None:
+    storage.pack_ir(bundle)
+    with (bundle / CSQ).open("r+b") as fh:
+        fh.seek(200_000)
+        b = fh.read(1)
+        fh.seek(200_000)
+        fh.write(bytes([b[0] ^ 1]))
+    before = snapshot(bundle)
+    with pytest.raises(IrFormatError, match="it was kept"):
+        storage.unpack_ir(bundle, remove_packed=True)
+    assert _file_changes(before, bundle) == []
+    assert storage.verify_packed(bundle)["ok"]
+
+
 def test_refusals(bundle_factory: BundleFactory) -> None:
     with pytest.raises(BundleError, match="not sealed"):
         storage.pack_ir(bundle_factory(sealed=False))

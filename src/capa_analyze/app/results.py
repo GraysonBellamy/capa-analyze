@@ -14,7 +14,7 @@ result.export("out/", ["results", "balance"], ["csv"], also=["plots"])
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -213,6 +213,7 @@ class Result:
         also: Sequence[str] = (),
         *,
         video: VideoSettings | None = None,
+        report: Callable[[int, int, str], None] | None = None,
     ) -> list[Path]:
         """Write data tables in the chosen formats, and other items, into a folder.
 
@@ -222,8 +223,11 @@ class Result:
             formats: ``excel``, ``csv``, ``parquet``; every format holds the same columns.
             also: ``plots``, ``report``, ``ir_maps``, ``video`` (the last two need the run).
             video: Window and speed of the video.
+            report: Progress of the video: frames done, frames in all, what is being done.
 
         Raises:
             CapaAnalyzeError: An unknown name, or a table the revision does not have.
         """
-        return export_run(self.run, self.revision, Path(folder), data, formats, also, video=video)
+        return export_run(
+            self.run, self.revision, Path(folder), data, formats, also, video=video, report=report
+        )

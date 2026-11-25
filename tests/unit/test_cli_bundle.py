@@ -117,3 +117,31 @@ def test_not_a_bundle(tmp_path: Path) -> None:
     result = runner.invoke(app, ["inspect", str(tmp_path)])
     assert result.exit_code == 2
     assert "not a CAPA run bundle" in result.output
+    missing = runner.invoke(app, ["inspect", str(tmp_path / "nope")])
+    assert missing.exit_code == 2 and "there is no such folder" in missing.output
+    no_project = runner.invoke(app, ["project", "status", "-p", str(tmp_path / "nope")])
+    assert no_project.exit_code == 2 and "capa-analyze project init" in no_project.output
+
+
+def test_inspect_a_half_copied_data_file(bundle: Path) -> None:
+    scalars = bundle / "scalars.parquet"
+    scalars.write_bytes(scalars.read_bytes()[:20_000])
+    result = runner.invoke(app, ["inspect", str(bundle)])
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "Channels\n  cannot be read; see Health below" in out
+    assert "[error] scalars.parquet in" in out and "interrupted copy" in out
+    assert "no findings" not in out
+
+
+def test_inspect_findings_are_one_list() -> None:
+    from capa_analyze.cli.bundle_commands import _findings
+
+    warning = {"severity": "warning", "code": "IR_CLOCK_GAPS", "message": "Gaps."}
+    report: dict[str, object] = {
+        "health": {"qa": []},
+        "cameras": [{"name": "ir_cam0", "ir": {"qa": [warning]}}],
+    }
+    assert _findings(report) == ["[warning] IR_CLOCK_GAPS: Gaps."]
+    report["cameras"] = [{"name": "ir_cam0", "ir_error": "it cannot be read"}]
+    assert _findings(report) == ["[error] ir_cam0: it cannot be read"]

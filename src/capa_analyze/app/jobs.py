@@ -38,6 +38,10 @@ _THREAD_LIMITS = {
 }
 
 
+UNEXPECTED = "The job failed: "
+"""How a failure message starts when the error was not one the package raises on purpose."""
+
+
 class JobState(StrEnum):
     """Where a job is."""
 
@@ -104,7 +108,7 @@ def _worker_main(task: str, params: dict[str, Any], out: Any, cancel: Any) -> No
     except CapaAnalyzeError as exc:
         out.put(("failed", str(exc), traceback.format_exc()))
     except Exception as exc:
-        out.put(("failed", f"The job failed: {type(exc).__name__}: {exc}", traceback.format_exc()))
+        out.put(("failed", f"{UNEXPECTED}{type(exc).__name__}: {exc}", traceback.format_exc()))
     else:
         out.put(("finished", result))
 

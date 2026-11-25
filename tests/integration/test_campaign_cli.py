@@ -71,6 +71,21 @@ def test_batch_average_export(campaign: tuple[Path, Path, list[str]], tmp_path: 
     assert {g["group"]: g["reused"] for g in again["groups"]} == {RO: True, DF: True}
     assert again["groups"][1]["revision"] == lines[RO]["revision"]
 
+    # A mistyped group id makes a new group, and says so; once empty it is skipped.
+    typo = "red_oak/25kW_21O2x"
+    made = _run(["group", "include", typo, "SYN_X-01", "-p", str(project)])
+    assert f"Created the group {typo} of hand-picked runs, with {ids[0]}" in made
+    _run(["group", "exclude", typo, ids[0], "-p", str(project)])
+    skipped = json.loads(_run(["batch", "-p", str(project), "--json"]))
+    assert {g["group"]: g.get("skipped") for g in skipped["groups"]}[typo] == (
+        "it has no runs, so it was not averaged"
+    )
+    assert f"{typo}: it has no runs" in _run(["average", "-p", str(project)])
+    _run(["average", "-g", typo, "-p", str(project)], code=1)  # named: an error
+    assert "Removed the group" in _run(["group", "remove", typo, "-p", str(project)])
+    _run(["group", "remove", RO, "-p", str(project)], code=2)  # made from the runs' facts
+    assert typo not in json.loads(_run(["group", "list", "-p", str(project), "--json"]))
+
     _run(["group", "exclude", RO, ids[1], "-p", str(project), "--reason", "cracked at 30 s"])
     shown = json.loads(_run(["group", "show", RO, "-p", str(project), "--json"]))
     assert [m["run_id"] for m in shown["members"]] == [ids[0]]
@@ -105,6 +120,11 @@ def test_batch_average_export(campaign: tuple[Path, Path, list[str]], tmp_path: 
     }
     text = _run(["project", "status", "-p", str(project)])
     assert "in no group" in text
+    assert "None" not in text and "QA" not in text
+    assert "findings: " in text and "(worst: warning)" in text
+    batch_text = _run(["batch", "-p", str(project), "--force"])
+    assert "None" not in batch_text and "worst QA" not in batch_text
+    assert "kg/m²/s at" in batch_text and "s of exposure" in batch_text
 
 
 def test_exit_codes(campaign: tuple[Path, Path, list[str]]) -> None:
@@ -128,6 +148,18 @@ def test_exit_codes(campaign: tuple[Path, Path, list[str]]) -> None:
     states = {r["run_id"]: r["state"] for r in report["runs"]}
     assert states == {ids[0]: "processed", ids[1]: "failed", ids[2]: "processed"}
     assert {g["group"]: "error" in g for g in report["groups"]} == {RO: True, DF: False}
+    ro = next(g for g in report["groups"] if g["group"] == RO)
+    assert "remove it from the project" in ro["error"]
+    # Removing the run that cannot be processed lets its group be averaged.
+    _run(["group", "exclude", RO, ids[0], "-p", str(project), "--reason", "test"])
+    out = _run(["project", "remove", "SYN_X-02", "-p", str(project)])
+    assert f"Removed {ids[1]} from the project" in out
+    assert ids[1] not in Project.open(project).run_ids()
+    assert Project.open(project).config.groups[RO].exclude[0].run_id == ids[0]
+    _run(["group", "include", RO, ids[0], "-p", str(project)])
+    averaged = json.loads(_run(["average", "-g", RO, "-p", str(project), "--json"]))
+    assert averaged[0]["runs"] == 1
+    _run(["project", "remove", ids[1], "-p", str(project)], code=2)
 
 
 def test_parallel_batch(campaign: tuple[Path, Path, list[str]]) -> None:

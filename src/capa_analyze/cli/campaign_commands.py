@@ -25,14 +25,14 @@ from capa_analyze.app import batch as campaign
 from capa_analyze.app import scan, status
 from capa_analyze.app.groups import GroupOutcome, average, current_group_result
 from capa_analyze.app.settings import user_name
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
-ProjectOpt = Annotated[
-    Path,
-    typer.Option("--project", "-p", help="The project folder that holds the results."),
+ProjectOpt = common.ProjectOpt
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
 GroupsOpt = Annotated[
     list[str] | None,
     typer.Option("--group", "-g", help="A group id; repeat for several (default: every group)."),
@@ -44,9 +44,7 @@ def _why(reason: str | None) -> str:
     return f": {reason}" if reason else ""
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 def _open(project: Path) -> Project:
@@ -57,7 +55,9 @@ def _open(project: Path) -> Project:
 
 
 project_app = typer.Typer(
-    help="Create a project, add runs, see where things stand.", no_args_is_help=True
+    rich_markup_mode="markdown",
+    help="Create a project, add runs, see where things stand.",
+    no_args_is_help=True,
 )
 
 
@@ -68,7 +68,12 @@ def project_init(
         str | None, typer.Option("--name", help="Project name (default: folder name).")
     ] = None,
 ) -> None:
-    """Create a project folder."""
+    """Create a project folder.
+
+    Example:
+
+        capa-analyze project init ~/capa-analysis
+    """
     try:
         project = Project.create(path, name)
     except (CapaAnalyzeError, OSError) as exc:
@@ -90,6 +95,10 @@ def project_add(
     found again at its new place. Another copy of a run the project has is
     reported and left out, and so is a folder with no run in it. Exits 1 if a
     bundle could not be read.
+
+    Example:
+
+        capa-analyze project add D:/runs -p ~/capa-analysis
     """
     proj = _open(project)
     found: list[scan.Found] = []
@@ -145,6 +154,12 @@ def project_add(
             typer.echo(f"{folder}: no run here, skipped")
         for run_id, why in groups.unplaced.items():
             typer.echo(f"{run_id}: in no group: {why}")
+        known = sum(f.kind == "known" for f in found)
+        typer.echo(
+            f"{common.count(len(added), 'run')} added, {known} already in the project"
+            + (f", {common.count(len(found), 'bundle')} found" if found else ", no bundle found")
+            + "."
+        )
     if failed:
         raise typer.Exit(code=1)
 
@@ -158,10 +173,40 @@ def _state_text(state: str, why: str | None) -> str:
     return ""
 
 
+@project_app.command("remove")
+def project_remove(
+    run: Annotated[str, typer.Argument(help="Bundle folder, run id or sample id.")],
+    project: ProjectOpt,
+) -> None:
+    """Take a run out of the project, such as one that cannot be processed.
+
+    The project forgets where its bundle is and every group decision about it,
+    so its groups can be averaged without it. Its revisions stay in the project
+    folder and are its results again if the run is added back. The bundle is
+    not touched.
+
+    Example:
+
+        capa-analyze project remove RO-72 -p ~/capa-analysis
+    """
+    proj = _open(project)
+    try:
+        run_id = common.known_run_id(proj, run)
+        proj.remove(run_id)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Removed {run_id} from the project; its revisions are kept.")
+
+
 @project_app.command("status")
 def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
     """Every run with its accepted revision, whether it is up to date, its group and
-    whether its bundle is there; every group with its average."""
+    whether its bundle is there; every group with its average.
+
+    Example:
+
+        capa-analyze project status -p ~/capa-analysis
+    """
     proj = _open(project)
     found = status.project_status(proj)
     bundles = {run_id: status.bundle_state(proj, run_id) for run_id in found.runs}
@@ -171,12 +216,14 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
             line["bundle"] = bundles[line["run_id"]]
         typer.echo(json.dumps(data, indent=2))
         return
-    typer.echo(f"Project {found.name}: {len(found.runs)} runs")
+    typer.echo(f"Project {found.name}: {common.count(len(found.runs), 'run')}")
     for r in found.runs.values():
         bundle = "" if bundles[r.run_id] == "found" else f"  bundle {bundles[r.run_id]}"
+        findings = "" if r.accepted is None else f"  {common.findings_text(r.worst_qa, r.qa)}"
+        group = f"group {', '.join(r.groups)}" if r.groups else "in no group"
         typer.echo(
-            f"  {r.run_id}  {r.accepted or 'not processed'}{_state_text(r.state, r.why)}  "
-            f"QA {r.worst_qa}  group {', '.join(r.groups) or None}{bundle}"
+            f"  {r.run_id}  {r.accepted or 'not processed'}{_state_text(r.state, r.why)}"
+            f"{findings}  {group}{bundle}"
         )
     for g in found.groups.values():
         excluded = f", {len(g.excluded)} left out" if g.excluded else ""
@@ -186,26 +233,37 @@ def project_status(project: ProjectOpt, as_json: JsonOpt = False) -> None:
         elif g.why:
             note = f" ({g.why})"
         typer.echo(
-            f"Group {g.group_id}: {len(g.members)} runs{excluded}; average "
+            f"Group {g.group_id}: {common.count(len(g.members), 'run')}{excluded}; average "
             f"{g.accepted or 'not made'}{note}"
         )
     for run_id, why in found.unplaced.items():
         typer.echo(f"  {run_id} is in no group: {why}")
 
 
-group_app = typer.Typer(help="See and change the project's replicate groups.", no_args_is_help=True)
+group_app = typer.Typer(
+    rich_markup_mode="markdown",
+    help="See and change the project's replicate groups.",
+    no_args_is_help=True,
+)
 
 
 @group_app.command("list")
 def group_list(project: ProjectOpt, as_json: JsonOpt = False) -> None:
-    """The groups and their members."""
+    """The groups and their members.
+
+    Example:
+
+        capa-analyze group list -p ~/capa-analysis
+    """
     proj = _open(project)
     found = proj.groups()
     if as_json:
         typer.echo(json.dumps({g.id: list(g.members) for g in found.groups.values()}, indent=2))
         return
     for group in found.groups.values():
-        typer.echo(f"{group.id}: {len(group.members)} runs")
+        typer.echo(f"{group.id}: {common.count(len(group.members), 'run')}")
+    if not found.groups:
+        typer.echo("No groups yet: add runs with capa-analyze project add.")
 
 
 @group_app.command("show")
@@ -214,7 +272,12 @@ def group_show(
     project: ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
-    """A group's rule, members, decisions and accepted average."""
+    """A group's rule, members, decisions and accepted average.
+
+    Example:
+
+        capa-analyze group show red_oak/25kW_21O2 -p ~/capa-analysis
+    """
     proj = _open(project)
     try:
         g = proj.group(group)
@@ -254,36 +317,79 @@ ReasonOpt = Annotated[
 @group_app.command("exclude")
 def group_exclude(
     group: Annotated[str, typer.Argument(help="Group id.")],
-    run: Annotated[str, typer.Argument(help="Run id.")],
+    run: Annotated[str, typer.Argument(help="Run id or sample id.")],
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
-    """Leave a run out of a group."""
+    """Leave a run out of a group.
+
+    Example:
+
+        capa-analyze group exclude red_oak/25kW_21O2 RO-72 -p ~/capa-analysis --reason "cracked"
+    """
     proj = _open(project)
     try:
-        proj.exclude(group, run, reason, user_name())
+        run_id = common.known_run_id(proj, run)
+        proj.exclude(group, run_id, reason, user_name())
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
-    typer.echo(f"{run} left out of {group}")
+    typer.echo(f"{run_id} left out of {group}")
 
 
 @group_app.command("include")
 def group_include(
     group: Annotated[str, typer.Argument(help="Group id (a new id makes a hand-picked group).")],
-    run: Annotated[str, typer.Argument(help="Run id.")],
+    run: Annotated[str, typer.Argument(help="Run id or sample id.")],
     project: ProjectOpt,
     reason: ReasonOpt = None,
 ) -> None:
-    """Put a run into a group."""
+    """Put a run into a group; a group id the project does not have makes a new group.
+
+    Example:
+
+        capa-analyze group include red_oak/25kW_21O2 RO-72 -p ~/capa-analysis
+    """
     proj = _open(project)
     try:
-        proj.include(group, run, reason, user_name())
+        run_id = common.known_run_id(proj, run)
+        new = group not in proj.groups().groups
+        proj.include(group, run_id, reason, user_name())
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
-    typer.echo(f"{run} put in {group}")
+    if new:
+        typer.echo(
+            f"Created the group {group} of hand-picked runs, with {run_id}. If you meant an "
+            f'existing group, "capa-analyze group remove {group}" takes this one away.'
+        )
+    else:
+        typer.echo(f"{run_id} put in {group}")
 
 
-def _group_line(group_id: str, outcome: GroupOutcome | None, error: str | None) -> dict[str, Any]:
+@group_app.command("remove")
+def group_remove(
+    group: Annotated[str, typer.Argument(help="Id of a group of hand-picked runs.")],
+    project: ProjectOpt,
+) -> None:
+    """Remove a group of hand-picked runs. The runs stay in the project, and averages
+    already made stay in the project folder.
+
+    Example:
+
+        capa-analyze group remove my_picks -p ~/capa-analysis
+    """
+    proj = _open(project)
+    try:
+        proj.remove_group(group)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    typer.echo(f"Removed the group {group}.")
+
+
+def _group_line(
+    group_id: str, outcome: GroupOutcome | None, error: str | None, skipped: str | None = None
+) -> dict[str, Any]:
+    if skipped is not None:
+        return {"group": group_id, "skipped": skipped}
     if outcome is None:
         return {"group": group_id, "error": error}
     summary = outcome.result.summary
@@ -298,25 +404,29 @@ def _group_line(group_id: str, outcome: GroupOutcome | None, error: str | None) 
         "peak_mean_mlr_kg_m2_s": summary.get("peak_mean_mlr_kg_m2_s"),
         "peak_mean_mlr_time_s": summary.get("peak_mean_mlr_time_s"),
         "worst_qa": outcome.result.qa.worst,
+        "qa": list(outcome.result.qa.codes),
     }
 
 
 def _say_group(line: dict[str, Any]) -> None:
     if "error" in line:
-        typer.echo(f"{line['group']}: FAILED: {line['error']}")
+        common.say_failed(line["group"], line["error"])
+        return
+    if "skipped" in line:
+        typer.echo(f"{line['group']}: {line['skipped']}")
         return
     state = "reused" if line["reused"] else "new"
     if not line["accepted"]:
-        state += f", not accepted ({line['conflict']})"
+        state += ", " + common.accepted_text(False, line["conflict"])
     peak = line["peak_mean_mlr_kg_m2_s"]
     peak_text = (
         "no MLR"
         if peak is None
-        else f"peak mean MLR {peak:.5f} kg/m2/s at {line['peak_mean_mlr_time_s']:.0f} s"
+        else f"peak mean MLR {peak:.5f} kg/m²/s at {line['peak_mean_mlr_time_s']:.0f} s of exposure"
     )
     typer.echo(
-        f"{line['group']}: average {line['revision']} ({state}); {line['runs']} runs, "
-        f"{line['rows']} s; {peak_text}; worst QA {line['worst_qa']}"
+        f"{line['group']}: average {line['revision']} ({state}); {common.count(line['runs'] or 0, 'run')}, "
+        f"{line['rows']} s; {peak_text}; {common.findings_text(line['worst_qa'], line['qa'])}"
     )
 
 
@@ -324,16 +434,22 @@ def average_command(project: ProjectOpt, group: GroupsOpt = None, as_json: JsonO
     """Average groups from their members' accepted results (all groups by default).
 
     Exits 1 if a group could not be averaged.
+
+    Example:
+
+        capa-analyze average -g red_oak/25kW_21O2 -p ~/capa-analysis
     """
     proj = _open(project)
     try:
         ids = group or list(proj.groups().groups)
-        for g in ids:
-            proj.group(g)
+        found = [proj.group(g) for g in ids]
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
     lines = []
-    for g in ids:
+    for g, members in zip(ids, (f.members for f in found), strict=True):
+        if not group and not members:
+            lines.append(_group_line(g, None, None, campaign.EMPTY_GROUP))
+            continue
         try:
             lines.append(_group_line(g, average(proj, g), None))
         except CapaAnalyzeError as exc:
@@ -358,21 +474,28 @@ def batch_command(
         Path | None, typer.Option("--specimens", help="Specimen database folder.")
     ] = None,
     force: Annotated[
-        bool, typer.Option("--force", help="Process every run, even those already current.")
+        bool,
+        typer.Option("--force", help="Process every run, even those already current.", metavar=""),
     ] = False,
+    quiet: common.QuietOpt = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Process every run of the groups that needs it, then average each group.
 
     A run is left as it is when its accepted revision was made with its current
-    recipe, this version of capa-analyze and the same bundle copy. One line per
-    run and per group; exits 1 if any failed.
+    recipe, this version of capa-analyze and the same bundle copy. Progress goes
+    to stderr; then one line per run and per group. Exits 1 if any failed.
+
+    Example:
+
+        capa-analyze batch -p ~/capa-analysis -j 2
     """
     proj = _open(project)
-
-    def say(item: str, message: str) -> None:
-        if not as_json:
-            typer.echo(f"{item}: {message}")
+    try:
+        common.check_before_processing(proj, recipe)
+    except CapaAnalyzeError as exc:
+        raise _fail(exc) from exc
+    say = common.progress_lines(quiet, as_json)
 
     try:
         report = campaign.batch(
@@ -395,20 +518,23 @@ def batch_command(
             line["revision"] = r.outcome.result.rev_id
             line["accepted"] = r.outcome.accepted
             line["worst_qa"] = r.outcome.result.qa.worst
+            line["qa"] = list(r.outcome.result.qa.codes)
         runs.append(line)
-    groups = [_group_line(g.group_id, g.outcome, g.error) for g in report.groups]
+    groups = [_group_line(g.group_id, g.outcome, g.error, g.skipped) for g in report.groups]
     if as_json:
         typer.echo(json.dumps({"runs": runs, "groups": groups}, indent=2, default=str))
     else:
+        details = {r.run_id: r.detail for r in report.runs}
         for line in runs:
             if line["state"] == "failed":
-                typer.echo(f"{line['run_id']}: FAILED: {line['error']}")
+                common.say_failed(line["run_id"], line["error"], details.get(line["run_id"]))
             elif line["state"] == "current":
                 typer.echo(f"{line['run_id']}: current, left as it is")
             else:
                 typer.echo(
                     f"{line['run_id']}: revision {line['revision']}"
-                    f"{'' if line['accepted'] else ' (not accepted)'}; worst QA {line['worst_qa']}"
+                    f"{'' if line['accepted'] else ' (not accepted)'}; "
+                    f"{common.findings_text(line['worst_qa'], line['qa'])}"
                 )
         for line in groups:
             _say_group(line)

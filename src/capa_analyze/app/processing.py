@@ -25,7 +25,7 @@ from capa_analyze.app.jobs import JobSpec
 from capa_analyze.app.results import Result
 from capa_analyze.app.settings import Settings
 from capa_analyze.bundle import Run
-from capa_analyze.core.errors import CapaAnalyzeError, ConflictError
+from capa_analyze.core.errors import CapaAnalyzeError, ConflictError, SpecimenError
 from capa_analyze.methods.mass.smooth import SMOOTHERS
 from capa_analyze.pipeline.process import Decisions, process_run
 from capa_analyze.pipeline.recipe import Recipe, migrate, resolve, settle_background
@@ -36,6 +36,10 @@ from capa_analyze.specimens import SpecimenDatabase
 Report = Callable[[int, int, str], None]
 
 
+DEFAULT_DATABASE = 'Your default specimen database (set with "capa-analyze specimens use FOLDER")'
+"""How messages name the database a user set as their default."""
+
+
 def specimen_database(
     path: Path | str | None = None,
     project: Project | None = None,
@@ -44,16 +48,23 @@ def specimen_database(
     """The specimen database to use: the one given, the project's, the user's, or None.
 
     Raises:
-        SpecimenError: The named folder is not a specimen database.
+        SpecimenError: The named folder is not a specimen database. For the
+            project's or the user's default, the message says which it was.
     """
-    chosen: Path | str | None = path
-    if chosen is None and project is not None:
-        chosen = project.config.specimen_database
-    if chosen is None and settings is not None:
-        chosen = settings.specimen_database()
+    if path is not None:
+        return SpecimenDatabase.open(Path(path))
+    chosen: str | Path | None = None
+    source = ""
+    if project is not None and project.config.specimen_database:
+        chosen, source = project.config.specimen_database, "This project's specimen database"
+    elif settings is not None:
+        chosen, source = settings.specimen_database(), DEFAULT_DATABASE
     if chosen is None:
         return None
-    return SpecimenDatabase.open(Path(chosen))
+    try:
+        return SpecimenDatabase.open(Path(chosen))
+    except SpecimenError as exc:
+        raise SpecimenError(f"{source} cannot be used. {exc}") from exc
 
 
 def specimen_database_path(

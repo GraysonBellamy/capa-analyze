@@ -3,21 +3,26 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
 from capa_analyze.app import inputs as app_inputs
+from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.project import Project
 
 instrument_app = typer.Typer(
+    rich_markup_mode="markdown",
     help="The instrument registry: camera fits, mirror, emissivity, thermocouples, rig.",
     no_args_is_help=True,
 )
-inputs_app = typer.Typer(help="Inputs imported into a project (band tables).", no_args_is_help=True)
+inputs_app = typer.Typer(
+    rich_markup_mode="markdown",
+    help="Inputs imported into a project (band tables).",
+    no_args_is_help=True,
+)
 
 RegOpt = Annotated[
     Path | None,
@@ -25,17 +30,22 @@ RegOpt = Annotated[
         "--registry", help="A registry folder (default: the package's UMD CAPA snapshot)."
     ),
 ]
-JsonOpt = Annotated[bool, typer.Option("--json", help="Print the result as JSON for scripts.")]
+JsonOpt = Annotated[
+    bool, typer.Option("--json", help="Print the result as JSON for scripts.", metavar="")
+]
 
 
-def _fail(exc: Exception) -> typer.Exit:
-    typer.echo(str(exc), err=True)
-    return typer.Exit(code=2)
+_fail = common.fail
 
 
 @instrument_app.command("list")
 def list_(registry: RegOpt = None, as_json: JsonOpt = False) -> None:
-    """List the registry's entries."""
+    """List the registry's entries.
+
+    Example:
+
+        capa-analyze instrument list
+    """
     try:
         rows = app_inputs.registry_rows(app_inputs.registry(registry))
     except CapaAnalyzeError as exc:
@@ -60,7 +70,7 @@ def init(
     ] = None,
     project: Annotated[
         Path | None,
-        typer.Option("--project", help="Make it this project's registry from now on."),
+        typer.Option("--project", "-p", help="Make it this project's registry from now on."),
     ] = None,
 ) -> None:
     """Copy the package's UMD CAPA registry into a folder that new entries can be added to.
@@ -68,6 +78,10 @@ def init(
     With --project the project's runs are processed with it. The copy holds the
     same entries, so no result moves until an entry is added that applies to a
     run.
+
+    Example:
+
+        capa-analyze instrument init -p ~/capa-analysis
     """
     try:
         if folder is None and project is None:
@@ -93,7 +107,12 @@ def show(
     entry: Annotated[str, typer.Argument(help="Entry id, such as mirror/2026-10-12.")],
     registry: RegOpt = None,
 ) -> None:
-    """Print one entry's file."""
+    """Print one entry's file.
+
+    Example:
+
+        capa-analyze instrument show mirror/2026-10-12
+    """
     try:
         loaded = app_inputs.registry(registry).get(entry)
     except CapaAnalyzeError as exc:
@@ -110,12 +129,17 @@ def check(
         typer.Option("--on", help="Also resolve the entries for a run date (YYYY-MM-DD)."),
     ] = None,
 ) -> None:
-    """Check every entry and, with --on, the set a run of that date gets."""
+    """Check every entry and, with --on, the set a run of that date gets.
+
+    Example:
+
+        capa-analyze instrument check --on 2026-10-27
+    """
     try:
         reg = app_inputs.registry(registry)
         problems = reg.check()
         if on is not None:
-            ins = reg.resolve(date.fromisoformat(on))
+            ins = reg.resolve(common.read_date(on))
             problems += ins.problems()
             for kind, d in ins.digests().items():
                 typer.echo(f"{kind:14s} {d['id']}")
@@ -130,17 +154,25 @@ def check(
 
 @inputs_app.command("import-band-table")
 def import_band_table(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     run: Annotated[str, typer.Argument(help="The run: its id or its bundle folder.")],
     table: Annotated[Path, typer.Argument(help="The run's band table (.npz).")],
+    project: common.ProjectOpt,
     reason: Annotated[
         str, typer.Option("--reason", help="One line: where the table came from.")
     ] = "",
     as_json: JsonOpt = False,
 ) -> None:
-    """Import a run's band table (the cavity model's reflection table)."""
+    """Import a run's band table (the cavity model's reflection table).
+
+    Example:
+
+        capa-analyze inputs import-band-table RO-70 RO-70.npz -p ~/capa-analysis
+    """
     try:
-        stored = app_inputs.import_band_table(Project.open(project), run, table, reason=reason)
+        proj = Project.open(project)
+        stored = app_inputs.import_band_table(
+            proj, common.known_run_id(proj, run), table, reason=reason
+        )
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     if as_json:
@@ -151,11 +183,11 @@ def import_band_table(
 
 @inputs_app.command("import-band-tables")
 def import_band_tables(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     folder: Annotated[
         Path,
         typer.Argument(help="A folder of band tables, one .npz per run (not searched deeper)."),
     ],
+    project: common.ProjectOpt,
     reason: Annotated[
         str, typer.Option("--reason", help="One line: where the tables came from.")
     ] = "",
@@ -165,6 +197,10 @@ def import_band_tables(
 
     Each imported table becomes its run's background, so the run's result is
     out of date until it is processed again.
+
+    Example:
+
+        capa-analyze inputs import-band-tables band-tables -p ~/capa-analysis
     """
     try:
         proj = Project.open(project)
@@ -195,13 +231,19 @@ def import_band_tables(
 
 @inputs_app.command("list")
 def list_inputs(
-    project: Annotated[Path, typer.Argument(help="The project folder.")],
     run: Annotated[str, typer.Argument(help="The run: its id or its bundle folder.")],
+    project: common.ProjectOpt,
     as_json: JsonOpt = False,
 ) -> None:
-    """List a run's imported band tables."""
+    """List a run's imported band tables.
+
+    Example:
+
+        capa-analyze inputs list RO-70 -p ~/capa-analysis
+    """
     try:
-        items = app_inputs.band_tables(Project.open(project), run)
+        proj = Project.open(project)
+        items = app_inputs.band_tables(proj, common.known_run_id(proj, run))
     except CapaAnalyzeError as exc:
         raise _fail(exc) from exc
     if as_json:

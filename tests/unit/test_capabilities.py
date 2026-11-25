@@ -22,7 +22,7 @@ def test_available_follows_the_modules(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(capabilities, "_has_module", lambda name: name != "pyqtgraph")
     gui = next(c for c in capabilities.detect() if c.name == "gui")
     assert not gui.available
-    assert "capa-analyze[gui]" in gui.remedy
+    assert '"gui" extra' in gui.remedy
 
 
 def test_require_returns_an_installed_capability(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -35,7 +35,7 @@ def test_require_names_the_remedy_when_missing(monkeypatch: pytest.MonkeyPatch) 
     with pytest.raises(MissingCapabilityError) as excinfo:
         capabilities.require("gui")
     assert excinfo.value.capability == "gui"
-    assert "capa-analyze[gui]" in str(excinfo.value)
+    assert '"gui" extra' in str(excinfo.value)
     assert isinstance(excinfo.value, CapaAnalyzeError)
 
 

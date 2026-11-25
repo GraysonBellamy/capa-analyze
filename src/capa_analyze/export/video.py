@@ -49,6 +49,7 @@ from capa_analyze.bundle import Run
 from capa_analyze.bundle.video import CameraInfo, VideoReader
 from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError, MissingCapabilityError
 from capa_analyze.core.geometry import EllipseRoi
+from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import prepare, project_cache, write_sidecar
 from capa_analyze.methods.roi.ellipse import ellipse_outline
 from capa_analyze.pipeline.ir_cube import IrCube, load_or_build
@@ -292,9 +293,7 @@ def _encoder(path: Path, fps: float, crf: int) -> tuple[Any, Any]:
     try:
         import av  # noqa: PLC0415 (the gui extra)
     except ImportError as exc:
-        raise MissingCapabilityError(
-            "Composite video", 'Install the gui extra: uv tool install "capa-analyze[app]".'
-        ) from exc
+        raise MissingCapabilityError("Composite video", extra_remedy("gui")) from exc
     container = av.open(str(path), "w", format="mp4")
     rate = Fraction(fps).limit_denominator(1000)
     if "libx264" in av.codecs_available:
@@ -476,11 +475,14 @@ def export_video(
     revision: Revision,
     folder: Path,
     settings: VideoSettings | None = None,
+    *,
+    report: Report | None = None,
 ) -> list[Path]:
     """Write ``<run_id>_video.mp4`` and its provenance.
 
     By default the whole visible recording at real time (about 27 min of
     rendering for a 45 min run); ``settings`` chooses a window or a speed.
+    ``report`` hears the frames done, the frames in all, and what is being done.
     """
     if run is None:
         raise CapaAnalyzeError("The composite video reads the bundle's video; open the run.")
@@ -488,7 +490,7 @@ def export_video(
     path = folder / f"{revision.run.run_id}_video.mp4"
     tmp = path.with_name(path.name + ".partial.mp4")
     try:
-        sync = render_video(run, revision, tmp, settings)
+        sync = render_video(run, revision, tmp, settings, report=report)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
