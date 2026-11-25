@@ -84,3 +84,76 @@ def test_the_welcome_page_offers_ways_in_and_recent_folders(qtbot: QtBot, tmp_pa
     assert window.pages.currentWidget() is window.main_page
     # A project folder dropped or given at start opens as a project.
     assert window.open_folder(project)
+
+
+def test_help_leads_to_the_guide_the_findings_and_a_report(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from PySide6.QtGui import QGuiApplication
+
+    from capa_analyze.gui import links
+    from capa_analyze.gui.widgets.facts_panel import findings_html
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    from PySide6.QtWidgets import QMenu
+
+    help_menu = window.menuBar().actions()[-1].menu()
+    assert isinstance(help_menu, QMenu)
+    texts = [a.text() for a in help_menu.actions() if not a.isSeparator()]
+    assert texts == [
+        "&User guide",
+        "What the &findings mean",
+        "&Report a problem…",
+        "&Copy diagnostics",
+        "&About",
+    ]
+    opened: list[str] = []
+
+    def opening(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(links, "open_link", opening)
+    help_menu.actions()[0].trigger()
+    help_menu.actions()[1].trigger()
+    assert opened == [links.user_guide(), links.finding()]
+    window.copy_diagnostics()
+    text = QGuiApplication.clipboard().text()
+    assert text.startswith("capa-analyze ") and "Optional features" in text and "Log file" in text
+    # A finding's code links to its own entry.
+    html = findings_html([{"severity": "warning", "code": "DRY_MASS_SOURCE", "message": "m"}], [])
+    assert links.finding("DRY_MASS_SOURCE") in html
+    assert links.finding("DRY_MASS_SOURCE").endswith("/reference/qa-codes/#dry_mass_source")
+
+
+def test_the_app_writes_a_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import logging
+
+    from capa_analyze.gui import main
+    from capa_analyze.gui.main import _excepthook, start_log
+
+    told: list[str] = []
+    monkeypatch.setattr(main, "tell_user", lambda error, path: told.append(str(error)))
+
+    path = tmp_path / "logs" / "capa-analyzer.log"
+    root = logging.getLogger("capa_analyze")
+    before = list(root.handlers)
+    try:
+        start_log(path, crashes=False)
+        start_log(path, crashes=False)  # started twice: still one handler
+        assert len(root.handlers) == len(before) + 1
+        try:
+            raise ValueError("boom")
+        except ValueError as exc:
+            _excepthook(path)(ValueError, exc, exc.__traceback__)
+        for handler in root.handlers:
+            handler.flush()
+        text = path.read_text(encoding="utf-8")
+        assert "Unexpected error" in text and "ValueError: boom" in text
+        assert told == ["boom"]
+    finally:
+        for handler in list(root.handlers):
+            if handler not in before:
+                root.removeHandler(handler)
+                handler.close()

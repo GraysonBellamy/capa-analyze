@@ -29,7 +29,14 @@ import threading
 from pathlib import Path
 
 from PySide6.QtCore import QEventLoop, QMimeData, QObject, Qt, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QDragEnterEvent, QDropEvent, QKeySequence
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QDragEnterEvent,
+    QDropEvent,
+    QGuiApplication,
+    QKeySequence,
+)
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -48,14 +55,17 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze import __version__
+from capa_analyze.app import diagnostics
 from capa_analyze.app import inputs as app_inputs
 from capa_analyze.app.inputs import FoundTable
 from capa_analyze.app.scan import Found, Scan
 from capa_analyze.app.session import Session
 from capa_analyze.app.status import bundle_state
 from capa_analyze.core.errors import CapaAnalyzeError, JobCancelledError
+from capa_analyze.gui import links
 from capa_analyze.gui.colours import apply_plot_colours
 from capa_analyze.gui.icon import app_icon
+from capa_analyze.gui.main import log_file
 from capa_analyze.gui.viewmodels.compare import CompareModel
 from capa_analyze.gui.viewmodels.export import ExportModel
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
@@ -67,7 +77,7 @@ from capa_analyze.gui.widgets.band_tables_dialog import BandTablesDialog
 from capa_analyze.gui.widgets.changes_bar import ChangesBar
 from capa_analyze.gui.widgets.job_panel import JobPanel
 from capa_analyze.gui.widgets.runs_panel import RunsPanel
-from capa_analyze.gui.widgets.welcome import WelcomePage
+from capa_analyze.gui.widgets.welcome import WelcomePage, short_version
 from capa_analyze.gui.workspaces.channels import ChannelsWorkspace
 from capa_analyze.gui.workspaces.compare import CompareWorkspace
 from capa_analyze.gui.workspaces.export import ExportWorkspace
@@ -264,6 +274,25 @@ class MainWindow(QMainWindow):
         instruments_menu.addAction(self.instruments_action)
 
         help_menu = self.menuBar().addMenu("&Help")
+        for text, slot, tip in (
+            ("&User guide", lambda: self.open_link(links.user_guide()), "Opens in your browser"),
+            (
+                "What the &findings mean",
+                lambda: self.open_link(links.finding()),
+                "Every finding, what it means and what to do; opens in your browser",
+            ),
+            ("&Report a problem…", self.report_problem, "Who to tell and what to include"),
+            (
+                "&Copy diagnostics",
+                self.copy_diagnostics,
+                "Copy the version and setup details a problem report needs",
+            ),
+        ):
+            action = QAction(text, self)
+            action.setStatusTip(tip)
+            action.triggered.connect(slot)
+            help_menu.addAction(action)
+        help_menu.addSeparator()
         about_action = QAction("&About", self)
         about_action.triggered.connect(self._show_about)
         help_menu.addAction(about_action)
@@ -958,8 +987,50 @@ class MainWindow(QMainWindow):
         QMessageBox.about(
             self,
             f"About {APP_TITLE}",
-            f"{APP_TITLE} {__version__}\n\nAnalysis of CAPA run bundles.",
+            f"{APP_TITLE} {short_version()}\n\nAnalysis of CAPA run bundles.\n\n"
+            f"Full version: {__version__}\nLog file: {log_file()}",
         )
+
+    # Help
+
+    def open_link(self, url: str) -> None:
+        """Open a web page in the browser, or say where it is when none opens."""
+        if not links.open_link(url):
+            self.show_error("No browser opened", f"Open this address in a browser:\n{url}")
+
+    def diagnostics(self) -> str:
+        """The text a problem report needs (what ``capa-analyze doctor`` prints)."""
+        return diagnostics.report_text(diagnostics.report(log_file()))
+
+    def copy_diagnostics(self) -> None:
+        """Put the diagnostics on the clipboard."""
+        QGuiApplication.clipboard().setText(self.diagnostics())
+        self.statusBar().showMessage(
+            "Diagnostics copied. Paste them into your problem report.", 10000
+        )
+
+    def report_problem(self) -> None:
+        """Say who to tell and what to include, with buttons to copy and to open the page."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle("Report a problem")
+        box.setText(
+            "Tell whoever looks after CAPA Analyzer in your lab, or open an issue on the "
+            "project's page."
+        )
+        box.setInformativeText(
+            "Include the run id, what you did and what happened, and the diagnostics "
+            f"(Copy diagnostics puts them on the clipboard). The log file may help too:\n"
+            f"{log_file()}"
+        )
+        copy = box.addButton("Copy diagnostics", QMessageBox.ButtonRole.ActionRole)
+        page = box.addButton("Open the issue page", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
+        box.exec()
+        if box.clickedButton() is copy:
+            self.copy_diagnostics()
+        elif box.clickedButton() is page:
+            self.open_link(links.issues())
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Ask first when changes are not applied or a job runs, then stop background

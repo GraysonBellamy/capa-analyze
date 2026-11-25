@@ -5,8 +5,10 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QUrl, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QTextBrowser, QVBoxLayout, QWidget
+
+from capa_analyze.gui import links
 
 _SEVERITY_COLOURS = {"error": "#d04040", "warning": "#d69e2e", "info": "#8c8c8c"}
 _SEVERITY_ORDER = {"info": 0, "warning": 1, "error": 2}
@@ -107,7 +109,8 @@ def findings_html(recording: list[dict[str, Any]], result: list[dict[str, Any]] 
         colour = _SEVERITY_COLOURS.get(severity, "#8c8c8c")
         items.append(
             f"<li><span style='color:{colour}'><b>{escape(severity.capitalize())}.</b></span> "
-            f"{escape(str(q['message']))} <small><code>{escape(str(q['code']))}</code></small></li>"
+            f"{escape(str(q['message']))} <small><a href='{links.finding(str(q['code']))}'>"
+            f"<code>{escape(str(q['code']))}</code></a></small></li>"
         )
     note = "" if result is not None else "<p>From the recording; processing checks more.</p>"
     return head + note + "<ul>" + "".join(items) + "</ul>"
@@ -132,6 +135,8 @@ class FactsPanel(QWidget):
         self.banner.hide()
         self.text = QTextBrowser()
         self.text.setOpenLinks(False)
+        self.text.setToolTip("A finding's code links to what it means and what to do")
+        self.text.anchorClicked.connect(self._link)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.banner)
@@ -157,6 +162,11 @@ class FactsPanel(QWidget):
         self.banner.setVisible(bool(banner))
         self.text.setHtml(facts_html(facts, health, ir, result_qa))
         self.add_button.setEnabled(health["sealed"])
+
+    def _link(self, url: QUrl) -> None:
+        """A finding's code was clicked: open its page in the browser."""
+        if url.scheme() in ("http", "https"):
+            links.open_link(url.toString())
 
     def show_findings(self) -> None:
         """Scroll to the findings."""
