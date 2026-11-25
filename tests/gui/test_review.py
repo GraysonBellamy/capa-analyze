@@ -543,3 +543,37 @@ def test_closing_while_a_job_runs_asks_first(
         window.close()
     assert not window.isVisible()
     qtbot.waitUntil(lambda: model.job is not None and model.job.done, timeout=WAIT_MS)
+
+
+def test_closing_or_discarding_several_changes_asks_first(
+    qtbot: QtBot, window: MainWindow, bundle: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _open(qtbot, window, bundle)
+    model, mass = window.model, window.mass
+    mass.segments_box.setValue(mass.segments_box.value() + 5)
+    model.set_window((10.0, 20.0))
+    assert len(model.changes.describe()) == 2
+
+    # Closing asks; going back keeps the window and the changes.
+    quit_answers = [False, True]
+    asked_quit: list[list[str]] = []
+
+    def quit_answer(run_id: str, changes: list[str]) -> bool:
+        asked_quit.append(changes)
+        return quit_answers.pop(0)
+
+    monkeypatch.setattr(window, "ask_quit_with_changes", quit_answer)
+    window.close()
+    assert asked_quit and window.isVisible() and model.changes
+
+    # Discard asks when it would drop more than one change; keeping them keeps them.
+    discard_answers = [False, True]
+    monkeypatch.setattr(window, "ask_discard", lambda changes: discard_answers.pop(0))
+    window.changes.discard_button.click()
+    assert len(model.changes.describe()) == 2
+    window.changes.discard_button.click()
+    assert not model.changes
+
+    # With nothing pending, closing does not ask.
+    window.close()
+    assert len(asked_quit) == 1 and not window.isVisible()

@@ -2,7 +2,8 @@
 
 It lists what was changed on any tab (a region drawn by hand, an exposure
 window, a smoothing setting) with **Apply** and
-**Discard**. One Apply saves them all and processes the run once. When nothing
+**Discard**. One Apply saves them all and processes the run once. The window
+asks before Discard drops more than one change. When nothing
 is pending and the run has no result yet, it offers **Process** instead. It is
 hidden when there is nothing to say.
 """
@@ -20,9 +21,11 @@ class ChangesBar(QFrame):
 
     Signals:
         applyRequested: Apply (or Process) was pressed.
+        discardRequested: Discard was pressed.
     """
 
     applyRequested = Signal()
+    discardRequested = Signal()
 
     def __init__(self, model: RunModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -44,7 +47,7 @@ class ChangesBar(QFrame):
         layout.addWidget(self.apply_button)
         layout.addWidget(self.discard_button)
         self.apply_button.clicked.connect(self.applyRequested)
-        self.discard_button.clicked.connect(model.discard)
+        self.discard_button.clicked.connect(self.discardRequested)
         for signal in (
             model.pendingChanged,
             model.runOpened,

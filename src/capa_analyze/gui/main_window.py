@@ -19,7 +19,8 @@ the most recent project first; opening a run already picks up the recent
 project that holds it. The window title names the run and the project. The
 open run's job shows in the status bar with its progress and a Cancel button,
 the queue beside it with Cancel all, and closing the window while either runs
-asks first.
+asks first. Closing with changes not applied asks first too, as does Discard
+when it would drop more than one change.
 """
 
 from __future__ import annotations
@@ -139,6 +140,7 @@ class MainWindow(QMainWindow):
         self._enable_project_tabs()
         self.changes = ChangesBar(self.model)
         self.changes.applyRequested.connect(self.apply_changes)
+        self.changes.discardRequested.connect(self.discard_changes)
         self.review.processRequested.connect(self.apply_changes)
         self.main_page = QWidget()
         main_layout = QVBoxLayout(self.main_page)
@@ -464,6 +466,13 @@ class MainWindow(QMainWindow):
         except CapaAnalyzeError as exc:
             self.show_error("Processing was refused", str(exc))
 
+    def discard_changes(self) -> None:
+        """Drop the open run's changes; ask first when there is more than one."""
+        changes = self.model.changes.describe()
+        if len(changes) > 1 and not self.ask_discard(changes):
+            return
+        self.model.discard()
+
     # The project's runs
 
     def add_runs(self) -> None:
@@ -708,6 +717,34 @@ class MainWindow(QMainWindow):
             return "discard"
         return None
 
+    def ask_discard(self, changes: list[str]) -> bool:
+        """Drop several changes not applied? True to drop them."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle("Discard changes")
+        box.setText(f"Discard {len(changes)} changes not applied?")
+        box.setInformativeText("; ".join(changes).capitalize() + ". This cannot be undone.")
+        discard = box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        keep = box.addButton("Keep them", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        return box.clickedButton() is discard
+
+    def ask_quit_with_changes(self, run_id: str, changes: list[str]) -> bool:
+        """The open run has changes not applied: quit anyway? True to quit."""
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Changes not applied")
+        box.setText(f"{run_id} has changes not applied: {'; '.join(changes)}.")
+        box.setInformativeText(
+            "They are lost when the window closes. To keep them, go back and press Apply."
+        )
+        quit_button = box.addButton("Quit without applying", QMessageBox.ButtonRole.DestructiveRole)
+        back = box.addButton("Go back", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(back)
+        box.exec()
+        return box.clickedButton() is quit_button
+
     def ask_runs_folder(self, title: str) -> Path | None:
         """A folder to search for runs, or None."""
         recent = self.model.session.settings.recent()
@@ -870,7 +907,13 @@ class MainWindow(QMainWindow):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Ask first when a job runs, then stop background work and close."""
+        """Ask first when changes are not applied or a job runs, then stop background
+        work and close."""
+        run = self.model.session.run
+        changes = self.model.changes.describe()
+        if run is not None and changes and not self.ask_quit_with_changes(run.run_id, changes):
+            event.ignore()
+            return
         job = self.model.job
         waiting = len(self.queue.running) + len(self.queue.pending)
         if job is not None and not job.done:
