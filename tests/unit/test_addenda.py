@@ -186,7 +186,7 @@ def test_command_line(bundle_factory: BundleFactory, tmp_path: Path) -> None:
             "--measure",
             "residue mass=4.1234 g",
             "--observe",
-            "312 s: flaming ignition",
+            "31 s: flaming ignition",
             "--json",
         ],
     )
@@ -195,11 +195,22 @@ def test_command_line(bundle_factory: BundleFactory, tmp_path: Path) -> None:
     assert [f["origin"] for f in added["files"]] == ["added", "adopted"]
     shown = runner.invoke(app, ["inspect", str(bundle), "--no-frames"]).output
     assert "Added after the run" in shown and "residue mass: 4.1234 g" in shown
-    assert "at 312 s: flaming ignition" in shown
+    assert "at 31 s: flaming ignition" in shown
     verified = runner.invoke(app, ["verify", str(bundle)])
     assert verified.exit_code == 0 and "3 in additions after the run" in verified.output
     bad = runner.invoke(app, ["add", str(bundle), "--reason", "x", "--measure", "oops"])
     assert bad.exit_code == 2 and "NAME=VALUE UNIT" in bad.output
+    # A time outside the 60 s recording is refused, and --dry-run writes nothing.
+    late = runner.invoke(app, ["add", str(bundle), "--observe", "9999 s: smoke"])
+    assert late.exit_code == 2 and "outside the recording, which runs from 0 to 60 s" in late.output
+    before = sorted(p.name for p in (bundle / "addenda").iterdir())
+    dry = runner.invoke(app, ["add", str(bundle), "--observe", "40 s: smoke", "--dry-run"])
+    assert (
+        dry.exit_code == 0
+        and "at 40 s: smoke" in dry.output
+        and "Nothing was written" in dry.output
+    )
+    assert sorted(p.name for p in (bundle / "addenda").iterdir()) == before
 
 
 def test_reason_is_optional(bundle_factory: BundleFactory) -> None:

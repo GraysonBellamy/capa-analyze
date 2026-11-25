@@ -257,6 +257,41 @@ def verify(
     raise typer.Exit(code=0 if report["ok"] else 1)
 
 
+def _check_run_times(observations: list[Any], duration_ns: int | None) -> None:
+    """Refuse a note whose run time falls outside the recording: it is likely a typo,
+    and an addition cannot be taken back."""
+    if duration_ns is None:
+        return
+    end = duration_ns / 1e9
+    for o in observations:
+        t = o.run_time_s
+        if t is not None and not 0 <= t <= end:
+            raise CapaAnalyzeError(
+                f"The note at {t:g} s is outside the recording, which runs from 0 to "
+                f"{end:.0f} s. Check the time; for a note tied to no run time, leave the time out."
+            )
+
+
+def _say_dry_run(
+    run_id: str,
+    files: list[Path],
+    adopted: list[str],
+    measurements: list[Any],
+    observations: list[Any],
+) -> None:
+    typer.echo(f"Would add to {run_id}:")
+    for path in files:
+        typer.echo(f"  file         {path}")
+    for rel in adopted:
+        typer.echo(f"  adopt        {rel}")
+    for m in measurements:
+        typer.echo(f"  measurement  {m.describe()}")
+    for o in observations:
+        at = "" if o.run_time_s is None else f"at {o.run_time_s:g} s: "
+        typer.echo(f"  observation  {at}{o.text}")
+    typer.echo("Nothing was written (--dry-run).")
+
+
 def add(
     bundle: BundleArg,
     files: Annotated[
@@ -289,12 +324,17 @@ def add(
     author: Annotated[
         str | None, typer.Option("--author", help="Who adds it; default the login name.")
     ] = None,
+    dry_run: Annotated[
+        bool, typer.Option("--dry-run", help="Show what would be added; write nothing.")
+    ] = False,
     as_json: JsonOpt = False,
 ) -> None:
     """Add photos, measurements or notes to a sealed bundle after the run.
 
     The recording's files and seal are not touched. The addition goes into its
-    own sealed folder, addenda/<id>/, which verify checks.
+    own sealed folder, addenda/<id>/, which verify checks. It stays in the bundle
+    for good: nothing removes it, so check it first with --dry-run. A note's run
+    time must fall within the recording.
 
     Example:
 
@@ -305,14 +345,20 @@ def add(
         adopted = list(adopt or [])
         if adopt_extra:
             adopted += [p for p in adoptable_files(run) if p not in adopted]
+        measurements = [parse_measurement(m) for m in measure or []]
+        observations = [parse_observation(o) for o in observe or []]
+        _check_run_times(observations, run.duration_ns)
+        if dry_run:
+            _say_dry_run(run.run_id, files or [], adopted, measurements, observations)
+            return
         record = add_to_bundle(
             run,
             reason=reason,
             author=author,
             files=[NewFile(p) for p in files or []],
             adopt=adopted,
-            measurements=[parse_measurement(m) for m in measure or []],
-            observations=[parse_observation(o) for o in observe or []],
+            measurements=measurements,
+            observations=observations,
         )
     except (CapaAnalyzeError, OSError, ValueError) as exc:
         raise _fail(exc) from exc
