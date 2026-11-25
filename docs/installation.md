@@ -46,6 +46,7 @@ Process runs and export the results (results live in a project folder):
 uv run capa-analyze specimens init ~/capa-specimens           # once: the lab's specimen database
 uv run capa-analyze specimens import .../red_oak/specimens.toml
 uv run capa-analyze specimens import .../red_oak/samples.xlsx --material "Red Oak"
+uv run capa-analyze project init ~/capa-analysis                               # once: the folder results go in
 uv run capa-analyze process <bundle> --project ~/capa-analysis                # fraction-table background
 uv run capa-analyze inputs import-band-tables ~/capa-analysis <folder of .npz>  # one table per run
 uv run capa-analyze process <bundle> --project ~/capa-analysis                # now with its band table
