@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -282,15 +283,23 @@ class FilterPanel(QWidget):
         judge.addWidget(self.at_heater_off)
         judge.addWidget(self.judge_box)
         judge.addStretch(1)
+        # One scroll for the description, the judging time and the steps, so the six
+        # steps get the panel's whole height instead of a short box of their own.
+        body = QWidget()
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(self.description)
+        body_layout.addLayout(judge)
+        body_layout.addWidget(self.status)
+        body_layout.addWidget(self.steps_box)
+        body_layout.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setWidget(self.steps_box)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(body)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
         layout.addLayout(files)
-        layout.addWidget(self.description)
-        layout.addLayout(judge)
-        layout.addWidget(self.status)
         layout.addWidget(scroll, 1)
         layout.addWidget(self.reset_button)
 

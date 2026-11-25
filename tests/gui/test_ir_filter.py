@@ -178,3 +178,17 @@ def test_a_flat_angle_never_reads_minus_zero() -> None:
     from capa_analyze.gui.workspaces.ir import _angle
 
     assert _angle(-1e-6) == "0.0" and _angle(0.5) == "28.6"
+
+
+def test_an_ir_plot_can_take_the_whole_column(qtbot: QtBot, tmp_path: Path) -> None:
+    session = Session(Settings(data_dir=tmp_path / "d", cache_dir=tmp_path / "c"))
+    window = MainWindow(session)
+    qtbot.addWidget(window)
+    window.show()
+    ir = window.ir
+    widgets = [w for w, _ in ir.plot_panes]
+    ir.enlarge_plot(ir.budget)
+    assert [not pane.isHidden() for _, pane in ir.plot_panes] == [False, False, True, False]
+    ir.enlarge_plot(ir.budget)  # again: all four
+    assert all(not pane.isHidden() for _, pane in ir.plot_panes)
+    assert all("Double-click" in w.toolTip() for w in widgets)

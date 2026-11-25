@@ -234,6 +234,18 @@ class IrWorkspace(QWidget):
         plots = QSplitter(Qt.Orientation.Vertical)
         for w in (self.temperature, self.signal, budget, self.curve):
             plots.addWidget(w)
+        # Four plots share a narrow column; a double-click gives one the whole column.
+        self.plot_panes: list[tuple[pg.PlotWidget, QWidget]] = [
+            (self.temperature, self.temperature),
+            (self.signal, self.signal),
+            (self.budget, budget),
+            (self.curve, self.curve),
+        ]
+        for widget, _ in self.plot_panes:
+            widget.setToolTip("Double-click to enlarge this plot; again to see all four")
+            widget.scene().sigMouseClicked.connect(
+                lambda event, w=widget: self._plot_clicked(w, event)
+            )
         self.side_tabs = QTabWidget()
         self.side_tabs.addTab(plots, "Temperature")
         self.side_tabs.addTab(self.filter_panel, "Filter")
@@ -649,6 +661,16 @@ class IrWorkspace(QWidget):
             )
         self._update_modes()
         self._draw_image()
+
+    def _plot_clicked(self, widget: pg.PlotWidget, event: Any) -> None:
+        if event.double():
+            self.enlarge_plot(widget)
+
+    def enlarge_plot(self, widget: pg.PlotWidget) -> None:
+        """Give one plot the whole column, or show all four again when one is enlarged."""
+        alone = all(pane.isHidden() for w, pane in self.plot_panes if w is not widget)
+        for w, pane in self.plot_panes:
+            pane.setVisible(alone or w is widget)
 
     def _update_modes(self) -> None:
         """Grey out the display modes the open run cannot show, with the reason as tooltip.
