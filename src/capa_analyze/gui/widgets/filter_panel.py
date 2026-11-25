@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui.messages import StatusLine
 from capa_analyze.gui.viewmodels.filter import FilterModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.methods.filters import STEPS, settings_fields
@@ -261,7 +262,7 @@ class FilterPanel(QWidget):
             "Judge the region earlier when the coupon lifts off before the heater moves; "
             "the record then ends there"
         )
-        self.status = QLabel()
+        self.status = StatusLine()
         self.status.setWordWrap(True)
         self.reset_button = QPushButton("Undo this run's filter changes")
         self.steps_box = QWidget()
@@ -518,7 +519,7 @@ class FilterPanel(QWidget):
         except CapaAnalyzeError as exc:
             QMessageBox.warning(self, "Save as filter file", str(exc))
             return
-        self.status.setText(f"Saved as {path}; the run now uses it.")
+        self.status.say(f"Saved as {path}; the run now uses it.")
 
     def load_file(self) -> None:
         """Choose a filter file to bring into the project and use."""

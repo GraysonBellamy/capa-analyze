@@ -251,3 +251,22 @@ def test_keyboard_shortcuts(qtbot: QtBot, monkeypatch: pytest.MonkeyPatch) -> No
     assert not window.apply_action.isEnabled()
     keys = [k for k, _ in main_window.SHORTCUTS]
     assert "Ctrl+Return" in keys and "Space" in keys and "Ctrl+Shift+O" in keys
+
+
+def test_every_message_is_kept_and_errors_are_marked(qtbot: QtBot) -> None:
+    from capa_analyze.gui.messages import LOG, StatusLine
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window.say("Added 3 runs to the project.")
+    line = StatusLine()
+    qtbot.addWidget(line)
+    line.error("The group could not be averaged: no result")
+    assert line.text().startswith("⚠ ") and "c03030" in line.styleSheet()
+    line.setText("Averaging…")
+    assert line.styleSheet() == ""  # a passing state is not marked
+    recent = [m.line() for m in LOG.messages[-2:]]
+    assert recent[0].endswith("Added 3 runs to the project.")
+    assert "⚠ The group could not be averaged" in recent[1]
+    view = window.menuBar().actions()[2].menu()
+    assert view is not None and "&Messages" in [a.text() for a in view.actions()]  # type: ignore[attr-defined]

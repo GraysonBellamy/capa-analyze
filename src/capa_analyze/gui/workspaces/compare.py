@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours, names
+from capa_analyze.gui.messages import StatusLine
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
 from capa_analyze.gui.widgets.plot_pane import label_bottom_only, style_plot
 
@@ -55,7 +56,7 @@ class CompareWorkspace(QWidget):
         self.leave_button.clicked.connect(self._ask_leave_out)
         self.back_button = QPushButton("Put back")
         self.back_button.clicked.connect(self._put_back)
-        self.status = QLabel("")
+        self.status = StatusLine()
         self.status.setWordWrap(True)
         buttons = QHBoxLayout()
         for b in (self.average_button, self.leave_button, self.back_button):
@@ -294,10 +295,10 @@ class CompareWorkspace(QWidget):
         try:
             outcome = self.model.make_average(sel[1])
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             return
         state = "the same as before" if outcome.reused else "new"
-        self.status.setText(
+        self.status.say(
             f"Average {outcome.result.rev_id} of {sel[1]} ({state}): "
             f"{outcome.result.summary.get('n_runs')} runs."
         )
@@ -309,9 +310,9 @@ class CompareWorkspace(QWidget):
             return
         try:
             self.model.leave_out(sel[1], sel[2], reason)
-            self.status.setText(f"{sel[2]} left out of {sel[1]}. Average again to update it.")
+            self.status.say(f"{sel[2]} left out of {sel[1]}. Average again to update it.")
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
 
     def put_back_selected(self, reason: str | None = None) -> None:
         """Put the selected left-out run back into its group."""
@@ -320,9 +321,9 @@ class CompareWorkspace(QWidget):
             return
         try:
             self.model.put_back(sel[1], sel[2], reason)
-            self.status.setText(f"{sel[2]} is back in {sel[1]}. Average again to update it.")
+            self.status.say(f"{sel[2]} is back in {sel[1]}. Average again to update it.")
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
 
     def _put_back(self) -> None:
         self.put_back_selected()

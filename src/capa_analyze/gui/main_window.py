@@ -78,6 +78,7 @@ from capa_analyze.gui import links
 from capa_analyze.gui.colours import apply_plot_colours
 from capa_analyze.gui.icon import app_icon
 from capa_analyze.gui.main import log_file
+from capa_analyze.gui.messages import LOG
 from capa_analyze.gui.viewmodels.compare import CompareModel
 from capa_analyze.gui.viewmodels.export import ExportModel
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
@@ -240,9 +241,11 @@ class MainWindow(QMainWindow):
         self.model.jobProgress.connect(self.jobs.progress)
         self.model.jobEnded.connect(self._job_ended)
         self.model.irFailed.connect(
-            lambda message: self.statusBar().showMessage(f"IR frames unavailable: {message}")
+            lambda message: self.say(f"IR frames unavailable: {message}", 0)
         )
-        self.model.irReady.connect(lambda: self.statusBar().showMessage("IR frames ready", 4000))
+        self.model.irReady.connect(
+            lambda: self.statusBar().showMessage("IR frames ready", 4000)  # not worth keeping
+        )
         self.model.projectChanged.connect(self._project_changed)
 
         self._build_menus()
@@ -305,6 +308,10 @@ class MainWindow(QMainWindow):
         refresh.setShortcut(QKeySequence.StandardKey.Refresh)
         refresh.triggered.connect(self.runs_model.refresh)
         view_menu.addAction(refresh)
+        messages = QAction("&Messages", self)
+        messages.setStatusTip("Every message of this session, including those that have gone")
+        messages.triggered.connect(self.show_messages)
+        view_menu.addAction(messages)
         view_menu.addSeparator()
         self.specimens_action = QAction("&Specimen database", self)
         self.specimens_action.triggered.connect(self.show_specimens)
@@ -597,7 +604,7 @@ class MainWindow(QMainWindow):
         self.runs_model.refresh()
         if project is not None:
             self._show_runs()
-            self.statusBar().showMessage(f"Project {project.config.name}: {project.root}", 10000)
+            self.say(f"Project {project.config.name}: {project.root}", 10000)
 
     def _show_runs(self) -> None:
         if self.runs_dock.isHidden():
@@ -681,7 +688,7 @@ class MainWindow(QMainWindow):
             return
         self._show_runs()
         self.compare_model.changed.emit()
-        self.statusBar().showMessage(
+        self.say(
             f"Added {len(added)} run{'s' if len(added) != 1 else ''} to {project.name}.", 10000
         )
 
@@ -713,7 +720,7 @@ class MainWindow(QMainWindow):
         self.runs_model.refresh()
         self.model.resultChanged.emit()
         n = len(stored)
-        self.statusBar().showMessage(
+        self.say(
             f"Imported {n} band table{'s' if n != 1 else ''}; "
             f"{'their runs are' if n != 1 else 'its run is'} out of date until processed again.",
             15000,
@@ -781,9 +788,9 @@ class MainWindow(QMainWindow):
         usable = [f for f in copies if f.kind in ("moved", "other_copy")]
         if usable:
             self.runs_model.add([usable[0]])
-            self.statusBar().showMessage(f"{run_id} is now at {usable[0].path}.", 10000)
+            self.say(f"{run_id} is now at {usable[0].path}.", 10000)
         elif any(f.kind == "known" for f in copies):
-            self.statusBar().showMessage(f"{run_id} is already where the project saw it.", 10000)
+            self.say(f"{run_id} is already where the project saw it.", 10000)
         elif copies:
             self.show_error("Not the same copy", f"{copies[0].path}: {copies[0].note}.")
         else:
@@ -830,9 +837,7 @@ class MainWindow(QMainWindow):
             return
         self.compare_model.changed.emit()
         state = "reused" if outcome.reused else "new"
-        self.statusBar().showMessage(
-            f"Averaged {group_id}: {outcome.result.rev_id} ({state}).", 10000
-        )
+        self.say(f"Averaged {group_id}: {outcome.result.rev_id} ({state}).", 10000)
 
     def _show_queue(self) -> None:
         summary = self.queue.summary
@@ -870,7 +875,7 @@ class MainWindow(QMainWindow):
         reported.clear()
         if summary.total <= 1 and not summary.groups and not lines:
             return
-        self.statusBar().showMessage(summary.text(), 20000)
+        self.say(summary.text(), 20000)
         if lines:
             if summary.not_averaged:
                 lines += [f"{g} not averaged: {why}" for g, why in summary.not_averaged.items()]
@@ -1071,8 +1076,24 @@ class MainWindow(QMainWindow):
             warning=True,
         )
 
+    def say(self, text: str, ms: int = 10000) -> None:
+        """A passing message in the status bar, also kept in View, Messages."""
+        self.statusBar().showMessage(text, ms)
+        LOG.add(text)
+
+    def show_messages(self) -> None:
+        """Every message of the session, newest last."""
+        lines = [m.line() for m in LOG.messages] or ["No messages yet."]
+        ListDialog(
+            "Messages",
+            "What the app has said this session, errors marked ⚠.",
+            lines,
+            self,
+        ).exec()
+
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""
+        LOG.add(f"{title}: {message}", "error")
         QMessageBox.warning(self, title, message)
 
     def show_failures(self, lines: list[str]) -> None:
@@ -1090,7 +1111,7 @@ class MainWindow(QMainWindow):
 
     def _job_ended(self, state: str, message: str) -> None:
         self.jobs.stop()
-        self.statusBar().showMessage(message, 10000)
+        self.say(message, 10000)
         if state == "failed":
             self.show_error("Processing failed", message)
 
@@ -1130,9 +1151,7 @@ class MainWindow(QMainWindow):
     def copy_diagnostics(self) -> None:
         """Put the diagnostics on the clipboard."""
         QGuiApplication.clipboard().setText(self.diagnostics())
-        self.statusBar().showMessage(
-            "Diagnostics copied. Paste them into your problem report.", 10000
-        )
+        self.say("Diagnostics copied. Paste them into your problem report.", 10000)
 
     def report_problem(self) -> None:
         """Say who to tell and what to include, with buttons to copy and to open the page."""

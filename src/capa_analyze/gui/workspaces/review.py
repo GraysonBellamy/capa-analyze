@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui.messages import LOG
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInput
 from capa_analyze.gui.widgets.ask import ask
@@ -304,8 +305,10 @@ class ReviewWorkspace(QWidget):
 
     def show_error(self, title: str, message: str) -> None:
         """Tell the user something went wrong."""
+        LOG.add(f"{title}: {message}", "error")
         QMessageBox.warning(self, title, message)
 
     def show_info(self, title: str, message: str) -> None:
         """Tell the user something worked."""
+        LOG.add(f"{title}: {message}")
         QMessageBox.information(self, title, message)

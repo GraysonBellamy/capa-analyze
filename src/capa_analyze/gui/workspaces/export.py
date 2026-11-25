@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
 from capa_analyze.app.exports import Target
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export.plan import PlannedFile
+from capa_analyze.gui.messages import StatusLine
 from capa_analyze.gui.viewmodels.export import UNAVAILABLE, Choice, ExportModel
 from capa_analyze.gui.widgets.hint import hint
 
@@ -73,7 +74,7 @@ class ExportWorkspace(QWidget):
         self.cancel_button.setEnabled(False)
         self.bar = QProgressBar()
         self.bar.setVisible(False)
-        self.status = QLabel("")
+        self.status = StatusLine()
         self.status.setWordWrap(True)
         self.preview = QTableWidget(0, len(COLUMNS))
         self.preview.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)  # a read-out
@@ -280,7 +281,7 @@ class ExportWorkspace(QWidget):
         try:
             plan = self.model.plan(target, data, formats, also)
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             self.export_button.setEnabled(False)
             return []
         shown = [p for p in plan if not p.is_provenance]
@@ -306,7 +307,7 @@ class ExportWorkspace(QWidget):
         try:
             self.model.export(target, data, formats, also, Path(self.folder.text()))
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             return
         self.model.remember(target.kind, data, formats, also)
 
@@ -327,7 +328,7 @@ class ExportWorkspace(QWidget):
     def _finished(self, files: list[str]) -> None:
         self._stopped()
         shown = [f for f in files if not f.endswith(".provenance.json")]
-        self.status.setText(f"Wrote {len(shown)} files into {self.folder.text()}.")
+        self.status.say(f"Wrote {len(shown)} files into {self.folder.text()}.")
         self.show_folder_button.show()
 
     def show_folder(self) -> None:
@@ -336,7 +337,7 @@ class ExportWorkspace(QWidget):
 
     def _failed(self, message: str) -> None:
         self._stopped()
-        self.status.setText(f"The export failed: {message}")
+        self.status.error(f"The export failed: {message}")
 
     def _stopped(self) -> None:
         self.bar.setVisible(False)

@@ -34,6 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.gui.messages import StatusLine
 from capa_analyze.gui.viewmodels.instruments import InstrumentsModel
 
 COLUMNS = ("Kind", "Id", "Applies from", "Measured on", "Digest")
@@ -113,7 +114,7 @@ class InstrumentsWorkspace(QWidget):
         split.addWidget(self.detail)
         split.setStretchFactor(0, 3)
         split.setStretchFactor(1, 2)
-        self.status = QLabel()
+        self.status = StatusLine()
         self.status.setWordWrap(True)
         layout = QVBoxLayout(self)
         layout.addLayout(top)
@@ -203,7 +204,7 @@ class InstrumentsWorkspace(QWidget):
     def save(self) -> None:
         """Save the selected entry's date and description."""
         if self._current is None:
-            self.status.setText("Select an entry first.")
+            self.status.error("Select an entry first.")
             return
         try:
             saved = self.model.save(
@@ -213,9 +214,9 @@ class InstrumentsWorkspace(QWidget):
                 reason=self.reason.text(),
             )
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             return
-        self.status.setText(
+        self.status.say(
             f"Saved {saved.id}. The runs that use it are out of date until they are "
             "processed again."
         )
@@ -231,9 +232,9 @@ class InstrumentsWorkspace(QWidget):
         try:
             added = self.model.add_file(path)
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             return
-        self.status.setText(f"Added {added.id}, applying from {added.entry.applies_from}.")
+        self.status.say(f"Added {added.id}, applying from {added.entry.applies_from}.")
         self.select(added.id)
 
     def check(self) -> None:
@@ -242,16 +243,16 @@ class InstrumentsWorkspace(QWidget):
             problems = self.model.problems()
         except CapaAnalyzeError as exc:
             problems = [str(exc)]
-        self.status.setText("Consistent." if not problems else "\n".join(problems))
+        self.status.say("Consistent.") if not problems else self.status.error("\n".join(problems))
 
     def make_project_registry(self) -> None:
         """Copy the package's registry into the project and use it."""
         try:
             reg = self.model.make_project_registry()
         except CapaAnalyzeError as exc:
-            self.status.setText(str(exc))
+            self.status.error(str(exc))
             return
-        self.status.setText(f"The project now uses its own registry at {reg.root}.")
+        self.status.say(f"The project now uses its own registry at {reg.root}.")
 
 
 __all__ = ["InstrumentsWorkspace"]
