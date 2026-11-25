@@ -29,11 +29,12 @@ import pyqtgraph as pg
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from capa_analyze.core.frames import CLOCK_GAP_NS, ClockGap
 from capa_analyze.core.windows import Window
 from capa_analyze.gui import colours
+from capa_analyze.gui.widgets.hint import hint
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 MAX_CURVE_POINTS = 8000
@@ -219,9 +220,7 @@ class TimePlots(QWidget):
             for action in self.layer_actions.values():
                 show.addAction(action)
 
-        self.key = QLabel(KEY)
-        self.key.setWordWrap(True)
-        self.key.setStyleSheet("color: palette(placeholder-text);")
+        self.key = hint(KEY)
         self.show_button = show_button(list(self.layer_actions.values()), self)
         top = QHBoxLayout()
         top.addStretch(1)

@@ -39,6 +39,7 @@ from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog, AdditionInput
 from capa_analyze.gui.widgets.ask import ask
 from capa_analyze.gui.widgets.facts_panel import FactsPanel
+from capa_analyze.gui.widgets.hint import make_hint
 from capa_analyze.gui.widgets.plot_pane import TimePlots
 
 _SEVERITY = {"info": 0, "warning": 1, "error": 2}
@@ -118,8 +119,7 @@ class ReviewWorkspace(QWidget):
             "the region, the IR tab. Changes are listed above the tabs and applied together. "
             "The mass plot here shows the balance as recorded."
         )
-        note.setWordWrap(True)
-        note.setStyleSheet("color: palette(placeholder-text);")
+        make_hint(note)
 
         layout = QVBoxLayout(self.side)
         layout.setContentsMargins(0, 0, 0, 0)

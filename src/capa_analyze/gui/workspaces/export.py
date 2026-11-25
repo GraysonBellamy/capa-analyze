@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -36,14 +35,9 @@ from capa_analyze.app.exports import Target
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export.plan import PlannedFile
 from capa_analyze.gui.viewmodels.export import UNAVAILABLE, Choice, ExportModel
+from capa_analyze.gui.widgets.hint import hint
 
 COLUMNS = ("File", "Contains", "Rows", "Columns")
-
-
-def _hint(text: str) -> QLabel:
-    label = QLabel(text)
-    label.setForegroundRole(QPalette.ColorRole.PlaceholderText)
-    return label
 
 
 class ExportWorkspace(QWidget):
@@ -181,7 +175,7 @@ class ExportWorkspace(QWidget):
         last = self.model.last_choice(kind)
         for r, choice in enumerate(self.model.data_choices(kind)):
             self.data_grid.addWidget(self._box("data", choice, choice.key in last["data"]), r, 0)
-            self.data_grid.addWidget(_hint(choice.hint), r, 1)
+            self.data_grid.addWidget(hint(choice.hint), r, 1)
         self.data_grid.setColumnStretch(1, 1)
         self.format_row.addWidget(QLabel("Formats"))
         for choice in self.model.format_choices():
@@ -189,7 +183,7 @@ class ExportWorkspace(QWidget):
         self.format_row.addStretch(1)
         for r, choice in enumerate(self.model.also_choices(kind)):
             self.also_grid.addWidget(self._box("also", choice, choice.key in last["also"]), r, 0)
-            self.also_grid.addWidget(_hint(choice.hint), r, 1)
+            self.also_grid.addWidget(hint(choice.hint), r, 1)
         self.also_grid.setColumnStretch(1, 1)
         self._kind = kind
 

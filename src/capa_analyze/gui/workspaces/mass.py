@@ -49,6 +49,7 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui import colours
 from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
 from capa_analyze.gui.viewmodels.run import RunModel
+from capa_analyze.gui.widgets.hint import make_hint
 from capa_analyze.gui.widgets.plot_pane import (
     label_bottom_only,
     peak_decimate,
@@ -189,8 +190,7 @@ class MassWorkspace(QWidget):
             "above the tabs. Green: mass loss rate and its band. Show, above the plots, adds "
             "more marks."
         )
-        key.setWordWrap(True)
-        key.setStyleSheet("color: palette(placeholder-text);")
+        make_hint(key)
         self.show_button = show_button(list(self.layer_actions.values()), self)
         top = QHBoxLayout()
         top.addStretch(1)

@@ -209,3 +209,13 @@ def test_the_window_remembers_its_layout(qtbot: QtBot, tmp_path: Path, bundle: P
     assert second.channels.kelvin.isChecked()
     assert second.open_bundle(bundle)
     assert second.tabs.currentWidget() is second.mass  # the tab in view last time
+
+
+def test_guidance_is_in_the_normal_text_colour(qtbot: QtBot) -> None:
+    from PySide6.QtGui import QPalette
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    for label in (window.review.plots.key,):
+        assert label.foregroundRole() == QPalette.ColorRole.WindowText
+        assert "placeholder" not in label.styleSheet()
