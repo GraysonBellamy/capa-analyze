@@ -33,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.compare import QUANTITIES, CompareModel, Curve
-from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH
+from capa_analyze.gui.widgets.plot_pane import style_plot
 
 _COLOURS = ("#2f6fdf", "#d8a25f", "#3fa66a", "#d04040", "#8f5fd0", "#5fb0d0", "#a0a040")
 ROLE = Qt.ItemDataRole.UserRole
@@ -73,10 +73,7 @@ class CompareWorkspace(QWidget):
         first = None
         for row, (key, label, _, _, _) in enumerate(QUANTITIES):
             plot = self.plots.addPlot(row=row, col=0)
-            plot.setLabel("left", label)
-            plot.setLabel("bottom", "Exposure time (s)")
-            plot.showGrid(x=True, y=True, alpha=0.2)
-            plot.getAxis("left").setWidth(AXIS_WIDTH)
+            style_plot(plot, label, "Exposure time (s)")
             plot.addLegend(offset=(10, 5))
             if first is None:
                 first = plot

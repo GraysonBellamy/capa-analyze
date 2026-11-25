@@ -577,3 +577,26 @@ def test_closing_or_discarding_several_changes_asks_first(
     # With nothing pending, closing does not ask.
     window.close()
     assert len(asked_quit) == 1 and not window.isVisible()
+
+
+def test_no_axis_rescales_itself_and_mlr_is_in_kg_per_m2_s(
+    qtbot: QtBot, window: MainWindow, bundle: Path
+) -> None:
+    import pyqtgraph as pg
+
+    from capa_analyze.gui.viewmodels.compare import QUANTITIES
+
+    _open(qtbot, window, bundle)
+    window.tabs.setCurrentWidget(window.channels)
+    axes = [
+        item
+        for view in window.findChildren(pg.GraphicsView)
+        for item in view.scene().items()
+        if isinstance(item, pg.AxisItem)
+    ]
+    assert len(axes) > 20
+    assert not [a.labelText for a in axes if a.autoSIPrefix]
+    titles = {a.labelText for a in axes if a.labelText}
+    assert "MLR (kg/m²/s)" in titles and not [t for t in titles if "g/m²/s" in t and "kg" not in t]
+    assert not [t for t in titles if not t[:1].isupper()]
+    assert ("mlr", "MLR (kg/m²/s)", "mlr", "mlr_sem", 1.0) in QUANTITIES

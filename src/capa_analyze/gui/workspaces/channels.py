@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.run import RunModel
-from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH, peak_decimate
+from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 TEMPERATURE_UNITS = {"degC", "K"}
@@ -37,6 +37,16 @@ DEFAULT_CHANNELS = (
     "heater.pv",
     "contact_switch",
 )
+QUANTITY_OF_UNIT = {"K": "Temperature", "°C": "Temperature", "V": "Voltage", "g": "Mass"}
+UNIT_SHOWN = {"percent": "%", "degC": "°C"}
+
+
+def axis_title(unit: str) -> str:
+    """An axis title for a group of channels with one unit: "Temperature (K)"."""
+    shown = UNIT_SHOWN.get(unit, unit)
+    return f"{QUANTITY_OF_UNIT.get(shown, 'Value')} ({shown})" if shown else "Value"
+
+
 _COLOURS = ("#2f6fdf", "#d8a25f", "#3fa66a", "#d04040", "#8f5fd0", "#5fb0d0", "#a0a040")
 
 
@@ -137,10 +147,7 @@ class ChannelsWorkspace(QWidget):
         first: pg.PlotItem | None = None
         for row, (unit, names) in enumerate(sorted(groups.items())):
             plot = self.plots.addPlot(row=row, col=0)
-            plot.setLabel("left", unit)
-            plot.setLabel("bottom", "Run time (s)")
-            plot.showGrid(x=True, y=True, alpha=0.2)
-            plot.getAxis("left").setWidth(AXIS_WIDTH)
+            style_plot(plot, axis_title(unit))
             plot.addLegend(offset=(10, 5))
             if first is None:
                 first = plot

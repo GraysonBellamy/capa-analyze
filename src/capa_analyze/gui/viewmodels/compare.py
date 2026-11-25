@@ -26,7 +26,7 @@ from capa_analyze.project import Group, GroupSet, Project
 
 QUANTITIES = (
     ("mass", "Mass (g)", "mass_g", "mass_g_sem", 1.0),
-    ("mlr", "MLR (g/m²/s)", "mlr", "mlr_sem", 1e3),
+    ("mlr", "MLR (kg/m²/s)", "mlr", "mlr_sem", 1.0),
     ("tc", "Back-face temperature (K)", "tc_back_1_k", "tc_combined_se_k", 1.0),
 )
 """Plot: key, axis label, value column, band column of the average, display scale."""
@@ -40,6 +40,11 @@ class Curve:
     time: NDArray[np.float64]
     values: dict[str, NDArray[np.float64]]
     band: dict[str, NDArray[np.float64]] | None = None
+
+
+def _unit(unit: str) -> str:
+    """A unit as the app writes it: m² rather than the m2 of the exported column names."""
+    return unit.replace("m2", "m²")
 
 
 class CompareModel(QObject):
@@ -112,7 +117,10 @@ class CompareModel(QObject):
         result = self.average(group_id)
         if result is None:
             return None
-        header = ["Run", *[f"{label} ({unit})" if unit else label for _, label, unit in METRICS]]
+        header = [
+            "Run",
+            *[f"{label} ({_unit(unit)})" if unit else label for _, label, unit in METRICS],
+        ]
         rows: list[list[str]] = []
         for run in result.summary.get("runs", []):
             rows.append([str(run["run_id"]), *[_fmt(run.get(n)) for n, _, _ in METRICS]])

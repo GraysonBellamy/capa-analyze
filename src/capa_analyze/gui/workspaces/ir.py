@@ -55,7 +55,7 @@ from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
 from capa_analyze.gui.widgets.image_view import IrImageView
-from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH
+from capa_analyze.gui.widgets.plot_pane import style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 from capa_analyze.methods.filters import STEPS
 
@@ -78,13 +78,9 @@ BUDGET_COLOURS = {
 }
 
 
-def _plot(left: str, bottom: str = "exposure time (s)") -> pg.PlotWidget:
+def _plot(left: str, bottom: str = "Exposure time (s)") -> pg.PlotWidget:
     widget = pg.PlotWidget()
-    plot = widget.getPlotItem()
-    plot.setLabel("left", left)
-    plot.setLabel("bottom", bottom)
-    plot.getAxis("left").setWidth(AXIS_WIDTH)
-    plot.showGrid(x=True, y=True, alpha=0.15)
+    style_plot(widget.getPlotItem(), left, bottom)
     return widget
 
 
@@ -141,10 +137,10 @@ class IrWorkspace(QWidget):
         self._timer.setInterval(100)
         self._timer.timeout.connect(self._step_play)
 
-        self.temperature = _plot("back-face temperature (K)")
-        self.signal = _plot("region mean (counts)")
-        self.budget = _plot("1 σ (K)")
-        self.curve = _plot("emissivity", bottom="temperature (K)")
+        self.temperature = _plot("Back-face temperature (K)")
+        self.signal = _plot("Region mean (counts)")
+        self.budget = _plot("Uncertainty, 1 σ (K)")
+        self.curve = _plot("Emissivity", bottom="Temperature (K)")
         self.signal.setXLink(self.temperature)
         self.budget.setXLink(self.temperature)
         # The shared time cursor, on exposure time here.

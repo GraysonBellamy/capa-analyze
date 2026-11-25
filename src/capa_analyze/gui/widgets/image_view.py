@@ -73,10 +73,11 @@ class IrImageView(QWidget):
         self.view.addItem(self.overlay)
         self._unit = "counts (raw, uncalibrated)"
         self.histogram = pg.HistogramLUTItem(image=self.image)
+        self.histogram.axis.enableAutoSIPrefix(False)  # the values as they are, no "(x0.001)"
         self.histogram.gradient.loadPreset(DEFAULT_SCALE)
         self._scale: object = DEFAULT_SCALE
         self._marks: list[pg.InfiniteLine] = []
-        self.histogram.axis.setLabel("counts (raw)")
+        self.histogram.axis.setLabel("Counts (raw)")
         self.graphics.addItem(self.histogram)
         self.roi_item: EllipseRoiItem | None = None
         self._frame: NDArray[np.uint16] | None = None
@@ -103,7 +104,7 @@ class IrImageView(QWidget):
 
     def set_frame(self, counts: NDArray[np.uint16]) -> None:
         """Show a frame of raw counts; fit the colour scale unless it is kept."""
-        self.set_image(counts, unit="counts (raw, uncalibrated)", title=TITLE, axis="counts (raw)")
+        self.set_image(counts, unit="counts (raw, uncalibrated)", title=TITLE, axis="Counts (raw)")
 
     def set_image(
         self, values: NDArray[np.generic], *, unit: str, title: str, axis: str | None = None

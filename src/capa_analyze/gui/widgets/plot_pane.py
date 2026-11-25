@@ -117,13 +117,23 @@ def _seconds(t_ns: int) -> float:
     return t_ns / 1e9
 
 
+def style_plot(plot: pg.PlotItem, left: str, bottom: str | None = "Run time (s)") -> None:
+    """The app's one style for a plot: axis titles as "Quantity (unit)", a light grid,
+    a fixed axis width so stacked plots line up, and the numbers on each axis as they
+    are (no automatic rescaling, which would add "(x0.001)" to the title)."""
+    plot.setLabel("left", left)
+    if bottom is not None:
+        plot.setLabel("bottom", bottom)
+    plot.showGrid(x=True, y=True, alpha=0.2)
+    plot.getAxis("left").setWidth(AXIS_WIDTH)
+    for side in ("left", "bottom", "right", "top"):
+        plot.getAxis(side).enableAutoSIPrefix(False)
+
+
 def _plot(left: str) -> pg.PlotWidget:
     widget = pg.PlotWidget()
     plot = widget.getPlotItem()
-    plot.setLabel("left", left)
-    plot.setLabel("bottom", "Run time (s)")
-    plot.showGrid(x=True, y=True, alpha=0.2)
-    plot.getAxis("left").setWidth(AXIS_WIDTH)
+    style_plot(plot, left)
     plot.setClipToView(True)
     return widget
 
@@ -140,7 +150,7 @@ class TimePlots(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.mass_widget = _plot("Mass (g, raw)")
-        self.result_widget = _plot("counts")
+        self.result_widget = _plot("Region mean (counts)")
         self.mass = self.mass_widget.getPlotItem()
         self.result = self.result_widget.getPlotItem()
         self.result.setTitle(COUNTS_TITLE, size="9pt")
@@ -304,7 +314,9 @@ class TimePlots(QWidget):
         """Show the accepted result's back-face temperature (``kelvin``) or region mean
         (raw counts), broken where frames are missing."""
         self.result.setTitle(TEMPERATURE_TITLE if kelvin else COUNTS_TITLE, size="9pt")
-        self.result.setLabel("left", "K" if kelvin else "counts")
+        self.result.setLabel(
+            "left", "Back-face temperature (K)" if kelvin else "Region mean (counts)"
+        )
         x, y = broken_at_gaps(t_ns / 1e9, values, CLOCK_GAP_NS / 1e9)
         self.result_curve.setData(x, y, connect="finite", skipFiniteCheck=False)
         self.result_widget.setVisible(x.size > 0)

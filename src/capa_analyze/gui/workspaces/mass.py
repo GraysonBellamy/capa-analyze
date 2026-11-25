@@ -46,7 +46,7 @@ from capa_analyze.app import processing
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.viewmodels.mass import SOURCES, MassView
 from capa_analyze.gui.viewmodels.run import RunModel
-from capa_analyze.gui.widgets.plot_pane import AXIS_WIDTH, peak_decimate
+from capa_analyze.gui.widgets.plot_pane import peak_decimate, style_plot
 from capa_analyze.gui.widgets.time_cursor import TimeCursor
 
 _RAW_PEN = pg.mkPen("#9a9a9a", width=1)
@@ -84,10 +84,7 @@ LAYERS = (
 def _plot(left: str) -> pg.PlotWidget:
     widget = pg.PlotWidget()
     plot = widget.getPlotItem()
-    plot.setLabel("left", left)
-    plot.setLabel("bottom", "Run time (s)")
-    plot.showGrid(x=True, y=True, alpha=0.2)
-    plot.getAxis("left").setWidth(AXIS_WIDTH)
+    style_plot(plot, left)
     plot.setClipToView(True)
     return widget
 
