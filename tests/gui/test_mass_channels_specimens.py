@@ -170,10 +170,22 @@ def test_channels_stacked_by_unit_with_kelvin(
     names = [n for n, _ in channels.ticked()]
     assert {"outer_wall_temperature", "contact_switch", "heater.pv"} <= set(names)
     assert set(channels.plot_items) == {"V", "K"}  # the app shows kelvin to start
+
+    def label(name: str) -> str:
+        for i in range(channels.channel_list.count()):
+            item = channels.channel_list.item(i)
+            if item.data(Qt.ItemDataRole.UserRole) == name:
+                return item.text()
+        raise AssertionError(name)
+
+    # The list names each channel in the unit it is drawn in, not the one recorded.
+    assert label("outer_wall_temperature") == "Outer wall temperature (K)"
     channels.celsius.setChecked(True)
     assert set(channels.plot_items) == {"V", "°C"}
+    assert label("outer_wall_temperature") == "Outer wall temperature (°C)"
     channels.kelvin.setChecked(True)
     assert set(channels.plot_items) == {"V", "K"}
+    assert label("outer_wall_temperature") == "Outer wall temperature (K)"
     assert channels.view.currentWidget() is channels.plots
     items = channels.plot_items["K"].listDataItems()
     _, y = items[0].getData()

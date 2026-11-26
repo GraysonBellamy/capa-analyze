@@ -145,10 +145,7 @@ class ChannelsWorkspace(QWidget):
             except CapaAnalyzeError:
                 channels = ()
             for info in channels:
-                unit = UNIT_SHOWN.get(info.unit, info.unit)
-                item = QListWidgetItem(
-                    f"{channel_name(info.name)} ({unit})" if unit else channel_name(info.name)
-                )
+                item = QListWidgetItem(self._label(info.name, info.unit))
                 item.setToolTip(f"Recorded as {info.name}, in {info.unit or 'no unit'}")
                 item.setData(Qt.ItemDataRole.UserRole, info.name)
                 item.setData(Qt.ItemDataRole.UserRole + 1, info.unit)
@@ -200,6 +197,22 @@ class ChannelsWorkspace(QWidget):
             return "K" if self.kelvin.isChecked() else "°C"
         return unit
 
+    def _label(self, name: str, unit: str) -> str:
+        """A channel's name in the list, with the unit it is drawn in."""
+        shown = self._shown_unit(unit)
+        shown = UNIT_SHOWN.get(shown, shown)
+        return f"{channel_name(name)} ({shown})" if shown else channel_name(name)
+
+    def _relabel(self) -> None:
+        """Name each channel in the list with the unit it is now drawn in."""
+        self.channel_list.blockSignals(True)
+        for i in range(self.channel_list.count()):
+            item = self.channel_list.item(i)
+            name = str(item.data(Qt.ItemDataRole.UserRole))
+            unit = str(item.data(Qt.ItemDataRole.UserRole + 1))
+            item.setText(self._label(name, unit))
+        self.channel_list.blockSignals(False)
+
     def _show_swatches(self) -> dict[str, int]:
         """Each channel's colour, fixed by its place in the list (so ticking another does
         not repaint it), shown beside each ticked name: the list is the legend."""
@@ -218,6 +231,7 @@ class ChannelsWorkspace(QWidget):
         button = self.kelvin if TEMPERATURE.kelvin else self.celsius
         if not button.isChecked():
             button.setChecked(True)
+        self._relabel()
         self.redraw()
 
     def redraw(self, keep_view: bool = False) -> None:
