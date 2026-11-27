@@ -92,7 +92,7 @@ def test_output_to_a_code_page_does_not_stop(monkeypatch: pytest.MonkeyPatch) ->
     import sys
 
     raw = io.BytesIO()
-    stdout = io.TextIOWrapper(raw, encoding="cp1252")
+    stdout = io.TextIOWrapper(raw, encoding="cp1252", newline="\n")  # "\r\n" on Windows
     monkeypatch.setattr(sys, "stdout", stdout)
     with pytest.raises(SystemExit):
         main(["version"])

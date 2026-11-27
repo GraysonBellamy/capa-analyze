@@ -8,6 +8,7 @@ import os
 import sys
 from pathlib import Path
 
+import click
 import pytest
 from openpyxl import load_workbook
 from typer.testing import CliRunner
@@ -159,7 +160,8 @@ def test_the_project_comes_from_p_or_the_environment(
     monkeypatch.delenv("CAPA_ANALYZE_PROJECT")
     assert "No band table imported." in _ok(["inputs", "list", bundle.name, "-p", str(project)])
     missing = runner.invoke(app, ["inputs", "list", bundle.name])
-    assert missing.exit_code == 2 and "--project" in missing.output
+    # CI forces colour, and the colour codes split "--project" in the usage box.
+    assert missing.exit_code == 2 and "--project" in click.unstyle(missing.output)
 
 
 def test_a_bad_recipe_or_read_only_project_stops_before_any_run(
