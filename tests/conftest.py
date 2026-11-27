@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,6 +14,12 @@ import pytest
 
 # GUI tests run without a display. Set before any Qt import.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Without a display, Qt on Windows reads fonts from one folder only, and PySide6
+# ships none there, so text would be measured as boxes. Give it the Windows fonts.
+if sys.platform == "win32":
+    os.environ.setdefault(
+        "QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", "C:\\Windows"), "Fonts")
+    )
 
 from capa_analyze.testing import make_bundle
 

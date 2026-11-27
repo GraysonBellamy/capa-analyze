@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtGui import QFontInfo
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -179,8 +180,8 @@ def test_the_window_fits_a_laptop_screen(qtbot: QtBot, tmp_path: Path, bundle: P
     # their widest page, so each page's own size is listed when the window is too big.
     font = QApplication.font()
     where = (
-        f"{QApplication.style().name()} style, {font.family()} {font.pointSizeF()} pt, "
-        f"{window.logicalDpiX()} dpi"
+        f"{QApplication.style().name()} style, {QFontInfo(font).family()} "
+        f"{font.pointSizeF()} pt, {window.logicalDpiX()} dpi"
     )
     pages = {
         window.tabs.tabText(i): page.minimumSizeHint().toTuple()
@@ -191,10 +192,8 @@ def test_the_window_fits_a_laptop_screen(qtbot: QtBot, tmp_path: Path, bundle: P
         window.tabs.setCurrentIndex(i)
         smallest = window.minimumSizeHint()
         assert smallest.width() <= 1300 and smallest.height() <= 680, (
-            where,
-            window.tabs.tabText(i),
-            smallest.toTuple(),
-            pages,
+            f"{where}: on {window.tabs.tabText(i)} the window needs {smallest.toTuple()}; "
+            f"pages {pages}"
         )
     assert window.width() <= 1400 and window.height() <= 900
 
