@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from capa_analyze.gui.main_window import APP_TITLE, MainWindow
@@ -174,13 +175,26 @@ def test_the_window_fits_a_laptop_screen(qtbot: QtBot, tmp_path: Path, bundle: P
     window.model.create_project(tmp_path / "project")
     assert window.open_bundle(bundle)
     window.mass.advanced.setChecked(True)
-    # A 1366 × 768 screen less the taskbar and the title bar.
+    # A 1366 × 768 screen less the taskbar and the title bar. The tabs are as wide as
+    # their widest page, so each page's own size is listed when the window is too big.
+    font = QApplication.font()
+    where = (
+        f"{QApplication.style().name()} style, {font.family()} {font.pointSizeF()} pt, "
+        f"{window.logicalDpiX()} dpi"
+    )
+    pages = {
+        window.tabs.tabText(i): page.minimumSizeHint().toTuple()
+        for i in range(window.tabs.count())
+        if (page := window.tabs.widget(i)) is not None
+    }
     for i in range(window.tabs.count()):
         window.tabs.setCurrentIndex(i)
         smallest = window.minimumSizeHint()
         assert smallest.width() <= 1300 and smallest.height() <= 680, (
+            where,
             window.tabs.tabText(i),
-            smallest,
+            smallest.toTuple(),
+            pages,
         )
     assert window.width() <= 1400 and window.height() <= 900
 
