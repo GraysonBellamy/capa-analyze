@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import shutil
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +32,13 @@ def test_builtin_resolves_consistently() -> None:
     assert ins.camera.covariance_matrix().shape == (3, 3)
     assert ins.mirror.rho == 0.9783
     assert ins.emissivity.calibration == ins.camera.id
-    assert len(ins.paint_rows) == ins.emissivity.rows == 6525
+    # Runs from 2026-11-09 take the SLUG_r1 curve; the day before, MDH_5's.
+    assert ins.emissivity.id == "emissivity/paint_slug_r1"
+    assert len(ins.paint_rows) == ins.emissivity.rows == 22333
+    before = reg.resolve(RUN_DAY - timedelta(days=1), camera_serial="49033158")
+    assert before.problems() == []
+    assert before.emissivity.id == "emissivity/paint_mdh5"
+    assert len(before.paint_rows) == before.emissivity.rows == 6525
     assert set(ins.digests()) == {
         "camera",
         "emissivity",
@@ -118,7 +124,7 @@ def test_check_reports_bad_table(copy: Path) -> None:
 
 
 def test_paint_rows_parse_exactly(copy: Path) -> None:
-    rows = Registry(copy).resolve(RUN_DAY).paint_rows
+    rows = Registry(copy).resolve(RUN_DAY, pins={"emissivity": "emissivity/paint_mdh5"}).paint_rows
     first = (copy / "emissivity" / "paint_mdh5.csv").read_text().splitlines()[1].split(",")
     assert rows.t_tc_k[0] == float(first[1])
     assert np.all(np.isfinite(rows.eps))

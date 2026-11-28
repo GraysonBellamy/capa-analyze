@@ -13,6 +13,10 @@ values the research repo's production chain used, copied bit for bit:
 - the 3 mm-emitter view factors of the fraction-table background
   (``charts/capa/ir_uncertainty/view_factors.json``).
 
+``emissivity/paint_slug_r1`` (the SLUG_r1 extraction, runs from 2026-11-09)
+was written by ``capa-analyze calibrate emissivity --from-bundle``; this
+script does not write it and leaves it as it is.
+
 Run it from the repository root with the research repo and capa-tools beside
 this checkout::
 

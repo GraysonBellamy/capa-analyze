@@ -12,7 +12,8 @@ from numpy.typing import NDArray
 from capa_analyze.instrument import Registry
 from capa_analyze.methods.radiometry import atmosphere, background, emissivity, path, planck, solve
 
-INS = Registry.builtin().resolve(date(2026, 11, 9))
+# MDH_5's curve, whose values these tests check against production.
+INS = Registry.builtin().resolve(date(2026, 11, 9), pins={"emissivity": "emissivity/paint_mdh5"})
 CAL = INS.camera.response
 RHO = INS.mirror.rho
 
