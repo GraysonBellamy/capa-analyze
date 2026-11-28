@@ -57,6 +57,15 @@ The first version.
 - **Calibration.** `capa-analyze calibrate blackbody` and `calibrate
   emissivity` write new dated registry entries, never changing an existing one.
   `capa-analyze instrument init | list | show | check`.
+- **Paint emissivity from a slug run's bundle.** `calibrate emissivity
+  --from-bundle` reads a run of capa's `slug_holds` experiment: the signal
+  over a 5 mm region around the slug thermocouple's tip, less the pixels that
+  heat unlike the paint (the plates that hold the thermocouple in), one row
+  per thermocouple sample labelled with its method window, the fraction-table
+  background and the room sensors per row. The table takes the steady holds
+  by default (`--windows`); the approaches, purge and cool-down are reported
+  beside them as checks, with a figure of the region and of ε against
+  temperature by window. New role `slug_temperature`.
 - **Additions after the run.** Photos, masses and notes go into the bundle in
   their own sealed folder (`capa-analyze add`).
 - **CAPA Analyzer**, the desktop application: a run list with one processing

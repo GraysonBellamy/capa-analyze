@@ -7,7 +7,8 @@ field, the air and mirror temperatures, and the cavity surfaces' share of the
 camera entry and a mirror entry (``methods.calibration.emissivity``), and
 :func:`table_csv` writes the valid rows as an emissivity entry's table.
 
-The rows come from production's extraction (``rows_from_production``: its
+The rows come from a slug run capa recorded (``pipeline.slug_bundle``), from
+production's extraction (``rows_from_production``: its
 ``extract_emissivity.csv``, because the MDH runs are TDMS and ``.seq``
 recordings this package does not read) or from an existing entry
 (``rows_from_entry``), to re-extract its curve with a new calibration. An
@@ -15,6 +16,12 @@ entry's rows keep their effective background, which the cavity field made
 with the calibration of its day; a curve re-extracted with another one
 shifts that background by the difference of the two readings, which this
 leaves out (as the Monte Carlo's re-extraction does).
+
+Rows from a bundle carry the method window each falls in (``slug
+win=<name>``). A row is *usable* when its emissivity and 1 sigma are finite
+and the slug is far enough above its background; it is *valid*, and goes in
+the table, when it is also in one of :attr:`SlugSettings.windows`. Rows
+without window labels (production's, an entry's) are valid when usable.
 
 The settings with production's values are the ``emissivity_slug`` preset.
 """
@@ -58,11 +65,15 @@ class SlugSettings(BaseModel):
     """How a slug run is reduced. Defaults are production's.
 
     Attributes:
-        min_delta_k: A row is valid when the slug is this far above its background, K.
+        min_delta_k: A row is usable when the slug is this far above its background, K.
         blocks: Blocks the 1 sigma is evaluated in.
         sigma_t_mirr_k: 1 sigma of the mirror temperature, K.
         sigma_t_atm_k: 1 sigma of the air temperature, K.
         sigma_rh_percent: 1 sigma of the humidity, %.
+        windows: The method windows whose rows go in the table, for rows that
+            carry window labels: a name (``hold``, every instance) or a name and
+            its number (``hold#3``, the third). The slug-holds method's steady
+            holds by default; its approaches, purge and cool-down are checks.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -72,6 +83,7 @@ class SlugSettings(BaseModel):
     sigma_t_mirr_k: float = em.SIGMA_T_MIRR_K
     sigma_t_atm_k: float = em.SIGMA_T_ATM_K
     sigma_rh_percent: float = em.SIGMA_RH_PERCENT
+    windows: tuple[str, ...] = ("hold",)
 
 
 PRESETS: dict[str, SlugSettings] = {"emissivity_slug": SlugSettings()}
@@ -91,6 +103,8 @@ class SlugRows:
         t_mirror_k: Mirror temperature, K.
         sigma_surfaces: The cavity surfaces' share of the 1 sigma, or None.
         source: Where the rows came from.
+        window: Method window of each row (empty outside every window), or None.
+        window_n: Its number among the windows of that name, from 1 (0 outside).
     """
 
     t_s: FloatArray
@@ -102,18 +116,37 @@ class SlugRows:
     t_mirror_k: FloatArray
     sigma_surfaces: FloatArray | None
     source: str
+    window: NDArray[np.str_] | None = None
+    window_n: NDArray[np.int64] | None = None
 
     def __len__(self) -> int:
         return int(self.t_s.size)
 
+    def in_windows(self, windows: tuple[str, ...]) -> NDArray[np.bool_]:
+        """Rows in one of ``windows`` (``name`` or ``name#n``); every row when unlabelled."""
+        if self.window is None:
+            return np.ones(len(self), dtype=np.bool_)
+        numbers = self.window_n if self.window_n is not None else np.zeros(len(self), np.int64)
+        out = np.zeros(len(self), dtype=np.bool_)
+        for w in windows:
+            name, _, n = w.partition("#")
+            sel = self.window == name
+            if n:
+                sel &= numbers == int(n)
+            out |= sel
+        return out
+
 
 def rows_from_production(path: Path) -> SlugRows:
-    """The rows of production's ``extract_emissivity.csv``, every row (valid or not).
+    """The rows of an ``extract_emissivity.csv``, every row (valid or not).
+
+    Production's file, or the one a bundle extraction writes, whose ``window``
+    and ``window_n`` columns are read when present.
 
     Raises:
         CapaAnalyzeError: A column is missing.
     """
-    df = pl.read_csv(path)
+    df = pl.read_csv(path, schema_overrides={"window": pl.String})
     need = ("t_s", "T_tc_K", "s_tot", "s_tot_sem", "T_amb_eff_K", "T_atm_K", "T_mirror_K")
     missing = [c for c in need if c not in df.columns]
     if missing:
@@ -132,6 +165,12 @@ def rows_from_production(path: Path) -> SlugRows:
         t_mirror_k=col("T_mirror_K"),
         sigma_surfaces=col("eps_1sigma_surfaces") if "eps_1sigma_surfaces" in df.columns else None,
         source=str(path),
+        window=np.asarray(df["window"].fill_null("").to_numpy(), dtype=np.str_)
+        if "window" in df.columns
+        else None,
+        window_n=np.asarray(df["window_n"].fill_null(0).to_numpy(), dtype=np.int64)
+        if "window_n" in df.columns
+        else None,
     )
 
 
@@ -165,11 +204,14 @@ class SlugExtraction:
         tau_half: Half-path transmission of each row.
         sigma_radiometric: The propagated 1 sigma.
         sigma: Total 1 sigma (with the surfaces' term when the rows have it).
-        valid: Rows a lookup may use.
+        valid: Rows a lookup may use: usable and in the chosen windows.
         camera: The camera entry used.
         mirror: The mirror entry used.
         rh_percent: Humidity of the run, %.
         distance_m: Total path, m.
+        usable: Rows with a finite emissivity and 1 sigma, the slug far enough
+            above its background, in any window.
+        windows: The windows the table takes rows from.
     """
 
     rows: SlugRows
@@ -182,6 +224,8 @@ class SlugExtraction:
     mirror: MirrorEntry
     rh_percent: float
     distance_m: float
+    usable: NDArray[np.bool_]
+    windows: tuple[str, ...]
 
 
 @one_blas_thread
@@ -227,19 +271,70 @@ def extract(
         cal_params=list(camera.fitted),
         cal_covariance=camera.covariance_matrix(),
     )
-    sigma = sigma_rad if rows.sigma_surfaces is None else np.hypot(sigma_rad, rows.sigma_surfaces)
+    sigma = np.asarray(
+        sigma_rad if rows.sigma_surfaces is None else np.hypot(sigma_rad, rows.sigma_surfaces),
+        dtype=np.float64,
+    )
+    usable = em.valid_rows(eps, rows.t_tc_k, rows.t_amb_eff_k, settings.min_delta_k) & np.isfinite(
+        sigma
+    )
     return SlugExtraction(
         rows=rows,
         eps=eps,
         tau_half=tau,
         sigma_radiometric=sigma_rad,
-        sigma=np.asarray(sigma, dtype=np.float64),
-        valid=em.valid_rows(eps, rows.t_tc_k, rows.t_amb_eff_k, settings.min_delta_k),
+        sigma=sigma,
+        valid=usable & rows.in_windows(settings.windows),
         camera=camera,
         mirror=mirror,
         rh_percent=rh_percent,
         distance_m=distance_m,
+        usable=usable,
+        windows=settings.windows if rows.window is not None else (),
     )
+
+
+def window_summary(x: SlugExtraction) -> list[dict[str, object]]:
+    """Each method window of labelled rows, in run order: its rows and their medians.
+
+    The medians are over the window's usable rows; ``used`` says whether the
+    table takes its rows.
+    """
+    r = x.rows
+    if r.window is None:
+        return []
+    numbers = r.window_n if r.window_n is not None else np.zeros(len(r), np.int64)
+    taken = r.in_windows(x.windows)
+    out: list[dict[str, object]] = []
+    seen: set[tuple[str, int]] = set()
+    for i in range(len(r)):
+        key = (str(r.window[i]), int(numbers[i]))
+        if not key[0] or key in seen:
+            continue
+        seen.add(key)
+        sel = (r.window == key[0]) & (numbers == key[1])
+        ok = sel & x.usable
+
+        def med(values: FloatArray, ok: NDArray[np.bool_] = ok) -> float | None:
+            return float(np.median(values[ok])) if ok.any() else None
+
+        out.append(
+            {
+                "window": key[0],
+                "n": key[1],
+                "rows": int(sel.sum()),
+                "usable": int(ok.sum()),
+                "used": bool(taken[sel].any()),
+                "t_tc_k": med(r.t_tc_k),
+                "eps": med(x.eps),
+                "eps_iqr": float(np.subtract(*np.percentile(x.eps[ok], [75, 25])))
+                if ok.any()
+                else None,
+                "sigma": med(x.sigma),
+                "t_amb_eff_k": med(r.t_amb_eff_k),
+            }
+        )
+    return out
 
 
 def surfaces_from(stored_sigma: FloatArray, radiometric: FloatArray) -> FloatArray:
@@ -316,4 +411,5 @@ __all__ = [
     "rows_from_production",
     "surfaces_from",
     "table_csv",
+    "window_summary",
 ]

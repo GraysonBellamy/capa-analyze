@@ -973,9 +973,13 @@ capa-analyze calibrate blackbody [OPTIONS] [SESSION]
 
 ### capa-analyze calibrate emissivity {#calibrate-emissivity}
 
-Extract the paint emissivity from a slug run's rows with a camera and mirror entry.
+Extract the paint emissivity from a slug run with a camera and mirror entry.
 
-Every row's emissivity solves the mirror path with its own air and mirror temperatures; its 1 sigma is propagated (signal, thermocouples, mirror, path, the calibration's covariance) and combined with the cavity surfaces' term. With --write the valid rows become a new entry that names the camera entry and reflectance, so the consistency rule holds.
+From a bundle, the signal is the mean over a region 5 mm around the thermocouple tip, less the pixels that heat unlike the paint (the plates that hold the thermocouple in); one row per thermocouple sample, labelled with its method window. Every row's emissivity solves the mirror path with its own air and mirror temperatures; its 1 sigma is propagated (signal, thermocouples, mirror, path, the calibration's covariance) and combined with the cavity surfaces' term where the rows have it. The table takes the usable rows of --windows. With --write the valid rows become a new entry that names the camera entry and reflectance, so the consistency rule holds.
+
+Example:
+
+capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 --out slug_r1
 
 ```text
 capa-analyze calibrate emissivity [OPTIONS]
@@ -983,7 +987,8 @@ capa-analyze calibrate emissivity [OPTIONS]
 
 | Argument or option | What it does |
 |---|---|
-| `--from-extraction` | Extracted rows (extract_emissivity.csv); the MDH runs are TDMS and .seq recordings. |
+| `--from-bundle` | A slug run's bundle (capa's slug_holds experiment): the rows come from its IR frames and thermocouples. |
+| `--from-extraction` | Extracted rows instead (extract_emissivity.csv): production's MDH runs, or the file --from-bundle wrote with --out. |
 | `--from-entry` | Re-extract this emissivity entry's rows instead. |
 | `--registry` | Registry to read the camera and mirror from and, with --write, to add to. |
 | `--camera` | Camera entry (default the latest). |
@@ -993,6 +998,9 @@ capa-analyze calibrate emissivity [OPTIONS]
 | `--measured-on` | Date of the slug run (YYYY-MM-DD). |
 | `--applies-from` | First run date (YYYY-MM-DD) the new entries apply to; default tomorrow, so no result already made moves. |
 | `--id` | Id of the new entry. |
-| `--out` | Write every row's emissivity here. |
+| `--out` | Write every row's emissivity here (and, from a bundle, its rows, frames, windows and the region and emissivity figures). |
+| `--windows` | Method windows whose rows go in the table, comma-separated: a name (hold) or a name and its number (hold#3). Default: hold, the steady holds. |
+| `--tip` | The slug thermocouple's tip in the IR image, X,Y pixels (default: the centre of the slug's face). |
+| `--radius-mm` | Radius of the region around the tip, mm (default 5). |
 | `--write` | Add the curve to --registry as a new entry. |
 | `--json` | Print the result as JSON for scripts. |

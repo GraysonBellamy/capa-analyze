@@ -158,10 +158,10 @@ class FractionTableBackground:
         t_sample_k: Array,
         t_wall_k: Array,
         response: Response,
-        t_open_k: float,
+        t_open_k: float | Array,
         d_band_k: float = 0.0,
     ) -> Array:
-        """Effective background per frame, K."""
+        """Effective background per frame, K (``t_open_k`` one value or one per frame)."""
         frac_t, frac_ins_tab, frac_sh_tab = self._arrays
         t_sample_c = t_sample_k - 273.15
         frac_ins = np.interp(t_sample_c, frac_t, frac_ins_tab)

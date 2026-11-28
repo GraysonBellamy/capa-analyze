@@ -11,6 +11,7 @@ from typing import Annotated
 import typer
 
 from capa_analyze.app import calibration as app_cal
+from capa_analyze.app.settings import Settings
 from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
 
@@ -134,14 +135,41 @@ def blackbody(
         typer.echo(note)
 
 
+def _windows(text: str | None) -> tuple[str, ...] | None:
+    if text is None:
+        return None
+    names = tuple(w.strip() for w in text.split(",") if w.strip())
+    if not names:
+        raise _fail(CapaAnalyzeError("--windows names no window"))
+    return names
+
+
+def _tip(text: str | None) -> tuple[float, float] | None:
+    if text is None:
+        return None
+    try:
+        x, y = (float(v) for v in text.split(","))
+    except ValueError as exc:
+        raise _fail(CapaAnalyzeError(f"--tip takes X,Y in pixels, not {text!r}")) from exc
+    return x, y
+
+
 @calibrate_app.command("emissivity")
 def emissivity(
+    bundle: Annotated[
+        Path | None,
+        typer.Option(
+            "--from-bundle",
+            help="A slug run's bundle (capa's slug_holds experiment): the rows come from its "
+            "IR frames and thermocouples.",
+        ),
+    ] = None,
     production: Annotated[
         Path | None,
         typer.Option(
             "--from-extraction",
-            help="Extracted rows (extract_emissivity.csv); the MDH runs are TDMS and .seq "
-            "recordings.",
+            help="Extracted rows instead (extract_emissivity.csv): production's MDH runs, or "
+            "the file --from-bundle wrote with --out.",
         ),
     ] = None,
     entry: Annotated[
@@ -171,7 +199,32 @@ def emissivity(
     applies_from: AppliesOpt = None,
     entry_id: Annotated[str | None, typer.Option("--id", help="Id of the new entry.")] = None,
     out: Annotated[
-        Path | None, typer.Option("--out", help="Write every row's emissivity here.")
+        Path | None,
+        typer.Option(
+            "--out",
+            help="Write every row's emissivity here (and, from a bundle, its rows, frames, "
+            "windows and the region and emissivity figures).",
+        ),
+    ] = None,
+    windows: Annotated[
+        str | None,
+        typer.Option(
+            "--windows",
+            help="Method windows whose rows go in the table, comma-separated: a name (hold) or "
+            "a name and its number (hold#3). Default: hold, the steady holds.",
+        ),
+    ] = None,
+    tip: Annotated[
+        str | None,
+        typer.Option(
+            "--tip",
+            help="The slug thermocouple's tip in the IR image, X,Y pixels (default: the "
+            "centre of the slug's face).",
+        ),
+    ] = None,
+    radius_mm: Annotated[
+        float | None,
+        typer.Option("--radius-mm", help="Radius of the region around the tip, mm (default 5)."),
     ] = None,
     write: Annotated[
         bool,
@@ -179,18 +232,37 @@ def emissivity(
     ] = False,
     as_json: JsonOpt = False,
 ) -> None:
-    """Extract the paint emissivity from a slug run's rows with a camera and mirror entry.
+    """Extract the paint emissivity from a slug run with a camera and mirror entry.
 
-    Every row's emissivity solves the mirror path with its own air and mirror
-    temperatures; its 1 sigma is propagated (signal, thermocouples, mirror,
-    path, the calibration's covariance) and combined with the cavity surfaces'
-    term. With --write the valid rows become a new entry that names the
-    camera entry and reflectance, so the consistency rule holds.
+    From a bundle, the signal is the mean over a region 5 mm around the
+    thermocouple tip, less the pixels that heat unlike the paint (the plates
+    that hold the thermocouple in); one row per thermocouple sample, labelled
+    with its method window. Every row's emissivity solves the mirror path
+    with its own air and mirror temperatures; its 1 sigma is propagated
+    (signal, thermocouples, mirror, path, the calibration's covariance) and
+    combined with the cavity surfaces' term where the rows have it. The
+    table takes the usable rows of --windows. With --write the valid rows
+    become a new entry that names the camera entry and reflectance, so the
+    consistency rule holds.
+
+    Example:
+
+        capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 --out slug_r1
     """
+    last = [0.0]
+
+    def progress(done: int, total: int, message: str) -> None:
+        now = time.monotonic()
+        if not as_json and (now - last[0] > 5 or done == total):
+            last[0] = now
+            typer.echo(f"  {message} {done}/{total}", err=True)
+
+    settings = Settings()
     try:
         outcome = app_cal.emissivity(
             production=production,
             entry=entry,
+            bundle=bundle,
             registry=registry,
             camera_id=camera,
             mirror_id=mirror,
@@ -201,6 +273,12 @@ def emissivity(
             entry_id=entry_id,
             out_dir=out,
             write=write,
+            windows=_windows(windows),
+            tip_px=_tip(tip),
+            radius_mm=radius_mm,
+            cache_dir=settings.cache_dir / "ir-index",
+            threads=settings.ir_threads(),
+            progress=progress,
         )
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
@@ -208,6 +286,24 @@ def emissivity(
     if as_json:
         typer.echo(json.dumps(d, indent=2))
         return
+    region = (d["bundle"] or {}).get("region")
+    if region:
+        typer.echo(
+            f"Region: {region['radius_mm']:.1f} mm around the tip at ({region['tip_px'][0]}, "
+            f"{region['tip_px'][1]}) px, {region['pixels']} px ({region['excluded_pixels']} "
+            "left out for heating unlike the paint)"
+        )
+    if d["windows"]:
+        typer.echo(f"{'Window':<20} {'Rows':>6} {'Usable':>6} {'T (C)':>7} {'eps':>7} {'IQR':>7}")
+        for w in d["windows"]:
+            if w["usable"] < 3:  # a setpoint step catches a sample or two
+                continue
+            mark = " *" if w["used"] else ""
+            typer.echo(
+                f"{w['window'] + ' ' + str(w['n']):<20} {w['rows']:>6} {w['usable']:>6} "
+                f"{w['t_tc_k'] - 273.15:>7.1f} {w['eps']:>7.4f} {w['eps_iqr']:>7.4f}{mark}"
+            )
+        typer.echo("  * in the table")
     typer.echo(
         f"{d['valid']} of {d['rows']} rows valid with {d['camera']} and {d['mirror']} "
         f"(rho {d['rho']:.6g})"
