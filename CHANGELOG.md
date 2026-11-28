@@ -65,7 +65,9 @@ The first version.
   background and the room sensors per row. The table takes the steady holds
   by default (`--windows`); the approaches, purge and cool-down are reported
   beside them as checks, with a figure of the region and of ε against
-  temperature by window. New role `slug_temperature`.
+  temperature by window. New role `slug_temperature`. `--tc-lag` takes the
+  slug thermocouple's lag off its readings, so the approaches can go in the
+  table; `--exclude` leaves spans of the run out of it.
 - **Additions after the run.** Photos, masses and notes go into the bundle in
   their own sealed folder (`capa-analyze add`).
 - **CAPA Analyzer**, the desktop application: a run list with one processing

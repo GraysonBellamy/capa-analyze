@@ -166,6 +166,17 @@ capa-analyze calibrate emissivity \
   a name takes every window of that name (`hold`), and a name and number takes
   one (`hold#3`). The command prints every window's median ε beside the holds,
   so the approaches, purge and cool-down serve as checks.
+- **Thermocouple lag.** `--tc-lag` takes a first-order lag of the slug
+  thermocouple off its readings: each becomes T + lag · dT/dt, the slope from
+  a quadratic fitted over 5 s around the sample. It matters on the approaches,
+  not in the steady holds. On SLUG_r1 the thermocouple follows the camera's
+  face by about 1.6 s, on heating and on cooling.
+- **Spans left out.** `--exclude START-END` (seconds of the run's clock, as
+  the rows' `t_s`; several spans comma-separated) keeps those rows out of the
+  table whatever their window. They stay in the outputs, marked `excluded`,
+  and `--from-extraction` reads the mark back. On SLUG_r1, 7380-7905 s is
+  left out: during approach 3 the fresh paint's signal left the curve for
+  about 5 minutes near 285 °C while the thermocouple rose smoothly.
 
 With `--out` it writes the following beside `emissivity_rows.csv`:
 

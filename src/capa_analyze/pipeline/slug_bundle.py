@@ -28,14 +28,17 @@ its tip under the centre of the face, is the reference. Every step is tagged
    error (their standard deviation over √n). A row with fewer than
    ``min_frames`` frames, as in the camera's shutter gaps, has no signal.
 6. The slug and inner wall thermocouples corrected as the walls are (the
-   NI 9214 entry, the run's timing mode). The air and the mirror at the room
+   NI 9214 entry, the run's timing mode), and the slug thermocouple's lag
+   taken off when ``tc_lag_s`` is given. The air and the mirror at the room
    sensor's temperature, per row, as a run takes them; the humidity, the
    median of the room sensor over the rows of the table's windows.
 7. The effective background: the fraction-table model a run uses without a
    band table (``methods.radiometry.background``), at the slug's
    temperature, the inner wall, and the mirror temperature through the open
    end. The cavity surfaces' 1 sigma term is not modelled (``None``).
-8. Each row labelled with its method window and that window's number.
+8. Each row labelled with its method window and that window's number, and
+   marked excluded when it falls in one of ``exclude_s`` (left out of the
+   table, kept in the outputs).
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ import numpy as np
 import polars as pl
 from numpy.typing import NDArray
 from scipy.ndimage import binary_dilation
+from scipy.signal import savgol_filter
 
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError, InstrumentError
@@ -87,6 +91,9 @@ class BundleSettings:
         overview_stride: Every this many frames make the variance image.
         image_s: Seconds of frames, at the end of a window, in the cold and hot images.
         min_frames: A row needs at least this many frames.
+        tc_lag_s: The slug thermocouple's lag, taken off its readings, s (0 for none).
+        exclude_s: Spans of the run's clock, ``(start, end)`` in s as the rows' ``t_s``,
+            whose rows stay out of the table.
     """
 
     camera: str = "ir_cam0"
@@ -97,6 +104,8 @@ class BundleSettings:
     overview_stride: int = 30
     image_s: float = 60.0
     min_frames: int = 2
+    tc_lag_s: float = 0.0
+    exclude_s: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True, eq=False)
@@ -289,6 +298,28 @@ def bin_frames(
     return mean, sem, count, row_of
 
 
+LAG_SLOPE_S = 5.0
+"""Span of the quadratic fit that gives the thermocouple's slope for the lag, s."""
+
+
+def take_off_lag(t_ns: NDArray[np.int64], values: FloatArray, lag_s: float) -> FloatArray:
+    """Readings of a first-order lag ``lag_s`` restored: ``T + lag_s · dT/dt``.
+
+    The slope is that of a quadratic fitted over :data:`LAG_SLOPE_S` around
+    each sample (Savitzky-Golay), so a sample's noise is not multiplied by
+    the lag. Within half that span of the record's ends the readings are
+    padded with the end values, so less of the lag is taken off there.
+    """
+    values = np.asarray(values, dtype=np.float64)
+    if lag_s == 0 or values.size < 5:
+        return values
+    dt = float(np.median(np.diff(t_ns))) / NS
+    n = max(5, round(LAG_SLOPE_S / dt) | 1)
+    n = min(n, values.size if values.size % 2 else values.size - 1)
+    slope = savgol_filter(values, n, 2, deriv=1, delta=dt, mode="nearest")
+    return np.asarray(values + lag_s * slope, dtype=np.float64)
+
+
 def _windows_present(run: Run, windows: tuple[str, ...]) -> list[tuple[str, int, int, int]]:
     """``(name, number, start_ns, end_ns)`` of the run's windows that ``windows`` names."""
     out = []
@@ -450,6 +481,18 @@ def rows_from_bundle(
     mode = run.thermocouple_timing_mode
     entry = instruments.thermocouples
     t_tc = tcs.correct(t_slug_raw[inside], "slug_temperature", mode, entry)
+    if settings.tc_lag_s:
+        t_tc = take_off_lag(t_rows, t_tc, settings.tc_lag_s)
+        notes.append(
+            f"The slug thermocouple's {settings.tc_lag_s:g} s lag is taken off: each reading is "
+            "T + lag · dT/dt."
+        )
+    excluded = np.zeros(t_rows.size, dtype=np.bool_)
+    for start, end in settings.exclude_s:
+        excluded |= (t_rows >= start * NS) & (t_rows < end * NS)
+    if settings.exclude_s:
+        spans = ", ".join(f"{a:g}-{b:g}" for a, b in settings.exclude_s)
+        notes.append(f"{int(excluded.sum())} rows in {spans} s are left out of the table.")
     s_tot, s_sem, count, row_of = bin_frames(
         t_rows, t_ns, mean_roi, saturated == 0, settings.min_frames
     )
@@ -500,6 +543,7 @@ def rows_from_bundle(
         source=run.run_id,
         window=label,
         window_n=number,
+        excluded=excluded if settings.exclude_s else None,
     )
     gaps = np.flatnonzero(np.diff(t_ns) > GAP_S * NS)
     no_signal = int((~np.isfinite(s_tot)).sum())
@@ -531,6 +575,9 @@ def rows_from_bundle(
         "exclude_margin_px": settings.exclude_margin_px,
         "rows": int(t_rows.size),
         "rows_without_signal": no_signal,
+        "thermocouple_lag_s": settings.tc_lag_s,
+        "excluded_s": [list(span) for span in settings.exclude_s],
+        "rows_excluded": int(excluded.sum()),
         "thermocouple_timing_mode": mode,
         "room_temperature": room_source,
         "humidity": rh_source,
@@ -557,6 +604,7 @@ __all__ = [
     "TipRegion",
     "bin_frames",
     "rows_from_bundle",
+    "take_off_lag",
     "tip_region_mask",
     "window_labels",
 ]

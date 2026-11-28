@@ -154,6 +154,25 @@ def _tip(text: str | None) -> tuple[float, float] | None:
     return x, y
 
 
+def _spans(text: str | None) -> tuple[tuple[float, float], ...] | None:
+    if text is None:
+        return None
+    spans = []
+    for part in (p.strip() for p in text.split(",")):
+        if not part:
+            continue
+        try:
+            a, b = (float(v) for v in part.split("-"))
+        except ValueError as exc:
+            raise _fail(
+                CapaAnalyzeError(f"--exclude takes START-END in seconds, not {part!r}")
+            ) from exc
+        spans.append((a, b))
+    if not spans:
+        raise _fail(CapaAnalyzeError("--exclude names no span"))
+    return tuple(spans)
+
+
 @calibrate_app.command("emissivity")
 def emissivity(
     bundle: Annotated[
@@ -226,6 +245,22 @@ def emissivity(
         float | None,
         typer.Option("--radius-mm", help="Radius of the region around the tip, mm (default 5)."),
     ] = None,
+    tc_lag: Annotated[
+        float | None,
+        typer.Option(
+            "--tc-lag",
+            help="Take this lag of the slug thermocouple off its readings, s: each reading "
+            "becomes T + lag · dT/dt (default 0).",
+        ),
+    ] = None,
+    exclude: Annotated[
+        str | None,
+        typer.Option(
+            "--exclude",
+            help="Leave the rows in these spans out of the table, START-END in seconds of the "
+            "run's clock (the rows' t_s), comma-separated.",
+        ),
+    ] = None,
     write: Annotated[
         bool,
         typer.Option("--write", help="Add the curve to --registry as a new entry.", metavar=""),
@@ -276,6 +311,8 @@ def emissivity(
             windows=_windows(windows),
             tip_px=_tip(tip),
             radius_mm=radius_mm,
+            tc_lag_s=tc_lag,
+            exclude_s=_spans(exclude),
             cache_dir=settings.cache_dir / "ir-index",
             threads=settings.ir_threads(),
             progress=progress,
