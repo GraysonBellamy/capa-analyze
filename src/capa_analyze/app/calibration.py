@@ -689,6 +689,8 @@ def emissivity(
     windows: tuple[str, ...] | None = None,
     tip_px: tuple[float, float] | None = None,
     radius_mm: float | None = None,
+    tc_lag_s: float | None = None,
+    exclude_s: tuple[tuple[float, float], ...] | None = None,
     cache_dir: Path | None = None,
     threads: int = 1,
     progress: Progress | None = None,
@@ -722,6 +724,8 @@ def emissivity(
             labels only); default the steady holds.
         tip_px: A bundle's thermocouple tip ``(x, y)``, pixels; default the face's centre.
         radius_mm: Radius of a bundle's region around the tip, mm.
+        tc_lag_s: A bundle's slug thermocouple lag to take off, s.
+        exclude_s: Spans of a bundle's run clock, s, whose rows stay out of the table.
         cache_dir: Folder for a bundle's frame index cache.
         threads: Threads of a bundle's frame pass.
         progress: Called as a bundle's frames are read.
@@ -733,6 +737,11 @@ def emissivity(
     """
     if sum(x is not None for x in (production, entry, bundle)) != 1:
         raise CapaAnalyzeError("give one of --from-bundle, --from-extraction or --from-entry")
+    if bundle is None and (tc_lag_s or exclude_s):
+        raise CapaAnalyzeError("--tc-lag and --exclude work on a bundle (--from-bundle)")
+    for start, end in exclude_s or ():
+        if not end > start:
+            raise CapaAnalyzeError(f"an excluded span must end after it starts, not {start}-{end}")
     reg = Registry(registry) if registry is not None else Registry.builtin()
     settings = slug_mod.SlugSettings(windows=windows) if windows else slug_mod.SlugSettings()
     notes: list[str] = []
@@ -748,6 +757,8 @@ def emissivity(
             settings=slug_bundle.BundleSettings(
                 tip_px=tip_px,
                 radius_mm=radius_mm if radius_mm is not None else defaults.radius_mm,
+                tc_lag_s=float(tc_lag_s or 0.0),
+                exclude_s=tuple(exclude_s or ()),
             ),
             pins=pins or None,
             cache_dir=cache_dir,
@@ -771,6 +782,10 @@ def emissivity(
                 f"({region['tip_px'][0]}, {region['tip_px'][1]}) px, {region['pixels']} px"
             ),
         }
+        if tc_lag_s:
+            source["thermocouple_lag_s"] = f"{tc_lag_s:g}"
+        if exclude_s:
+            source["excluded_s"] = ",".join(f"{a:g}-{b:g}" for a, b in exclude_s)
         day = measured_on or run.clock.started_utc.date()
         notes.extend(found.notes)
     elif production is not None:
@@ -844,6 +859,8 @@ def emissivity(
         }
         if rows.window is not None:
             columns.update({"usable": x.usable, "window": rows.window, "window_n": rows.window_n})
+        if rows.excluded is not None:
+            columns["excluded"] = rows.excluded
         pl.DataFrame(columns).write_csv(path)
         files.append(path)
         if rows.window is not None:
@@ -865,6 +882,10 @@ def emissivity(
     base = name if name.startswith("paint") else f"paint_{name}"
     new_id = entry_id or f"emissivity/{base}_{camera.measured_on.isoformat()}"
     taken = f", the {', '.join(x.windows)} windows" if x.windows else ""
+    if source.get("thermocouple_lag_s"):
+        taken += f", the slug thermocouple's {source['thermocouple_lag_s']} s lag taken off"
+    if source.get("excluded_s"):
+        taken += f", rows in {source['excluded_s']} s left out"
     data = slug_mod.entry_data(
         x,
         entry_id=new_id,
@@ -902,21 +923,22 @@ def _bundle_outputs(
     rows = found.rows
     files: list[Path] = []
     path = out_dir / "extract_emissivity.csv"
-    pl.DataFrame(
-        {
-            "t_s": rows.t_s,
-            "T_tc_K": rows.t_tc_k,
-            "s_tot": rows.s_tot,
-            "s_tot_sem": rows.s_tot_sem,
-            "T_amb_eff_K": rows.t_amb_eff_k,
-            "T_atm_K": rows.t_atm_k,
-            "T_mirror_K": rows.t_mirror_k,
-            "window": rows.window,
-            "window_n": rows.window_n,
-            "frames": found.row_frames,
-            "T_wall_K": found.t_wall_k,
-        }
-    ).write_csv(path)
+    table: dict[str, Any] = {
+        "t_s": rows.t_s,
+        "T_tc_K": rows.t_tc_k,
+        "s_tot": rows.s_tot,
+        "s_tot_sem": rows.s_tot_sem,
+        "T_amb_eff_K": rows.t_amb_eff_k,
+        "T_atm_K": rows.t_atm_k,
+        "T_mirror_K": rows.t_mirror_k,
+        "window": rows.window,
+        "window_n": rows.window_n,
+        "frames": found.row_frames,
+        "T_wall_K": found.t_wall_k,
+    }
+    if rows.excluded is not None:
+        table["excluded"] = rows.excluded
+    pl.DataFrame(table).write_csv(path)
     files.append(path)
     path = out_dir / "extract_emissivity.json"
     meta = {

@@ -20,8 +20,9 @@ leaves out (as the Monte Carlo's re-extraction does).
 Rows from a bundle carry the method window each falls in (``slug
 win=<name>``). A row is *usable* when its emissivity and 1 sigma are finite
 and the slug is far enough above its background; it is *valid*, and goes in
-the table, when it is also in one of :attr:`SlugSettings.windows`. Rows
-without window labels (production's, an entry's) are valid when usable.
+the table, when it is also in one of :attr:`SlugSettings.windows` and not
+marked excluded. Rows without window labels (production's, an entry's) are
+valid when usable.
 
 The settings with production's values are the ``emissivity_slug`` preset.
 """
@@ -105,6 +106,8 @@ class SlugRows:
         source: Where the rows came from.
         window: Method window of each row (empty outside every window), or None.
         window_n: Its number among the windows of that name, from 1 (0 outside).
+        excluded: Rows left out of the table whatever their window (a span the
+            person chose), or None for none.
     """
 
     t_s: FloatArray
@@ -118,6 +121,7 @@ class SlugRows:
     source: str
     window: NDArray[np.str_] | None = None
     window_n: NDArray[np.int64] | None = None
+    excluded: NDArray[np.bool_] | None = None
 
     def __len__(self) -> int:
         return int(self.t_s.size)
@@ -171,6 +175,9 @@ def rows_from_production(path: Path) -> SlugRows:
         window_n=np.asarray(df["window_n"].fill_null(0).to_numpy(), dtype=np.int64)
         if "window_n" in df.columns
         else None,
+        excluded=np.asarray(df["excluded"].fill_null(False).to_numpy(), dtype=np.bool_)
+        if "excluded" in df.columns
+        else None,
     )
 
 
@@ -204,7 +211,7 @@ class SlugExtraction:
         tau_half: Half-path transmission of each row.
         sigma_radiometric: The propagated 1 sigma.
         sigma: Total 1 sigma (with the surfaces' term when the rows have it).
-        valid: Rows a lookup may use: usable and in the chosen windows.
+        valid: Rows a lookup may use: usable, in the chosen windows and not excluded.
         camera: The camera entry used.
         mirror: The mirror entry used.
         rh_percent: Humidity of the run, %.
@@ -278,13 +285,14 @@ def extract(
     usable = em.valid_rows(eps, rows.t_tc_k, rows.t_amb_eff_k, settings.min_delta_k) & np.isfinite(
         sigma
     )
+    kept = ~rows.excluded if rows.excluded is not None else np.ones(len(rows), dtype=np.bool_)
     return SlugExtraction(
         rows=rows,
         eps=eps,
         tau_half=tau,
         sigma_radiometric=sigma_rad,
         sigma=sigma,
-        valid=usable & rows.in_windows(settings.windows),
+        valid=usable & rows.in_windows(settings.windows) & kept,
         camera=camera,
         mirror=mirror,
         rh_percent=rh_percent,

@@ -1002,5 +1002,7 @@ capa-analyze calibrate emissivity [OPTIONS]
 | `--windows` | Method windows whose rows go in the table, comma-separated: a name (hold) or a name and its number (hold#3). Default: hold, the steady holds. |
 | `--tip` | The slug thermocouple's tip in the IR image, X,Y pixels (default: the centre of the slug's face). |
 | `--radius-mm` | Radius of the region around the tip, mm (default 5). |
+| `--tc-lag` | Take this lag of the slug thermocouple off its readings, s: each reading becomes T + lag · dT/dt (default 0). |
+| `--exclude` | Leave the rows in these spans out of the table, START-END in seconds of the run's clock (the rows' t_s), comma-separated. |
 | `--write` | Add the curve to --registry as a new entry. |
 | `--json` | Print the result as JSON for scripts. |

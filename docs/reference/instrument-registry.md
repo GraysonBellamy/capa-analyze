@@ -12,14 +12,17 @@ the UMD CAPA snapshot; a project can name its own copy of the folder.
 umd_capa/
 ├── camera/E40_49033158/2026-10_blackbody.toml   response fit, covariance, factory block
 ├── mirror/2026-10-12.toml                       rho 0.9783, sigma 0.002
-├── emissivity/paint_mdh5.toml + .csv            MDH_5 copper-slug extraction rows
+├── emissivity/paint_mdh5.toml + .csv            MDH_5 copper-slug extraction rows (runs before 2026-11-09)
+├── emissivity/paint_slug_r1.toml + .csv         SLUG_r1 copper-slug extraction rows (runs from 2026-11-09)
 ├── thermocouples/ni9214.toml                    cold-junction error, high-speed offsets
 ├── rig.toml                                     optical path, segmentation imager, fraction table
 └── timeline.toml                                dated apparatus facts
 ```
 
 The snapshot is written by `tools/registry/build_umd_capa.py` from the lab's
-calibration files, value for value.
+calibration files, value for value. `emissivity/paint_slug_r1` was written by
+`capa-analyze calibrate emissivity --from-bundle` (its `[source]` names the
+bundle, its seal and the settings), and the build script leaves it as it is.
 
 ## Fields every entry has
 

@@ -166,6 +166,17 @@ capa-analyze calibrate emissivity \
   a name takes every window of that name (`hold`), and a name and number takes
   one (`hold#3`). The command prints every window's median ε beside the holds,
   so the approaches, purge and cool-down serve as checks.
+- **Thermocouple lag.** `--tc-lag` takes a first-order lag of the slug
+  thermocouple off its readings: each becomes T + lag · dT/dt, the slope from
+  a quadratic fitted over 5 s around the sample. It matters on the approaches,
+  not in the steady holds. On SLUG_r1 the thermocouple follows the camera's
+  face by about 1.6 s, on heating and on cooling.
+- **Spans left out.** `--exclude START-END` (seconds of the run's clock, as
+  the rows' `t_s`; several spans comma-separated) keeps those rows out of the
+  table whatever their window. They stay in the outputs, marked `excluded`,
+  and `--from-extraction` reads the mark back. On SLUG_r1, 7380-7905 s is
+  left out: during approach 3 the fresh paint's signal left the curve for
+  about 5 minutes near 285 °C while the thermocouple rose smoothly.
 
 With `--out` it writes the following beside `emissivity_rows.csv`:
 
@@ -212,3 +223,26 @@ with a new calibration takes over on the same day as it. A re-extracted curve
 keeps each row's effective background. The cavity field made that
 background with the calibration of its day, and the shift a new calibration
 would give it is left out, as the Monte Carlo's re-extraction does.
+
+### The curves in the snapshot
+
+| Entry | Runs | From |
+|---|---|---|
+| `emissivity/paint_mdh5` | before 2026-11-09 | MDH_5 (2026-08-19): every valid row, the cavity-field background |
+| `emissivity/paint_slug_r1` | from 2026-11-09 | SLUG_r1 (2026-11-27): the holds and approaches, the thermocouple's 1.6 s lag taken off, 7380-7905 s left out; the fraction-table background |
+
+Both were extracted with `E40_49033158/2026-10_blackbody` and
+`mirror/2026-10-12`. SLUG_r1 was recorded by capa on one clock, with steady
+holds, on freshly painted copper, as the foils are painted for runs. Its curve
+is 0.005 to 0.012 above MDH_5's, which puts back faces 0.6 to 2.3 K lower
+(about 1.3 K at 200 to 400 °C), inside the 2 % emissivity term of the
+uncertainty. The entry was written with:
+
+```sh
+capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 \
+    --windows hold,approach --tc-lag 1.6 --exclude 7380-7905 \
+    --registry <copy of the snapshot> --write --applies-from 2026-11-09 --id emissivity/paint_slug_r1
+```
+
+Runs from 2026-11-09 that were processed with `paint_mdh5` get new product
+keys and new temperatures when they are processed again.
