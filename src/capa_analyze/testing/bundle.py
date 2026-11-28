@@ -36,7 +36,7 @@ import polars as pl
 from numpy.typing import NDArray
 
 from capa_analyze.instrument import Registry
-from capa_analyze.methods.radiometry import atmosphere, emissivity, planck
+from capa_analyze.methods.radiometry import atmosphere, background, emissivity, planck
 from capa_analyze.methods.radiometry.path import mirror_total_signal
 from capa_analyze.methods.thermocouples import ni9214
 from capa_analyze.testing.csq import CAMERA_INFO_VALUES, write_csq
@@ -81,6 +81,39 @@ class BlackbodyScene:
 
 
 @dataclass(frozen=True)
+class SlugScene:
+    """A short slug-holds recording (capa's ``slug_holds`` experiment).
+
+    The slug thermocouple reads :func:`slug_c`: room temperature over the
+    baseline, then an approach and a hold at each of ``holds_c``, then a
+    cool-down. The IR frames show the slug's face, a disc of emissivity
+    ``eps`` at the slug's (corrected) temperature, with a retainer plate of
+    emissivity ``plate_eps`` beside its centre, rendered through the mirror
+    path with the registry's response and reflectance, the room air as the
+    atmosphere and mirror, and the fraction-table background at the slug,
+    the inner wall and the room; around the face, the room. The windows are
+    tagged ``slug win=<name>`` and the manifest ``emissivity``.
+
+    Attributes:
+        eps: Emissivity of the paint.
+        plate_eps: Emissivity of the retainer plate.
+        holds_c: Slug thermocouple reading of each hold, °C.
+        wall_c: Inner wall reading, °C.
+        face_fraction: Radius of the face, as a fraction of the frame height.
+        plate: ``(x0, x1, y0, y1)`` of the plate, pixels from the face's centre.
+        noise: Standard deviation of the per-pixel noise, counts.
+    """
+
+    eps: float = 0.93
+    plate_eps: float = 0.80
+    holds_c: tuple[float, float, float] = (150.0, 300.0, 450.0)
+    wall_c: float = 30.0
+    face_fraction: float = 0.34
+    plate: tuple[int, int, int, int] = (-10, -4, -7, 7)
+    noise: float = 2.0
+
+
+@dataclass(frozen=True)
 class BundleSpec:
     """What :func:`make_bundle` writes.
 
@@ -110,6 +143,8 @@ class BundleSpec:
             say so in the sidecar; needs imagecodecs.
         blackbody: Make a blackbody calibration recording instead of a test
             (:class:`BlackbodyScene`): the IR scene, thermocouples, tags and extras.
+        slug: Make a slug-holds recording instead of a test (:class:`SlugScene`):
+            the IR scene, the slug thermocouple, the windows and the tags.
         dead_contact_switch: The contact switch never closes (reads 0 V throughout).
         wall_channels: Record the outer and inner wall thermocouples and the heater.
         omit_windows: Method windows to leave out of the event log, such as
@@ -161,6 +196,7 @@ class BundleSpec:
     sidecar: dict[str, Any] = field(default_factory=dict)
     compressed_ir: bool = False
     blackbody: BlackbodyScene | None = None
+    slug: SlugScene | None = None
     dead_contact_switch: bool = False
     wall_channels: bool = True
     omit_windows: tuple[str, ...] = ()
@@ -194,6 +230,31 @@ WINDOWS_S: tuple[tuple[str, float, float], ...] = (
     ("post", 47.0, 58.0),
 )
 """Method windows of a synthetic run (name, start s, end s)."""
+
+SLUG_WINDOWS_S: tuple[tuple[str, float, float], ...] = (
+    ("checklist", 0.2, 0.4),
+    ("baseline", 0.4, 3.0),
+    ("approach", 3.0, 5.0),
+    ("hold", 5.0, 9.0),
+    ("approach", 9.0, 11.0),
+    ("hold", 11.0, 15.0),
+    ("approach", 15.0, 17.0),
+    ("hold", 17.0, 21.0),
+    ("cooldown", 21.0, 25.0),
+)
+"""Method windows of a synthetic slug-holds run (name, start s, end s)."""
+
+SLUG_SPEC: dict[str, Any] = {
+    "run_id": "2026-01-05_120000_SYN_SLUG_r1",
+    "sample_id": "SYN_SLUG_r1",
+    "material": "Copper slug, both faces painted",
+    "duration_s": 26.0,
+    "ir_frames": 200,
+    "ir_rate_hz": 8.0,
+    "ir_start_s": 0.1,
+    "profile_diameter_mm": None,
+}
+"""Spec fields of a slug run: ``make_bundle(path, slug=SlugScene(), **SLUG_SPEC)``."""
 
 CONTACT_S = (16.4, 46.2)
 """Contact-switch closure of a synthetic run (s)."""
@@ -238,6 +299,8 @@ def field_counts(spec: BundleSpec, frame: int) -> NDArray[np.uint16]:
     """The counts of one synthetic frame, by the spec's scene."""
     if spec.blackbody is not None:
         return blackbody_counts(spec, frame)
+    if spec.slug is not None:
+        return slug_counts(spec, frame)
     if spec.ir_scene == "disc":
         return disc_counts(spec, frame)
     return pattern_counts(spec, frame)
@@ -401,6 +464,114 @@ def disc_counts(spec: BundleSpec, frame: int) -> NDArray[np.uint16]:
     return np.asarray(np.rint(out), dtype=np.uint16)
 
 
+SLUG_ROOM_READING_C = 22.0
+"""Slug thermocouple reading over the baseline and the end of the cool-down, °C."""
+
+
+def slug_c(t_s: NDArray[np.float64], holds_c: tuple[float, ...]) -> NDArray[np.float64]:
+    """The slug thermocouple's reading at run times ``t_s``, °C.
+
+    Room temperature until the first approach; each approach a straight ramp
+    to its hold; each hold flat; the cool-down a straight ramp back to 100 °C.
+    """
+    knots_t = [0.0]
+    knots_c = [SLUG_ROOM_READING_C]
+    holds = iter(holds_c)
+    for name, start, stop in SLUG_WINDOWS_S:
+        if name == "approach":
+            knots_t.append(start)
+            knots_c.append(knots_c[-1])
+            knots_t.append(stop)
+            knots_c.append(next(holds))
+        elif name == "cooldown":
+            knots_t += [start, stop]
+            knots_c += [knots_c[-1], 100.0]
+    return np.interp(np.asarray(t_s, dtype=np.float64), knots_t, knots_c)
+
+
+def slug_face(spec: BundleSpec) -> tuple[float, float, float]:
+    """Centre ``(x, y)`` and radius of the slug's face, pixels."""
+    assert spec.slug is not None
+    return (spec.width - 1) / 2, (spec.height - 1) / 2, spec.slug.face_fraction * spec.height
+
+
+def slug_plate_mask(spec: BundleSpec) -> NDArray[np.bool_]:
+    """Pixels of the retainer plate beside the face's centre."""
+    assert spec.slug is not None
+    cx, cy, _ = slug_face(spec)
+    x0, x1, y0, y1 = spec.slug.plate
+    y, x = np.mgrid[0 : spec.height, 0 : spec.width]
+    return np.asarray(
+        (x >= cx + x0) & (x <= cx + x1) & (y >= cy + y0) & (y <= cy + y1), dtype=np.bool_
+    )
+
+
+@lru_cache(maxsize=8)
+def _slug_renderer(day: date, wall_c: float) -> Callable[[float, float, float], float]:
+    """``render(slug_reading_c, emissivity, run_time_s) -> counts`` with the registry of ``day``."""
+    ins = Registry.builtin().resolve(day)
+    cal = dict(ins.camera.response)
+    rho = ins.mirror.rho
+    tc = ins.thermocouples
+    ft = ins.rig.fraction_table
+    model = background.FractionTableBackground(
+        ft.t_sample_c, ft.insulation, ft.sample_holder, ft.view_factors, 1
+    )
+
+    def corrected(reading_c: float) -> float:
+        return float(
+            ni9214.correct(
+                np.array([reading_c + 273.15]),
+                "K",
+                "high-resolution",
+                cold_junction_error_k=tc.cold_junction_error_k,
+                cold_junction_ref_c=tc.cold_junction_ref_c,
+                high_speed_uv=None,
+                apply_modes=tc.apply_modes,
+            )[0]
+        )
+
+    t_wall = corrected(wall_c)
+
+    def render(reading_c: float, eps: float, t: float) -> float:
+        room_k = ROOM_C + 0.01 * t + 273.15
+        t_slug = corrected(reading_c)
+        t_amb = float(model(np.array([t_slug]), np.array([t_wall]), cal, room_k)[0])
+        tau = atmosphere.mirror_segment_transmission(0.3, ROOM_RH, room_k, cal)
+        s_room = float(planck.signal(room_k, cal))
+        return float(
+            mirror_total_signal(
+                s_room,
+                s_room,
+                float(planck.signal(t_amb, cal)),
+                float(planck.signal(t_slug, cal)),
+                rho,
+                eps,
+                tau,
+            )
+        )
+
+    return render
+
+
+def slug_counts(spec: BundleSpec, frame: int) -> NDArray[np.uint16]:
+    """Counts of one frame of a slug scene: the room, the painted face and the plate."""
+    scene = spec.slug
+    assert scene is not None
+    render = _slug_renderer(spec.started_utc.date(), scene.wall_c)
+    t = float(ir_clock_s(spec)[frame])
+    reading = float(slug_c(np.array([t]), scene.holds_c)[0])
+    cx, cy, r = slug_face(spec)
+    y, x = np.mgrid[0 : spec.height, 0 : spec.width]
+    face = (x - cx) ** 2 + (y - cy) ** 2 <= r**2
+    out = np.full((spec.height, spec.width), render(ROOM_C + 0.01 * t, 1.0, t))
+    out[face] = render(reading, scene.eps, t)
+    out[slug_plate_mask(spec)] = render(reading, scene.plate_eps, t)
+    rng = np.random.default_rng(5000 + frame)
+    out = out + rng.normal(0.0, scene.noise, out.shape)
+    return np.asarray(np.rint(out), dtype=np.uint16)
+
+
 def _scalars(spec: BundleSpec, end_s: float) -> pl.DataFrame:
     channels: list[tuple[str, str, float]] = [
         ("balance.mass", "g", 50.0),
@@ -421,6 +592,9 @@ def _scalars(spec: BundleSpec, end_s: float) -> pl.DataFrame:
             ("blackbody_temperature", "degC", 3.0),
             ("spare_temperature", "degC", 3.0),
         ]
+    slug = spec.slug
+    if slug is not None:
+        channels += [("slug_temperature", "degC", 2.0)]
     rng = np.random.default_rng(20261109)
     parts = []
     for channel, unit, rate in channels:
@@ -442,6 +616,10 @@ def _scalars(spec: BundleSpec, end_s: float) -> pl.DataFrame:
             values = bb.reference_c + 0.02 * np.sin(t_s / 7.0)
         elif bb is not None and channel == "spare_temperature":
             values = np.full(t_s.size, bb.walls_c - 0.5)
+        elif slug is not None and channel == "slug_temperature":
+            values = slug_c(t_s, slug.holds_c)
+        elif slug is not None and channel in ("outer_wall_temperature", "inner_wall_temperature"):
+            values = np.full(t_s.size, slug.wall_c)
         elif channel == "outer_wall_temperature":
             values = outer_wall_c(t_s)
         elif channel == "inner_wall_temperature":
@@ -519,7 +697,8 @@ def _config(spec: BundleSpec) -> str:
     if not spec.wall_channels:
         return "[hardware]\n"
     lines = ["[[hardware.devices]]", 'name = "cdaq1"', 'adapter = "capa.devices.nidaq"', ""]
-    for name in ("TC_outer_wall", "TC_inner_wall"):
+    names = ("TC_outer_wall", "TC_inner_wall") + (("TC_slug",) if spec.slug else ())
+    for name in names:
         lines += [
             "[[hardware.devices.params.channels]]",
             'kind = "thermocouple"',
@@ -544,12 +723,13 @@ def _events(spec: BundleSpec, path: Path, end_s: float) -> None:
         t_ns = 6_373_903_800
         wall = spec.started_utc + timedelta(microseconds=t_ns // 1000) - timedelta(seconds=243.508)
         rows.append((t_ns, wall, "camera.connected", "info", "camera:ir_cam0", "", None))
-    for index, (name, start, stop) in enumerate(WINDOWS_S):
+    windows, prefix = (SLUG_WINDOWS_S, "slug") if spec.slug else (WINDOWS_S, "ox")
+    for index, (name, start, stop) in enumerate(windows):
         if start >= end_s:
             break
         if name in spec.omit_windows:
             continue
-        meta = {"step_index": index, "step_kind": "acquire", "notes": f"ox win={name}"}
+        meta = {"step_index": index, "step_kind": "acquire", "notes": f"{prefix} win={name}"}
         t, wall = at(start)
         msg = f"method.step.entered: idx={index}"
         rows.append((t, wall, "method.step.entered", "info", "method_executor", msg, meta))
@@ -641,7 +821,11 @@ def _manifest(spec: BundleSpec, end_s: float, timed_frames: int) -> dict[str, An
             "version": "0.1",
         },
         "domain_profile": {"id": PROFILE_ID, "standard_refs": []},
-        "tags": ["synthetic", "calibration", "blackbody"] if spec.blackbody else ["synthetic"],
+        "tags": ["synthetic", "calibration", "blackbody"]
+        if spec.blackbody
+        else ["synthetic", "emissivity", "copper-slug"]
+        if spec.slug
+        else ["synthetic"],
         "data_shape": {
             "channel_samples": {"path": "scalars.parquet", "layout": "normalized_long"},
             "device_records": [],
@@ -746,7 +930,7 @@ def make_bundle(parent: Path, spec: BundleSpec | None = None, **changes: Any) ->
         csq,
         spec.ir_frames,
         (lambda i: disc_counts(spec, i))
-        if spec.ir_scene == "disc" and spec.blackbody is None
+        if spec.ir_scene == "disc" and spec.blackbody is None and spec.slug is None
         else (lambda i: field_counts(spec, i)),
         ir_counters(spec),
         [started + t - 0.2 for t in t_ir],

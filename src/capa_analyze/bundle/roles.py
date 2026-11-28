@@ -4,8 +4,10 @@ Processing asks for ``run.role("mass")``, never for ``"balance.mass"``. A rig
 profile maps each role to the channel names that can fill it, in order of
 preference. The roles so far are the balance (``mass``), the contact switch
 (``contact``), the wall thermocouples (``outer_wall``, ``inner_wall``), the
-heater controller's own reading (``heater``) and the room sensors
-(``ambient_temperature``, ``ambient_humidity``, ``ambient_pressure``).
+heater controller's own reading (``heater``), the room sensors
+(``ambient_temperature``, ``ambient_humidity``, ``ambient_pressure``) and the
+calibration references (``blackbody_temperature``, ``spare_temperature``,
+``slug_temperature``).
 """
 
 from __future__ import annotations
@@ -61,6 +63,7 @@ UMD_CAPA = RigProfile(
             "ambient_pressure": ("ambient.pressure",),
             "blackbody_temperature": ("blackbody_temperature",),
             "spare_temperature": ("spare_temperature",),
+            "slug_temperature": ("slug_temperature",),
         }
     ),
 )

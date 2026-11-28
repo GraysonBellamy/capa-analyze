@@ -116,11 +116,75 @@ calibration's covariance (in 60 blocks of the record), combined with the
 cavity surfaces' term. These are the defaults for an `emissivity_slug`
 run.
 
+The rows come from one of three places: a slug run capa recorded
+(`--from-bundle`), the per-sample rows of an earlier extraction
+(`--from-extraction`), or an existing entry (`--from-entry`).
+
+### From a capa bundle
+
+capa's `slug_holds` experiment heats a copper slug, both faces painted, in
+the sample cup through five heater holds (slug about 100, 200, 300, 400 and
+500 °C). Each hold is an approach and then a steady hold, with the air purge
+on for 20 min at the last one and a cool-down at the end. The slug
+thermocouple (role `slug_temperature`) has its tip under the centre of the
+face, and each step is tagged `slug win=<name>`.
+
+```sh
+capa-analyze calibrate emissivity \
+    --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 --out slug_r1
+```
+
+- **Instruments.** The camera, mirror, rig and thermocouple entries are
+  those resolved for the run's date and camera, as for a run's temperature
+  (`--camera` and `--mirror` choose others). The recording's range block
+  must match the calibration's.
+- **Region.** The slug's face is found as a run's region is, on the variance
+  image of every 30th frame. The region is the pixels within 5 mm
+  (`--radius-mm`) of the thermocouple tip, by default the face's centre
+  (`--tip X,Y` in pixels). Any pixel whose rise from the cold baseline to the
+  hottest hold in the table differs by more than 1 % from the face's median
+  rise is left out, with every pixel within 3 row and column steps of it.
+  These are the plates that hold the thermocouple in. `region.png` shows the
+  region.
+- **Rows.** There is one row per thermocouple sample. The frames within half a
+  sample interval of it give the row's signal (their mean over the region) and
+  its standard error. Samples in the camera's shutter gaps (about 1.6 s every
+  5 min) have fewer than two frames and no signal. Frames with a saturated
+  pixel in the region are left out. On SLUG_r1, the signal steps across a gap
+  by 0.03 % of the signal (median), 0.11 % at most for nine gaps in ten.
+- **Thermocouples and air.** The slug and inner-wall thermocouples are
+  corrected as the walls are (NI 9214 entry, the run's timing mode). The air
+  and the mirror are at the room sensor's temperature, row by row, as a run
+  takes them. The humidity is the room sensor's median over the rows of the
+  table's windows, and the path is the rig's.
+- **Background.** The effective background is the fraction-table model that
+  runs use without a band table, taken at the slug's temperature, the inner
+  wall, and the mirror temperature through the open end. There is no cavity
+  surfaces' term in the 1 sigma.
+- **Windows.** Each row carries its method window and number. The table takes
+  the usable rows of the steady holds by default. `--windows` chooses others:
+  a name takes every window of that name (`hold`), and a name and number takes
+  one (`hold#3`). The command prints every window's median ε beside the holds,
+  so the approaches, purge and cool-down serve as checks.
+
+With `--out` it writes the following beside `emissivity_rows.csv`:
+
+- `windows.csv`;
+- the rows as `extract_emissivity.csv` and `.json`, which `--from-extraction`
+  reads back with their windows, so other windows need no second pass over
+  the frames;
+- every frame's region mean (`roi_frames.parquet`);
+- `region.png`;
+- `emissivity.png`, which shows ε against temperature by window, with the
+  curve in use.
+
+### From an earlier extraction or entry
+
 The MDH slug runs are TDMS and FLIR `.seq` recordings, which capa-analyze
-does not read, and the effective background comes from the lab's cavity
-model. So the command takes the per-sample rows of an earlier extraction (the
-lab's MDH_5 extraction is in its research code, `charts/capa/mdh5`), or an
-existing entry's rows:
+does not read, and their effective background comes from the lab's cavity
+model. For them, the command takes the per-sample rows of an earlier
+extraction (the lab's MDH_5 extraction is in its research code,
+`charts/capa/mdh5`), or an existing entry's rows:
 
 ```sh
 # The lab's MDH_5 extraction, with the October 2026 camera and mirror:

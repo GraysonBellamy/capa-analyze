@@ -37,7 +37,7 @@ import polars as pl
 
 from capa_analyze import __version__
 from capa_analyze.bundle import Run
-from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.core.errors import CapaAnalyzeError, MissingCapabilityError
 from capa_analyze.instrument import (
     BUILTIN,
     CameraEntry,
@@ -48,10 +48,16 @@ from capa_analyze.instrument import (
 )
 from capa_analyze.instrument.models import PLANCK_KEYS
 from capa_analyze.instrument.write import write_entry
+from capa_analyze.methods.radiometry import emissivity as em_lookup
+from capa_analyze.methods.roi.ellipse import ellipse_mask
 from capa_analyze.pipeline import calibration as cal
 from capa_analyze.pipeline import slug as slug_mod
+from capa_analyze.pipeline import slug_bundle
 from capa_analyze.pipeline.blackbody_runs import load_session, points_from_bundles, resolve_bundle
 from capa_analyze.pipeline.sources import open_ir
+from capa_analyze.plotting import slug as plot_slug
+from capa_analyze.plotting.figures import save as plot_save
+from capa_analyze.plotting.figures import style as plot_style
 
 Progress = Callable[[int, int, str], None]
 
@@ -607,12 +613,14 @@ class EmissivityOutcome:
         files: Output files written.
         entry: The registry entry written, if any.
         notes: Things the person should know.
+        facts: How a bundle's rows were made (empty for other sources).
     """
 
     extraction: slug_mod.SlugExtraction
     files: list[Path]
     entry: LoadedEntry | None = None
     notes: list[str] = field(default_factory=list)
+    facts: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         """Plain data for ``--json``."""
@@ -624,8 +632,13 @@ class EmissivityOutcome:
             "camera": x.camera.id,
             "mirror": x.mirror.id,
             "rho": x.mirror.rho,
+            "rh_percent": x.rh_percent,
+            "distance_m": x.distance_m,
             "eps_median_valid": float(np.median(x.eps[v])) if v.any() else None,
             "sigma_median_valid": float(np.median(x.sigma[v])) if v.any() else None,
+            "table_windows": list(x.windows),
+            "windows": slug_mod.window_summary(x),
+            "bundle": self.facts or None,
             "files": [str(f) for f in self.files],
             "entry": None
             if self.entry is None
@@ -648,10 +661,21 @@ def _mirror_with_rho(reg: Registry, rho: float) -> MirrorEntry:
     raise CapaAnalyzeError(f"no mirror entry in {reg.root} has rho {rho}")
 
 
+def _camera_and_mirror(
+    reg: Registry, camera_id: str | None, mirror_id: str | None
+) -> tuple[CameraEntry, MirrorEntry]:
+    camera = (reg.get(camera_id) if camera_id else _latest(reg, "camera")).entry
+    mirror = (reg.get(mirror_id) if mirror_id else _latest(reg, "mirror")).entry
+    if not isinstance(camera, CameraEntry) or not isinstance(mirror, MirrorEntry):
+        raise CapaAnalyzeError("--camera must name a camera entry and --mirror a mirror entry")
+    return camera, mirror
+
+
 def emissivity(
     *,
     production: Path | None = None,
     entry: str | None = None,
+    bundle: Path | None = None,
     registry: Path | None = None,
     camera_id: str | None = None,
     mirror_id: str | None = None,
@@ -662,41 +686,95 @@ def emissivity(
     entry_id: str | None = None,
     out_dir: Path | None = None,
     write: bool = False,
+    windows: tuple[str, ...] | None = None,
+    tip_px: tuple[float, float] | None = None,
+    radius_mm: float | None = None,
+    cache_dir: Path | None = None,
+    threads: int = 1,
+    progress: Progress | None = None,
+    cancelled: Callable[[], bool] | None = None,
 ) -> EmissivityOutcome:
     """Extract the paint emissivity with a camera and mirror entry.
 
     Args:
         production: Production's ``extract_emissivity.csv`` (every row; its
-            sibling ``extract_emissivity.json`` gives humidity and distance).
+            sibling ``extract_emissivity.json`` gives humidity and distance), or
+            the one a bundle extraction wrote.
         entry: Instead, an emissivity entry whose rows are re-extracted.
+        bundle: Instead, a slug run's bundle (``pipeline.slug_bundle``); its
+            camera and mirror are those resolved for its date unless given.
         registry: Where the camera and mirror entries are looked up and, with
             ``write``, the new entry goes (default the package's snapshot,
             read only).
-        camera_id: The camera entry (default the registry's latest).
-        mirror_id: The mirror entry (default the registry's latest).
-        rh_percent: Humidity of the slug run, %.
-        distance_m: Total path of the slug run, m.
-        measured_on: Date of the slug run (from ``entry`` by default).
+        camera_id: The camera entry (default the registry's latest, or the
+            run's for a bundle).
+        mirror_id: The mirror entry (default likewise).
+        rh_percent: Humidity of the slug run, % (a bundle's room sensor by default).
+        distance_m: Total path of the slug run, m (the rig's, for a bundle).
+        measured_on: Date of the slug run (from ``entry`` or the bundle by default).
         applies_from: First run date the new entry is for; default the later
             of tomorrow and the camera's and mirror's own ``applies_from``.
         entry_id: Id of the new entry.
-        out_dir: Write every row's emissivity, 1 sigma and validity here.
+        out_dir: Write every row's emissivity, 1 sigma and validity here (and,
+            for a bundle, its rows, frames, windows and figures).
         write: Add the entry to ``registry``.
+        windows: The windows whose rows go in the table (rows with window
+            labels only); default the steady holds.
+        tip_px: A bundle's thermocouple tip ``(x, y)``, pixels; default the face's centre.
+        radius_mm: Radius of a bundle's region around the tip, mm.
+        cache_dir: Folder for a bundle's frame index cache.
+        threads: Threads of a bundle's frame pass.
+        progress: Called as a bundle's frames are read.
+        cancelled: Polled between blocks of frames.
 
     Raises:
-        CapaAnalyzeError: Neither or both inputs, a missing date or setting.
+        CapaAnalyzeError: Not exactly one input, a missing date or setting.
         InstrumentError: The entry id exists.
     """
-    if (production is None) == (entry is None):
-        raise CapaAnalyzeError("give --from-extraction or --from-entry")
+    if sum(x is not None for x in (production, entry, bundle)) != 1:
+        raise CapaAnalyzeError("give one of --from-bundle, --from-extraction or --from-entry")
     reg = Registry(registry) if registry is not None else Registry.builtin()
-    cam_loaded = reg.get(camera_id) if camera_id else _latest(reg, "camera")
-    mirror_loaded = reg.get(mirror_id) if mirror_id else _latest(reg, "mirror")
-    camera, mirror = cam_loaded.entry, mirror_loaded.entry
-    if not isinstance(camera, CameraEntry) or not isinstance(mirror, MirrorEntry):
-        raise CapaAnalyzeError("--camera must name a camera entry and --mirror a mirror entry")
+    settings = slug_mod.SlugSettings(windows=windows) if windows else slug_mod.SlugSettings()
     notes: list[str] = []
-    if production is not None:
+    found: slug_bundle.BundleRows | None = None
+    if bundle is not None:
+        run = Run.open(bundle)
+        pins = {k: v for k, v in (("camera", camera_id), ("mirror", mirror_id)) if v}
+        defaults = slug_bundle.BundleSettings()
+        found = slug_bundle.rows_from_bundle(
+            run,
+            reg,
+            windows=settings.windows,
+            settings=slug_bundle.BundleSettings(
+                tip_px=tip_px,
+                radius_mm=radius_mm if radius_mm is not None else defaults.radius_mm,
+            ),
+            pins=pins or None,
+            cache_dir=cache_dir,
+            threads=threads,
+            progress=progress,
+            cancelled=cancelled,
+        )
+        rows = found.rows
+        camera, mirror = found.instruments.camera, found.instruments.mirror
+        rh: float | None = rh_percent if rh_percent is not None else found.rh_percent
+        dist: float | None = distance_m if distance_m is not None else found.distance_m
+        sample = run.manifest.sample
+        name = sample.id if sample is not None and sample.id else run.run_id
+        region = found.region.facts()
+        source = {
+            "bundle": run.run_id,
+            "seal_digest": run.identity.seal_digest or "",
+            "windows": ",".join(settings.windows),
+            "region": (
+                f"{region['radius_mm']} mm around the thermocouple tip at "
+                f"({region['tip_px'][0]}, {region['tip_px'][1]}) px, {region['pixels']} px"
+            ),
+        }
+        day = measured_on or run.clock.started_utc.date()
+        notes.extend(found.notes)
+    elif production is not None:
+        camera, mirror = _camera_and_mirror(reg, camera_id, mirror_id)
         rows = slug_mod.rows_from_production(production)
         meta_path = production.with_suffix(".json")
         meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {}
@@ -709,6 +787,7 @@ def emissivity(
         day = measured_on
     else:
         assert entry is not None
+        camera, mirror = _camera_and_mirror(reg, camera_id, mirror_id)
         loaded = reg.get(entry)
         em_entry = loaded.entry
         if not isinstance(em_entry, EmissivityEntry):
@@ -743,24 +822,38 @@ def emissivity(
         day = measured_on or em_entry.measured_on
     if rh is None or dist is None:
         raise CapaAnalyzeError("give the slug run's humidity (--rh) and path (--distance)")
-    x = slug_mod.extract(rows, camera, mirror, rh_percent=float(rh), distance_m=float(dist))
+    x = slug_mod.extract(
+        rows, camera, mirror, rh_percent=float(rh), distance_m=float(dist), settings=settings
+    )
+    if rows.window is not None and not x.valid.any():
+        notes.append(
+            f"No row of the {', '.join(settings.windows)} windows is usable; the table is empty."
+        )
     files: list[Path] = []
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / "emissivity_rows.csv"
-        pl.DataFrame(
-            {
-                "t_s": rows.t_s,
-                "T_tc_K": rows.t_tc_k,
-                "eps": x.eps,
-                "eps_1sigma": x.sigma,
-                "eps_1sigma_radiometric": x.sigma_radiometric,
-                "tau_half_path": x.tau_half,
-                "valid": x.valid,
-            }
-        ).write_csv(path)
+        columns: dict[str, Any] = {
+            "t_s": rows.t_s,
+            "T_tc_K": rows.t_tc_k,
+            "eps": x.eps,
+            "eps_1sigma": x.sigma,
+            "eps_1sigma_radiometric": x.sigma_radiometric,
+            "tau_half_path": x.tau_half,
+            "valid": x.valid,
+        }
+        if rows.window is not None:
+            columns.update({"usable": x.usable, "window": rows.window, "window_n": rows.window_n})
+        pl.DataFrame(columns).write_csv(path)
         files.append(path)
-    outcome = EmissivityOutcome(x, files, notes=notes)
+        if rows.window is not None:
+            path = out_dir / "windows.csv"
+            pl.DataFrame(slug_mod.window_summary(x)).write_csv(path)
+            files.append(path)
+        if found is not None:
+            files.extend(_bundle_outputs(out_dir, found, x, notes))
+    facts = found.facts if found is not None else {}
+    outcome = EmissivityOutcome(x, files, notes=notes, facts=facts)
     if not write:
         return outcome
     if registry is None:
@@ -771,6 +864,7 @@ def emissivity(
     )
     base = name if name.startswith("paint") else f"paint_{name}"
     new_id = entry_id or f"emissivity/{base}_{camera.measured_on.isoformat()}"
+    taken = f", the {', '.join(x.windows)} windows" if x.windows else ""
     data = slug_mod.entry_data(
         x,
         entry_id=new_id,
@@ -779,8 +873,8 @@ def emissivity(
         applies_from=applies.isoformat(),
         description=(
             f"Paint emissivity extracted with {camera.id} and {mirror.id} (rho {mirror.rho:.6g}) "
-            f"from {rows.source}; {int(x.valid.sum())} valid rows. Written by capa-analyze "
-            f"{__version__}."
+            f"from {rows.source}{taken}; {int(x.valid.sum())} valid rows. Written by "
+            f"capa-analyze {__version__}."
         ),
         source=source,
     )
@@ -795,7 +889,103 @@ def emissivity(
         f"Runs from {applies.isoformat()} resolve to {written.id}"
         + (": consistent." if not problems else f"; still inconsistent: {' '.join(problems)}")
     )
-    return EmissivityOutcome(x, files, written, notes)
+    return EmissivityOutcome(x, files, written, notes, facts)
+
+
+def _bundle_outputs(
+    out_dir: Path,
+    found: slug_bundle.BundleRows,
+    x: slug_mod.SlugExtraction,
+    notes: list[str],
+) -> list[Path]:
+    """A bundle's rows (readable by ``--from-extraction``), frames and figures."""
+    rows = found.rows
+    files: list[Path] = []
+    path = out_dir / "extract_emissivity.csv"
+    pl.DataFrame(
+        {
+            "t_s": rows.t_s,
+            "T_tc_K": rows.t_tc_k,
+            "s_tot": rows.s_tot,
+            "s_tot_sem": rows.s_tot_sem,
+            "T_amb_eff_K": rows.t_amb_eff_k,
+            "T_atm_K": rows.t_atm_k,
+            "T_mirror_K": rows.t_mirror_k,
+            "window": rows.window,
+            "window_n": rows.window_n,
+            "frames": found.row_frames,
+            "T_wall_K": found.t_wall_k,
+        }
+    ).write_csv(path)
+    files.append(path)
+    path = out_dir / "extract_emissivity.json"
+    meta = {
+        "rh_percent": found.rh_percent,
+        "distance_m": found.distance_m,
+        "written_by": f"capa-analyze {__version__} calibrate emissivity --from-bundle",
+        **found.facts,
+    }
+    path.write_text(json.dumps(meta, indent=2, default=str) + "\n", encoding="utf-8")
+    files.append(path)
+    path = out_dir / "roi_frames.parquet"
+    found.frames.write_parquet(path)
+    files.append(path)
+    try:
+        files.extend(_bundle_figures(out_dir, found, x))
+    except MissingCapabilityError as exc:
+        notes.append(f"No figures: {exc}")
+    return files
+
+
+def _bundle_figures(
+    out_dir: Path, found: slug_bundle.BundleRows, x: slug_mod.SlugExtraction
+) -> list[Path]:
+    reg = found.region
+    rows = found.rows
+    run_id = rows.source
+    facts = reg.facts()
+    face = ellipse_mask(reg.mask.shape, reg.face)
+    paint = found.instruments.paint_rows
+    floor = found.instruments.rig.optical_path.t_amb_k_default + 55.0
+    curve, _ = em_lookup.build_curve(paint.t_tc_k, paint.eps, floor)
+    in_use = found.instruments.loaded("emissivity").id
+    meta = {"Title": run_id, "Subject": "Paint emissivity extraction"}
+    files: list[Path] = []
+    with plot_style():
+        fig = plot_slug.region_figure(
+            reg.hot,
+            reg.cold,
+            face,
+            reg.mask,
+            reg.excluded,
+            reg.tip,
+            reg.radius_px,
+            title=(
+                f"{run_id}: region {facts['radius_mm']:.1f} mm ({reg.radius_px:.1f} px) around "
+                f"the thermocouple tip at ({reg.tip[0]:.1f}, {reg.tip[1]:.1f}) px, "
+                f"{facts['pixels']} px; hatched: left out (rise more than "
+                f"{100 * found.facts['uniform_tolerance']:.0f} % off the face's median, "
+                f"{found.facts['exclude_margin_px']} px margin)"
+            ),
+            hot_label=f"{reg.hot_window} (vs {reg.cold_window})",
+        )
+        files.append(plot_save(fig, out_dir / "region.png", meta))
+        assert rows.window is not None and rows.window_n is not None
+        fig = plot_slug.emissivity_figure(
+            rows.t_tc_k,
+            x.eps,
+            rows.window,
+            rows.window_n,
+            x.usable,
+            x.valid,
+            title=(
+                f"{run_id} with {x.camera.id} and {x.mirror.id}; table: "
+                f"{', '.join(x.windows)} ({int(x.valid.sum())} rows)"
+            ),
+            reference=(curve.t_k, curve.eps, f"{in_use} (in use)"),
+        )
+        files.append(plot_save(fig, out_dir / "emissivity.png", meta))
+    return files
 
 
 def vars_of_rows(rows: slug_mod.SlugRows) -> dict[str, Any]:
