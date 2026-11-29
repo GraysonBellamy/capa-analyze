@@ -23,10 +23,13 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export.specimens_excel import export_specimens
 from capa_analyze.specimens import Specimen, SpecimenDatabase
 from capa_analyze.specimens.entries import (
+    QUANTITY_UNITS,
     ConditioningEntry,
+    EntryBase,
     MeasurementEntry,
     MountedEntry,
     NoteEntry,
+    balance_resolution,
 )
 from capa_analyze.specimens.importers import ImportReport, import_registry, import_samples_workbook
 
@@ -59,6 +62,7 @@ class MeasurementInput:
 
     def entry(self, specimen: str) -> MeasurementEntry:
         """The measurement entry for one specimen."""
+        unit = self.unit or QUANTITY_UNITS.get(self.quantity, "")
         return MeasurementEntry.model_validate(
             {
                 "specimen": specimen,
@@ -67,6 +71,7 @@ class MeasurementInput:
                 "readings": self.readings,
                 "at": self.at,
                 "instrument": self.instrument,
+                "resolution": balance_resolution(self.instrument, unit),
                 "phase": self.phase,
                 "note": self.note,
                 "unit": self.unit,
@@ -167,15 +172,22 @@ class SpecimensModel(QObject):
         self.specimensChanged.emit()
         return written.id
 
-    def log_session(
+    def _add_all(self, entries: Sequence[EntryBase]) -> int:
+        """Write entries already checked, then report the change once."""
+        db = self._require()
+        for entry in entries:
+            db.add(entry)
+        self.specimensChanged.emit()
+        return len(entries)
+
+    def log_measurements(
         self, value: MeasurementInput, readings: Sequence[tuple[str, tuple[float, ...]]]
     ) -> int:
-        """Log the same kind of measurement for several specimens (a weighing session).
+        """Log the same kind of measurement for several specimens.
 
         Returns:
             Entries written.
         """
-        db = self._require()
         entries = [
             MeasurementInput(
                 value.quantity,
@@ -189,26 +201,33 @@ class SpecimensModel(QObject):
             ).entry(specimen)
             for specimen, r in readings
         ]
-        for entry in entries:
-            db.add(entry)
-        self.specimensChanged.emit()
-        return len(entries)
+        return self._add_all(entries)
 
-    def log_conditioning(self, specimen: str, fields: dict[str, Any]) -> str:
-        """Log a drying or conditioning step."""
-        entry = ConditioningEntry.model_validate(
-            {"specimen": specimen, "by": user_name(), **fields}
+    def log_conditioning(self, specimens: Sequence[str], fields: dict[str, Any]) -> int:
+        """Log one drying or conditioning step for each specimen.
+
+        Returns:
+            Entries written.
+        """
+        return self._add_all(
+            [
+                ConditioningEntry.model_validate({"specimen": s, "by": user_name(), **fields})
+                for s in specimens
+            ]
         )
-        written = self._require().add(entry)
-        self.specimensChanged.emit()
-        return written.id
 
-    def log_mounting(self, specimen: str, fields: dict[str, Any]) -> str:
-        """Log the mounting (foil, adhesive, paint)."""
-        entry = MountedEntry.model_validate({"specimen": specimen, "by": user_name(), **fields})
-        written = self._require().add(entry)
-        self.specimensChanged.emit()
-        return written.id
+    def log_mounting(self, rows: Sequence[tuple[str, dict[str, Any]]]) -> int:
+        """Log the mounting (foil, adhesive, paint) of each specimen.
+
+        Returns:
+            Entries written.
+        """
+        return self._add_all(
+            [
+                MountedEntry.model_validate({"specimen": s, "by": user_name(), **fields})
+                for s, fields in rows
+            ]
+        )
 
     def add_note(self, specimen: str, text: str, at: date | None = None) -> str:
         """Add a note."""

@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import (
@@ -47,6 +49,16 @@ QUANTITY_UNITS: Final[dict[str, str]] = {
 }
 """The unit each known quantity is recorded in. Other quantities name their own."""
 
+BALANCES: Final[dict[str, tuple[str, float]]] = {
+    "analytical": ("Semi-micro balance (0.01 mg)", 0.00001),
+    "high_capacity": ("Precision balance (10 mg)", 0.01),
+}
+"""The lab's balances, by the name an entry stores: the name shown to people, and
+the smallest step the balance reads, g."""
+
+INCH_UNITS: Final = frozenset({"in", "inch", "inches", '"'})
+"""Ways of writing inches. A length read in inches is stored in millimetres."""
+
 Phase = Literal["preparation", "before_test", "after_test"]
 """When in the specimen's life a measurement was made."""
 
@@ -54,6 +66,28 @@ ConditioningMethod = Literal["oven", "vacuum_oven", "desiccator", "room", "other
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _PHOTO_FILE = re.compile(r"^files/[0-9a-f]{64}(\.[a-z0-9]{1,10})?$")
+
+
+def is_inches(unit: str) -> bool:
+    """Whether the unit is inches, however it is written."""
+    return unit.strip().lower() in INCH_UNITS
+
+
+def inches_to_mm(readings: Iterable[float]) -> tuple[float, ...]:
+    """Readings in inches as millimetres: 25.4 exactly, worked in decimal."""
+    return tuple(float(Decimal(repr(float(r))) * Decimal("25.4")) for r in readings)
+
+
+def instrument_name(instrument: str) -> str:
+    """The name to show for an entry's instrument: a lab balance by kind and resolution."""
+    known = BALANCES.get(instrument)
+    return instrument if known is None else known[0]
+
+
+def balance_resolution(instrument: str | None, unit: str) -> float | None:
+    """The smallest step, g, a lab balance reads; None for anything else."""
+    known = BALANCES.get(instrument or "")
+    return None if known is None or unit != "g" else known[1]
 
 
 def entry_id_for(moment: datetime, suffix: str) -> str:

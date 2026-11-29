@@ -1,5 +1,5 @@
-"""Forms for the specimen database: a measurement, a weighing session, a new specimen,
-a conditioning step.
+"""Forms for the specimen database: a measurement of one or several specimens, a new
+specimen, a conditioning step, a mounting.
 
 Each dialog returns plain values (``result_value``) for the view-model; it
 writes nothing itself.
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QSpinBox,
@@ -31,6 +32,7 @@ from capa_analyze.gui import colours
 from capa_analyze.gui.numbers import describe_readings, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 from capa_analyze.specimens import QUANTITY_UNITS
+from capa_analyze.specimens.entries import BALANCES, inches_to_mm, is_inches
 
 # Each list: the name on screen and the name stored in the database.
 QUANTITIES = (
@@ -53,11 +55,17 @@ ITEMS = (
 )
 INSTRUMENTS = (
     ("", ""),
-    ("Analytical balance", "analytical"),
-    ("High-capacity balance", "high_capacity"),
+    *((shown, code) for code, (shown, _step) in BALANCES.items()),
     ("Caliper", "caliper"),
     ("Micrometer", "micrometer"),
 )
+INSTRUMENTS_FOR = {
+    "mass": tuple(BALANCES),
+    "diameter": ("caliper", "micrometer"),
+    "thickness": ("caliper", "micrometer"),
+    "moisture_content": (),
+}
+"""The listed instruments that measure each quantity; a quantity typed in offers all."""
 PHASES = (
     ("preparation", "preparation"),
     ("before test", "before_test"),
@@ -108,24 +116,51 @@ def _buttons(dialog: QDialog, do: str) -> QDialogButtonBox:
     return box
 
 
+def _who(specimens: list[str]) -> str:
+    """The one specimen's id, or how many specimens."""
+    return specimens[0] if len(specimens) == 1 else f"{len(specimens)} specimens"
+
+
+def _listed(specimens: list[str]) -> QLabel:
+    """The specimens a form applies to, by id."""
+    label = QLabel(", ".join(specimens))
+    label.setWordWrap(True)
+    return label
+
+
 def _understood(text: str, unit: str = "") -> str:
     """What typed readings are read as, or why they cannot be read."""
     if not text.strip():
         return ""
     try:
-        return describe_readings(parse_readings(text), unit)
+        readings = parse_readings(text)
     except ValueError as exc:
         return str(exc)
+    said = describe_readings(readings, unit)
+    if is_inches(unit):
+        mm = inches_to_mm(readings)
+        mean = "" if len(mm) == 1 else "mean "
+        said += f" → saved as {mean}{sum(mm) / len(mm):.6g} mm"
+    return said
 
 
 class _CommonFields:
     """Quantity, item, instrument, phase, date and note: shared by two forms."""
 
-    def build(self, form: QFormLayout) -> None:
+    def build(self, form: QFormLayout, length_unit: str = "mm") -> None:
         self.quantity = _editable(QUANTITIES)
         self.quantity.setToolTip("Choose one, or type another quantity and give its unit")
         self.unit = QLineEdit()
         self.unit.setToolTip("The unit of a quantity typed in; the listed ones have their own")
+        self.length_unit = QComboBox()
+        self.length_unit.addItems(["mm", "in"])
+        self.length_unit.setCurrentText(length_unit)
+        self.length_unit.setToolTip("The unit your readings are in. Inches are saved as mm.")
+        units = QWidget()
+        unit_row = QHBoxLayout(units)
+        unit_row.setContentsMargins(0, 0, 0, 0)
+        unit_row.addWidget(self.unit)
+        unit_row.addWidget(self.length_unit)
         self.item = _editable(ITEMS)
         self.instrument = _editable(INSTRUMENTS)
         self.phase = QComboBox()
@@ -134,7 +169,7 @@ class _CommonFields:
         self.when = _today()
         self.note = QLineEdit()
         form.addRow("Quantity", self.quantity)
-        form.addRow("Unit", self.unit)
+        form.addRow("Unit", units)
         form.addRow("Item", self.item)
         form.addRow("Instrument", self.instrument)
         form.addRow("Phase", self.phase)
@@ -142,11 +177,14 @@ class _CommonFields:
         form.addRow("Note", self.note)
         self.quantity.currentTextChanged.connect(lambda _t: self._unit_changed())
         self.unit.textChanged.connect(lambda _t: self.unit_shown())
+        self.length_unit.currentTextChanged.connect(lambda _t: self.unit_shown())
         self._unit_changed()
 
     def unit_of(self) -> str:
-        """The unit of the quantity chosen or typed in, or "" when none is given yet."""
+        """The unit the readings are typed in, or "" when none is given yet."""
         known = QUANTITY_UNITS.get(stored(self.quantity))
+        if known == "mm":
+            return self.length_unit.currentText()
         return known if known is not None else self.unit.text().strip()
 
     def _unit_changed(self) -> None:
@@ -157,13 +195,35 @@ class _CommonFields:
             self.unit.setText(known)
         elif was_known:
             self.unit.clear()  # a quantity typed in: its unit is asked for
+        self.length_unit.setVisible(known == "mm")
+        self.unit.setVisible(known != "mm")
+        self._offer_instruments()
         self.unit_shown()
+
+    def _offer_instruments(self) -> None:
+        """List the instruments that measure the quantity; drop a listed one that cannot."""
+        codes = INSTRUMENTS_FOR.get(stored(self.quantity))
+        offered = [(s, c) for s, c in INSTRUMENTS if codes is None or not c or c in codes]
+        box = self.instrument
+        if [box.itemData(i) for i in range(box.count())] == [c for _, c in offered]:
+            return
+        chosen = box.currentText().strip()
+        if chosen in {s for s, _ in INSTRUMENTS} - {s for s, _ in offered}:
+            chosen = ""  # one typed in is kept
+        box.clear()
+        for shown, code in offered:
+            box.addItem(shown, code)
+        box.setCurrentText(chosen)
 
     def unit_shown(self) -> None:
         """The forms show the unit beside the readings; each says how."""
 
+    def as_stored(self, readings: tuple[float, ...]) -> tuple[float, ...]:
+        """Typed readings in the unit they are stored in: inches become mm."""
+        return inches_to_mm(readings) if is_inches(self.unit_of()) else readings
+
     def common(self, readings: tuple[float, ...]) -> MeasurementInput:
-        """The fields as a measurement.
+        """The fields as a measurement of the typed readings.
 
         Raises:
             ValueError: A quantity typed in has no unit.
@@ -175,23 +235,29 @@ class _CommonFields:
         return MeasurementInput(
             quantity=quantity,
             item=stored(self.item),
-            readings=readings,
+            readings=self.as_stored(readings),
             at=self.when.date().toPython(),  # type: ignore[arg-type]
             instrument=stored(self.instrument) or None,
             phase=self.phase.currentData(),
             note=self.note.text().strip() or None,
-            unit=unit,
+            unit="mm" if is_inches(unit) else unit,
         )
 
 
 class MeasurementDialog(QDialog, _CommonFields):
     """One measurement of one specimen; repeats are several readings."""
 
-    def __init__(self, specimen: str, parent: QWidget | None = None, title: str = "") -> None:
+    def __init__(
+        self,
+        specimen: str,
+        parent: QWidget | None = None,
+        title: str = "",
+        length_unit: str = "mm",
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title or f"Log a measurement of {specimen}")
         form = QFormLayout()
-        self.build(form)
+        self.build(form, length_unit)
         self.readings = QLineEdit()
         self.readings.setPlaceholderText("17.47692  (repeats separated by spaces)")
         form.insertRow(2, "Readings", self.readings)
@@ -233,14 +299,16 @@ class MeasurementDialog(QDialog, _CommonFields):
         super().accept()
 
 
-class WeighingSessionDialog(QDialog, _CommonFields):
+class MeasurementsDialog(QDialog, _CommonFields):
     """The same measurement for several specimens, row by row (a rack of discs)."""
 
-    def __init__(self, specimens: list[str], parent: QWidget | None = None) -> None:
+    def __init__(
+        self, specimens: list[str], parent: QWidget | None = None, length_unit: str = "mm"
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Weighing session")
+        self.setWindowTitle(f"Log a measurement of {_who(specimens)}")
         form = QFormLayout()
-        self.build(form)
+        self.build(form, length_unit)
         self.table = QTableWidget(len(specimens), 3)
         self.table.setHorizontalHeaderLabels(["Specimen", "Readings (blank: skip)", "Read as"])
         for row, sid in enumerate(specimens):
@@ -258,8 +326,8 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         layout.addLayout(form)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.error)
-        layout.addWidget(_buttons(self, "Log weighings"))
-        self.resize(640, 600)
+        layout.addWidget(_buttons(self, "Log measurements"))
+        self.resize(760, 600)
         self.result_value: tuple[MeasurementInput, list[tuple[str, tuple[float, ...]]]] | None = (
             None
         )
@@ -279,6 +347,10 @@ class WeighingSessionDialog(QDialog, _CommonFields):
         unit = self.unit_of()
         title = f"Readings, {unit} (blank: skip)" if unit else "Readings (blank: skip)"
         self.table.setHorizontalHeaderLabels(["Specimen", title, "Read as"])
+        for row in range(self.table.rowCount()):
+            typed, shown = self.table.item(row, 1), self.table.item(row, 2)
+            if typed is not None and shown is not None:
+                shown.setText(_understood(typed.text(), unit))
 
     def accept(self) -> None:
         """Collect the filled rows."""
@@ -288,7 +360,8 @@ class WeighingSessionDialog(QDialog, _CommonFields):
                 sid_item, value_item = self.table.item(row, 0), self.table.item(row, 1)
                 text = "" if value_item is None else value_item.text().strip()
                 if text and sid_item is not None:
-                    rows.append((sid_item.text().strip(), parse_readings(text)))
+                    readings = self.as_stored(parse_readings(text))
+                    rows.append((sid_item.text().strip(), readings))
         except ValueError as exc:
             self.error.setText(f"Row {row + 1}: {exc}")
             return
@@ -358,12 +431,14 @@ class RegisterDialog(QDialog):
 
 
 class ConditioningDialog(QDialog):
-    """A drying or conditioning step."""
+    """A drying or conditioning step, the same for every specimen it is logged for."""
 
-    def __init__(self, specimen: str, parent: QWidget | None = None) -> None:
+    def __init__(self, specimens: list[str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Log conditioning of {specimen}")
+        self.setWindowTitle(f"Log conditioning of {_who(specimens)}")
         form = QFormLayout()
+        if len(specimens) > 1:
+            form.addRow("Specimens", _listed(specimens))
         self.method = QComboBox()
         for label, code in METHODS:
             self.method.addItem(label, code)
@@ -399,12 +474,26 @@ class ConditioningDialog(QDialog):
 
 
 class MountingDialog(QDialog):
-    """Mounting: foil number, adhesive, paint, retainer, insulation."""
+    """Mounting: foil number, adhesive, paint, retainer, insulation.
 
-    def __init__(self, specimen: str, parent: QWidget | None = None) -> None:
+    Several specimens share everything but the foil number, which each has in
+    its own row.
+    """
+
+    def __init__(self, specimens: list[str], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Log mounting of {specimen}")
+        self.setWindowTitle(f"Log mounting of {_who(specimens)}")
+        self.specimens = specimens
+        several = len(specimens) > 1
         form = QFormLayout()
+        self.foils = QTableWidget(len(specimens), 2)
+        self.foils.setHorizontalHeaderLabels(["Specimen", "Foil number (blank: none)"])
+        for row, sid in enumerate(specimens):
+            shown = QTableWidgetItem(sid)
+            shown.setFlags(shown.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.foils.setItem(row, 0, shown)
+            self.foils.setItem(row, 1, QTableWidgetItem(""))
+        self.foils.horizontalHeader().setStretchLastSection(True)
         self.foil = QSpinBox()
         self.foil.setRange(0, 100000)
         self.foil.setSpecialValueText("—")
@@ -414,27 +503,55 @@ class MountingDialog(QDialog):
         self.insulation = QLineEdit()
         self.when = _today()
         self.note = QLineEdit()
-        form.addRow("Foil number", self.foil)
+        if not several:
+            form.addRow("Foil number", self.foil)
         form.addRow("Adhesive", self.adhesive)
         form.addRow("Paint", self.paint)
         form.addRow("Retainer", self.retainer)
         form.addRow("Insulation", self.insulation)
         form.addRow("Date", self.when)
         form.addRow("Note", self.note)
+        self.error = QLabel("")
+        self.error.setStyleSheet(colours.error_style())
         layout = QVBoxLayout(self)
         layout.addLayout(form)
+        if several:
+            layout.addWidget(self.foils, 1)
+            self.resize(480, 520)
+        layout.addWidget(self.error)
         layout.addWidget(_buttons(self, "Log mounting"))
-        self.result_value: dict[str, Any] | None = None
+        self.result_value: list[tuple[str, dict[str, Any]]] | None = None
+
+    def _foil_numbers(self) -> list[int | None]:
+        """Each specimen's foil number, in order.
+
+        Raises:
+            ValueError: A row holds something other than a whole number.
+        """
+        if len(self.specimens) == 1:
+            return [self.foil.value() or None]
+        numbers: list[int | None] = []
+        for row, sid in enumerate(self.specimens):
+            item = self.foils.item(row, 1)
+            text = "" if item is None else item.text().strip()
+            if text and not text.isdecimal():
+                raise ValueError(f"{sid}: the foil number must be a whole number.")
+            numbers.append(int(text) if text else None)
+        return numbers
 
     def accept(self) -> None:
-        """Collect the fields."""
+        """Collect the fields, one set per specimen."""
         when: date = self.when.date().toPython()  # type: ignore[assignment]
+        try:
+            numbers = self._foil_numbers()
+        except ValueError as exc:
+            self.error.setText(str(exc))
+            return
 
         def text(edit: QLineEdit) -> str | None:
             return edit.text().strip() or None
 
-        self.result_value = {
-            "foil_number": self.foil.value() or None,
+        shared = {
             "adhesive": text(self.adhesive),
             "paint": text(self.paint),
             "retainer": text(self.retainer),
@@ -442,4 +559,8 @@ class MountingDialog(QDialog):
             "at": when,
             "note": text(self.note),
         }
+        self.result_value = [
+            (sid, {"foil_number": number, **shared})
+            for sid, number in zip(self.specimens, numbers, strict=True)
+        ]
         super().accept()

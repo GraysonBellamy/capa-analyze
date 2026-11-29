@@ -86,6 +86,7 @@ result.
 | Preference | What it does | Default |
 |---|---|---|
 | `specimen_database` | The specimen database used when the project names none. | Set by `capa-analyze specimens use` or by **Open database…** on the Specimens tab. |
+| `length_unit` | The unit, `mm` or `in`, the Specimens tab offers for a diameter or thickness. Lengths are stored in mm either way. | `mm`, then the one last used. |
 | `ir_threads` | Threads one IR job uses. Results do not depend on it. | Half the processors, at most 4. |
 | `process_jobs` | Runs CAPA Analyzer processes at once when several wait. Results do not depend on it. | Remembered from the last time CAPA Analyzer asked. |
 

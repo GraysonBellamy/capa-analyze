@@ -30,11 +30,20 @@ lists every item and kind of entry.
    **Open database…** and pick the lab's folder. It then stays your default.
 2. For a new specimen, choose **Register specimen…**.
 3. Select the specimen in the list, choose **Log measurement…**, and pick the
-   quantity, the item and the phase. Type the readings with a point for
+   quantity (mass, diameter, thickness or moisture content), the item and the
+   phase. Type the readings with a point for
    decimals and a space between repeat readings; the form shows what it read,
-   with the unit, before anything is saved. For a quantity not in the list,
-   type its name and give its unit.
-4. To weigh several specimens at once, choose **Weighing session…**.
+   with the unit, before anything is saved. A diameter or thickness can be
+   typed in mm or in inches: choose the one beside **Unit**. Inches are saved
+   as millimetres (25.4 mm to the inch), and the form remembers your choice.
+   **Instrument** lists the balances for a mass, and the caliper and micrometer
+   for a diameter or thickness. For
+   a quantity not in the list, type its name and give its unit.
+4. To log for several specimens at once, select them in the list (Ctrl-click or
+   Shift-click; Ctrl+A takes all that the filter shows) and choose the same
+   button. **Log measurement…** gives one row of readings per specimen; a blank
+   row is skipped. **Log conditioning…** logs the same step for each, and
+   **Log mounting…** takes a foil number for each.
 5. To fix a wrong entry, select it in the history and choose
    **Correct selected entry…**. The old entry stays, struck through, and no
    longer counts.
@@ -46,6 +55,12 @@ capa-analyze specimens log RO-70 mass 17.47692 --phase preparation --instrument 
 capa-analyze specimens log RO-70 diameter 69.05 69.12 69.10 --phase preparation --instrument caliper
 capa-analyze specimens show RO-70
 ```
+
+`--instrument` takes `analytical` for the semi-micro balance (0.01 mg) and
+`high_capacity` for the precision balance (10 mg); see
+[balances](../reference/specimen-database.md#balances).
+
+For a caliper that reads inches, add `--unit in`; the entry is stored in mm.
 
 `specimens show` prints the specimen's history and the dry mass and diameter
 that processing will use, with the entries they came from. Registering a new

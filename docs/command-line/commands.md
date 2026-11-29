@@ -769,8 +769,8 @@ capa-analyze specimens log [OPTIONS] SPECIMEN QUANTITY READINGS...
 | `QUANTITY` | mass, diameter, thickness or moisture_content. Required. |
 | `READINGS...` | One or more readings. Required. |
 | `--item` | What was measured. Default: `wood`. |
-| `--instrument` | Balance or caliper used. |
-| `--unit` | Unit of the readings: needed for a quantity other than mass (g), diameter and thickness (mm) and moisture_content (%). |
+| `--instrument` | Balance or caliper used: analytical (semi-micro balance, 0.01 mg), high_capacity (precision balance, 10 mg), caliper or micrometer. |
+| `--unit` | Unit of the readings: needed for a quantity other than mass (g), diameter and thickness (mm) and moisture_content (%). Lengths read in inches (in) are stored in mm. |
 | `--phase` | When it was measured: preparation, before_test, after_test. |
 | `--on` | Date measured, YYYY-MM-DD (default: today). |
 | `--note` | A note. |

@@ -261,6 +261,8 @@ def test_specimens_commands(tmp_path: Path) -> None:
             "2026-10-28",
         ]
     )
+    inches = ["specimens", "log", "RO-70", "thickness", "0.275", "--unit", "in", "--db", str(db)]
+    assert "saved as 6.985 mm" in _ok(inches)
     listed = json.loads(_ok(["specimens", "list", "--db", str(db), "--json"]))
     assert listed[0]["id"] == "RO-70" and listed[0]["dry_mass_g"] == 17.47692
     assert abs(listed[0]["diameter_mm"] - 69.05) < 1e-12

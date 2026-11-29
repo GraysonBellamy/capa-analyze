@@ -15,7 +15,14 @@ from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError, SpecimenError
 from capa_analyze.export.specimens_excel import export_specimens
 from capa_analyze.specimens import SpecimenDatabase
-from capa_analyze.specimens.entries import QUANTITY_UNITS, MeasurementEntry
+from capa_analyze.specimens.entries import (
+    QUANTITY_UNITS,
+    MeasurementEntry,
+    balance_resolution,
+    inches_to_mm,
+    instrument_name,
+    is_inches,
+)
 from capa_analyze.specimens.importers import import_registry, import_samples_workbook
 
 specimens_app = typer.Typer(
@@ -270,6 +277,8 @@ def show(
         if what == "measurement":
             readings = ", ".join(str(r) for r in h["readings"])
             what = f"{h['quantity']} of {h['item']}: {readings} {h['unit']}"
+            if h["instrument"]:
+                what += f", {instrument_name(h['instrument'])}"
         typer.echo(f" {mark} {h.get('at') or '—'!s:<26} {what}  {h.get('note') or ''}")
 
 
@@ -280,14 +289,20 @@ def log(
     readings: Annotated[list[float], typer.Argument(help="One or more readings.")],
     item: Annotated[str, typer.Option("--item", help="What was measured.")] = "wood",
     instrument: Annotated[
-        str | None, typer.Option("--instrument", help="Balance or caliper used.")
+        str | None,
+        typer.Option(
+            "--instrument",
+            help="Balance or caliper used: analytical (semi-micro balance, 0.01 mg), "
+            "high_capacity (precision balance, 10 mg), caliper or micrometer.",
+        ),
     ] = None,
     unit: Annotated[
         str | None,
         typer.Option(
             "--unit",
             help="Unit of the readings: needed for a quantity other than mass (g), diameter "
-            "and thickness (mm) and moisture_content (%).",
+            "and thickness (mm) and moisture_content (%). Lengths read in inches (in) are "
+            "stored in mm.",
         ),
     ] = None,
     phase: Annotated[
@@ -317,13 +332,20 @@ def log(
                 "give its unit with --unit."
             )
         database = _db(db)
+        values = tuple(readings)
+        converted = is_inches(unit or "") and QUANTITY_UNITS.get(quantity, "mm") == "mm"
+        if converted:
+            values, unit = inches_to_mm(values), "mm"
         entry = MeasurementEntry.model_validate(
             {
                 "specimen": specimen,
                 "quantity": quantity,
                 "item": item,
-                "readings": tuple(readings),
+                "readings": values,
                 "instrument": instrument,
+                "resolution": balance_resolution(
+                    instrument, unit or QUANTITY_UNITS.get(quantity, "")
+                ),
                 "unit": unit or "",
                 "phase": phase,
                 "at": common.read_date(on) if on else date.today(),
@@ -335,6 +357,8 @@ def log(
     except (CapaAnalyzeError, OSError, ValueError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"Logged {quantity} of {item} for {specimen} ({written.id})")
+    if converted:
+        typer.echo(f"Read in inches; saved as {', '.join(f'{v:g}' for v in values)} mm.")
 
 
 @specimens_app.command("export")

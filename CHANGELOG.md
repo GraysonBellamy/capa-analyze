@@ -41,7 +41,10 @@ The first version.
   with who made them and when.
 - **Specimens.** A lab-wide specimen database of weighings, caliper readings,
   conditioning, mounting and tests, with importers for a specimen registry
-  (`.toml`) and a samples workbook (`.xlsx`).
+  (`.toml`) and a samples workbook (`.xlsx`). In CAPA Analyzer, measurements,
+  conditioning and mounting are logged for one specimen or several at once.
+  Lengths read in inches are stored in millimetres, and a balance is shown with
+  its resolution.
 - **Groups.** Replicate groups by material, flux, oxygen and thickness, runs
   left out or put back, the group average with its standard error, and
   `batch` to process and average a project.
