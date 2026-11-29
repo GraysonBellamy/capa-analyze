@@ -13,16 +13,19 @@ umd_capa/
 ├── camera/E40_49033158/2026-10_blackbody.toml   response fit, covariance, factory block
 ├── mirror/2026-10-12.toml                       rho 0.9783, sigma 0.002
 ├── emissivity/paint_mdh5.toml + .csv            MDH_5 copper-slug extraction rows (runs before 2026-11-09)
-├── emissivity/paint_slug_r1.toml + .csv         SLUG_r1 copper-slug extraction rows (runs from 2026-11-09)
+├── emissivity/paint_slug_r1_bands.toml + .csv   SLUG_r1 rows, background from its bands (runs from 2026-11-09)
+├── emissivity/paint_slug_r1.toml + .csv         SLUG_r1 rows, fraction-table background (used only when pinned)
 ├── thermocouples/ni9214.toml                    cold-junction error, high-speed offsets
 ├── rig.toml                                     optical path, segmentation imager, fraction table
 └── timeline.toml                                dated apparatus facts
 ```
 
 The snapshot is written by `tools/registry/build_umd_capa.py` from the lab's
-calibration files, value for value. `emissivity/paint_slug_r1` was written by
-`capa-analyze calibrate emissivity --from-bundle` (its `[source]` names the
-bundle, its seal and the settings), and the build script leaves it as it is.
+calibration files, value for value. The two SLUG_r1 entries are not:
+`emissivity/paint_slug_r1` was written by `capa-analyze calibrate emissivity
+--from-bundle`, and `emissivity/paint_slug_r1_bands` from the same rows with a
+band table's background. Their `[source]` names the bundle, its seal and the
+settings, and the build script leaves both as they are.
 
 ## Fields every entry has
 
@@ -82,7 +85,7 @@ that has no registry of its own, it is the package's registry and read only;
 ## How a run's entries are chosen
 
 For each kind, the entry with the latest `applies_from` on or before the run
-date. A camera entry must also match the IR camera's serial number. A recipe
+date; of two with the same date, the one whose id sorts later. A camera entry must also match the IR camera's serial number. A recipe
 can pin an entry by id instead (`ir.radiometry.calibration`, for example).
 `applies_from` is chosen by whoever adds the entry and can be earlier than `measured_on`:
 the snapshot's 2026-10 blackbody fit applies to every run.

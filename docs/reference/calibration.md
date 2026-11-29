@@ -229,14 +229,26 @@ would give it is left out, as the Monte Carlo's re-extraction does.
 | Entry | Runs | From |
 |---|---|---|
 | `emissivity/paint_mdh5` | before 2026-11-09 | MDH_5 (2026-08-19): every valid row, the cavity-field background |
-| `emissivity/paint_slug_r1` | from 2026-11-09 | SLUG_r1 (2026-11-27): the holds and approaches, the thermocouple's 1.6 s lag taken off, 7380-7905 s left out; the fraction-table background |
+| `emissivity/paint_slug_r1_bands` | from 2026-11-09 | SLUG_r1 (2026-11-27): the holds and approaches, the thermocouple's 1.6 s lag taken off, 7380-7905 s left out; the cavity-field background from the run's own bands |
+| `emissivity/paint_slug_r1` | only when pinned | the same rows with the fraction-table background |
 
-Both were extracted with `E40_49033158/2026-10_blackbody` and
+All were extracted with `E40_49033158/2026-10_blackbody` and
 `mirror/2026-10-12`. SLUG_r1 was recorded by capa on one clock, with steady
-holds, on freshly painted copper, as the foils are painted for runs. Its curve
-is 0.005 to 0.012 above MDH_5's, which puts back faces 0.6 to 2.3 K lower
-(about 1.3 K at 200 to 400 °C), inside the 2 % emissivity term of the
-uncertainty. The entry was written with:
+holds, on freshly painted copper, as the foils are painted for runs. The curve
+in use is 0.001 to 0.009 above MDH_5's, which puts back faces 0.3 to 2.1 K
+lower (about 1 K at 200 to 400 °C), inside the 2 % emissivity term of the
+uncertainty.
+
+The holder bore and underside were painted for SLUG_r1, the insulation not,
+which the fraction table does not allow for. `paint_slug_r1_bands` therefore
+takes its background from a [band table](band-table.md) of the
+research cavity field, built from the run's IR frames and seen from the
+region around the thermocouple. Its 1 sigma has the cavity surfaces' term, as
+MDH_5's does: half the spread of ε with the camera bands 15 K low and high.
+The entry's `[source]` holds the band table's SHA-256.
+
+`--from-bundle` uses the fraction table. It wrote `paint_slug_r1`, whose rows
+gave `paint_slug_r1_bands` once their background was replaced:
 
 ```sh
 capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 \
@@ -244,5 +256,5 @@ capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_21363
     --registry <copy of the snapshot> --write --applies-from 2026-11-09 --id emissivity/paint_slug_r1
 ```
 
-Runs from 2026-11-09 that were processed with `paint_mdh5` get new product
-keys and new temperatures when they are processed again.
+Runs from 2026-11-09 that were processed with `paint_mdh5` or `paint_slug_r1`
+get new product keys and new temperatures when they are processed again.

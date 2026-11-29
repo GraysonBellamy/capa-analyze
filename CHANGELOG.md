@@ -69,10 +69,13 @@ The first version.
   slug thermocouple's lag off its readings, so the approaches can go in the
   table; `--exclude` leaves spans of the run out of it.
 - **Paint emissivity from SLUG_r1 for runs from 2026-11-09.** The snapshot's
-  new entry `emissivity/paint_slug_r1` (holds and approaches of the
+  new entry `emissivity/paint_slug_r1_bands` (holds and approaches of the
   2026-11-27 slug run, the thermocouple's 1.6 s lag taken off, a five-minute
-  excursion near 285 °C left out) replaces `paint_mdh5` from that date. Its
-  curve is 0.005 to 0.012 higher, so back faces read 0.6 to 2.3 K lower.
+  excursion near 285 °C left out, the reflected background from the cavity
+  bands of the run's IR frames) replaces `paint_mdh5` from that date. Its
+  curve is 0.001 to 0.009 higher, so back faces read 0.3 to 2.1 K lower.
+  `paint_slug_r1`, the same rows with the fraction-table background, is used
+  only when pinned.
 - **Additions after the run.** Photos, masses and notes go into the bundle in
   their own sealed folder (`capa-analyze add`).
 - **CAPA Analyzer**, the desktop application: a run list with one processing
