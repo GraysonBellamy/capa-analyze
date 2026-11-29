@@ -45,14 +45,12 @@ from capa_analyze.specimens.entries import (
     Phase,
     Source,
     TestedEntry,
+    balance_resolution,
 )
 from capa_analyze.specimens.specimen import Specimen, day_of
 
 REGISTRY: Final = "registry"
 WORKBOOK: Final = "workbook"
-
-# Resolutions the registry's header states for its two balances, g.
-BALANCE_RESOLUTION_G: Final[dict[str, float]] = {"analytical": 0.00001, "high_capacity": 0.01}
 
 # Test-day keys of the registry (the run bundle's [specimen] names) -> item weighed.
 _TEST_MASS_ITEMS: Final[dict[str, str]] = {
@@ -392,7 +390,7 @@ def _registry_weighing(
         item=item,
         readings=(weighing.get("mass_g"),),
         instrument=balance,
-        resolution=BALANCE_RESOLUTION_G.get(str(balance)),
+        resolution=balance_resolution(str(balance), "g"),
         phase="preparation",
         note=weighing.get("note"),
     )

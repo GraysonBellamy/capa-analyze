@@ -188,6 +188,19 @@ db.supersede(old_id, corrected_entry, reason="typed 17.60702 for 17.50702")
 db.add_photo(s.id, "back face.jpg", caption="after the test", by="gb")
 ```
 
+## Balances
+
+An entry stores a balance by a short name. CAPA Analyzer, the history and the
+Excel export show it by kind and resolution, the smallest step it reads.
+
+| `instrument` | Shown as | `resolution` (g) |
+|---|---|---|
+| `analytical` | Semi-micro balance (0.01 mg) | 0.00001 |
+| `high_capacity` | Precision balance (10 mg) | 0.01 |
+
+A mass logged with either one, in CAPA Analyzer, on the command line or by
+import, records that `resolution`.
+
 ## Importing the legacy files
 
 ```python
@@ -213,7 +226,7 @@ source files are only read.
 | Registry | Entry |
 |---|---|
 | `[specimens.<ID>]`, `number`, `nominal_thickness_mm` | `registered` |
-| `weighings[]` | `measurement`: mass, the weighing's `item`, `balance` as instrument (resolution 0.00001 g for `analytical`, 0.01 g for `high_capacity`, as the registry's header states), `date` as `at`, `note`, phase `preparation` |
+| `weighings[]` | `measurement`: mass, the weighing's `item`, `balance` as instrument, with its [resolution](#balances), `date` as `at`, `note`, phase `preparation` |
 | `foil_number` | `mounted` with that foil |
 | `foil_mass_g` | `measurement`: mass of item `foil`, phase `preparation` |
 | `note` | `note` |
@@ -268,8 +281,8 @@ Keys look like `workbook:RO-70/Diam. (mm)`.
 
 - **CAPA Analyzer**: the Specimens tab (also from View, Specimen database, without a run open)
   lists the specimens with their derived dry mass and diameter, shows each
-  one's history, and logs measurements, weighing sessions over several
-  specimens, conditioning steps, mounting, photos and notes. A correction of a
+  one's history, and logs measurements, conditioning steps and mounting (for one
+  selected specimen or several), photos and notes. A correction of a
   measurement keeps the old entry, struck through.
 - **Command line**: `capa-analyze specimens init | use | import | list | show |
   log | export`.

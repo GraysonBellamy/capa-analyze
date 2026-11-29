@@ -23,6 +23,7 @@ from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import write_sidecar
 from capa_analyze.pipeline.provenance import install_facts
 from capa_analyze.specimens import SpecimenDatabase
+from capa_analyze.specimens.entries import instrument_name
 
 SPECIMEN_HEADER = (
     "Specimen",
@@ -133,7 +134,9 @@ def export_specimens(db: SpecimenDatabase, path: Path) -> list[Path]:
                     _text(readings) if measurement else None,
                     (sum(readings) / len(readings)) if measurement and readings else None,
                     data.get("unit") if measurement else None,
-                    data.get("instrument") if measurement else None,
+                    instrument_name(data["instrument"])
+                    if measurement and data.get("instrument")
+                    else None,
                     data.get("phase") if measurement else None,
                     data.get("run_id"),
                     "; ".join(f"{k}={_text(v)}" for k, v in details.items() if v is not None),

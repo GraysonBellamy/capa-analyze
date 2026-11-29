@@ -3,9 +3,9 @@
 Left: every specimen with its status, dry mass and diameter (derived by the
 database's rules), filtered by a search box. Right: the chosen specimen's
 history, oldest first; superseded entries are struck through. Buttons log what
-happens to specimens as it happens: a measurement, a weighing session over
-several discs, a conditioning step, the mounting, a note, and a correction of
-a measurement (which needs a reason and keeps the old entry).
+happens to specimens as it happens: a measurement, a conditioning step and the
+mounting, for one selected specimen or several; and for one specimen a photo, a
+note, and a correction of a measurement (which keeps the old entry).
 
 Dialogs are opened through small ``ask_*`` methods so tests can answer them.
 """
@@ -15,6 +15,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QItemSelectionModel
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -40,11 +41,12 @@ from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
 from capa_analyze.gui.widgets.specimen_dialogs import (
     ConditioningDialog,
     MeasurementDialog,
+    MeasurementsDialog,
     MountingDialog,
     RegisterDialog,
-    WeighingSessionDialog,
 )
 from capa_analyze.specimens import Specimen
+from capa_analyze.specimens.entries import instrument_name
 
 SPECIMEN_COLUMNS = (
     "Specimen",
@@ -63,7 +65,8 @@ def _describe(entry: Any) -> str:
     if kind == "measurement":
         readings = ", ".join(repr(float(r)) for r in entry.readings)
         phase = f" ({entry.phase})" if entry.phase else ""
-        return f"{entry.quantity} of {entry.item}: {readings} {entry.unit}{phase}"
+        used = f", {instrument_name(entry.instrument)}" if entry.instrument else ""
+        return f"{entry.quantity} of {entry.item}: {readings} {entry.unit}{phase}{used}"
     if kind == "conditioning":
         return f"conditioning: {entry.method}, {entry.temperature_c} °C, {entry.duration_h} h"
     if kind == "mounted":
@@ -79,15 +82,17 @@ def _describe(entry: Any) -> str:
 
 SPECIMEN_TIPS = {
     "register": "Add a new specimen to the database",
-    "session": "Weigh several specimens in one go, one row each",
-    "measure": "Log a mass, diameter, thickness or moisture reading of the selected specimen",
-    "condition": "Log a drying or conditioning step of the selected specimen",
-    "mount": "Log how the selected specimen was mounted",
+    "measure": "Log a mass, diameter, thickness or moisture reading of the selected specimens",
+    "condition": "Log a drying or conditioning step of the selected specimens",
+    "mount": "Log how the selected specimens were mounted",
     "photo": "Add a photo of the selected specimen",
     "note": "Add a note to the selected specimen",
     "correct": "Replace the selected measurement with a corrected one; the old one stays, struck through",
 }
 """Hover text of each action when it can be used."""
+
+SEVERAL = ("measure", "condition", "mount")
+"""Actions that take one selected specimen or several."""
 
 
 class SpecimensWorkspace(QWidget):
@@ -122,7 +127,7 @@ class SpecimensWorkspace(QWidget):
         self.table = QTableWidget(0, len(SPECIMEN_COLUMNS))
         self.table.setHorizontalHeaderLabels(list(SPECIMEN_COLUMNS))
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._show_history)
         self.history = QTableWidget(0, len(HISTORY_COLUMNS))
@@ -149,19 +154,13 @@ class SpecimensWorkspace(QWidget):
         splitter.addWidget(right)
 
         # The actions in rows by what they act on, so they fit a laptop's width: the
-        # database, then the selected specimen.
+        # database, the selected specimens, then those that take only one.
         self.buttons: dict[str, QPushButton] = {}
         actions = QGridLayout()
         rows = (
+            ("Database:", (("register", "Register specimen…", self.request_register),)),
             (
-                "Database:",
-                (
-                    ("register", "Register specimen…", self.request_register),
-                    ("session", "Weighing session…", self.request_session),
-                ),
-            ),
-            (
-                "Selected specimen:",
+                "One or more selected:",
                 (
                     ("measure", "Log measurement…", self.request_measurement),
                     ("condition", "Log conditioning…", self.request_conditioning),
@@ -169,7 +168,7 @@ class SpecimensWorkspace(QWidget):
                 ),
             ),
             (
-                "",
+                "One selected:",
                 (
                     ("photo", "Add photo…", self.request_photo),
                     ("note", "Add note…", self.request_note),
@@ -197,13 +196,16 @@ class SpecimensWorkspace(QWidget):
 
     # Display
 
+    def selected_ids(self) -> list[str]:
+        """The selected specimens' ids, in the order the list shows them."""
+        rows = sorted(index.row() for index in self.table.selectionModel().selectedRows())
+        items = (self.table.item(row, 0) for row in rows)
+        return [item.text() for item in items if item is not None]
+
     def selected_id(self) -> str | None:
-        """The selected specimen's id, or None."""
-        rows = self.table.selectionModel().selectedRows()
-        if not rows:
-            return None
-        item = self.table.item(rows[0].row(), 0)
-        return None if item is None else item.text()
+        """The selected specimen's id; None when none or several are selected."""
+        ids = self.selected_ids()
+        return ids[0] if len(ids) == 1 else None
 
     def selected_entry(self) -> str | None:
         """The selected history entry's id, or None."""
@@ -214,7 +216,7 @@ class SpecimensWorkspace(QWidget):
         return None if item is None else item.text()
 
     def refresh(self) -> None:
-        """Reload the specimen list, keeping the selection."""
+        """Reload the specimen list, keeping the selection of the specimens still shown."""
         db = self.model.db
         self.db_label.setText(
             "No specimen database open. Open one, or create one for the lab."
@@ -224,8 +226,12 @@ class SpecimensWorkspace(QWidget):
         )
         self.import_button.setEnabled(db is not None)
         self.export_button.setEnabled(db is not None)
-        keep = self.selected_id()
+        keep = set(self.selected_ids())
         specimens = self.model.specimens(self.filter.text())
+        # Rows are refilled in place, so a selection left on a row would move to
+        # whichever specimen lands there.
+        self.table.blockSignals(True)
+        self.table.clearSelection()
         self.table.setRowCount(len(specimens))
         for row, s in enumerate(specimens):
             dry, dia = s.dry_mass(), s.diameter()
@@ -240,23 +246,32 @@ class SpecimensWorkspace(QWidget):
             )
             for col, value in enumerate(values):
                 self.table.setItem(row, col, QTableWidgetItem(value))
-            if s.id == keep:
-                self.table.selectRow(row)
+            if s.id in keep:
+                self.table.selectionModel().select(
+                    self.table.model().index(row, 0),
+                    QItemSelectionModel.SelectionFlag.Select
+                    | QItemSelectionModel.SelectionFlag.Rows,
+                )
+        self.table.blockSignals(False)
         self.table.resizeColumnsToContents()
         self._show_history()
 
     def _update_buttons(self) -> None:
         """Grey each action until what it acts on exists, and say why on hover."""
         db = self.model.db is not None
-        chosen = db and self.selected_id() is not None
+        count = len(self.selected_ids()) if db else 0
+        chosen = count == 1
         entry = chosen and self.selected_entry() is not None
+        none = "Select a specimen in the list first"
         for key, button in self.buttons.items():
-            if key in ("register", "session"):
+            if key == "register":
                 on, why = db, "Open or create a specimen database first"
+            elif key in SEVERAL:
+                on, why = count > 0, f"{none} (Ctrl or Shift selects several)"
             elif key == "correct":
                 on, why = entry, "Select a measurement in the history on the right first"
             else:
-                on, why = chosen, "Select a specimen in the list first"
+                on, why = chosen, "Select only one specimen" if count > 1 else none
             button.setEnabled(on)
             button.setToolTip(SPECIMEN_TIPS[key] if on else why)
 
@@ -265,7 +280,12 @@ class SpecimensWorkspace(QWidget):
         sid = self.selected_id()
         if sid is None or self.model.db is None:
             self.history.setRowCount(0)
-            self.derived.setText("Choose a specimen to see its history.")
+            count = len(self.selected_ids())
+            self.derived.setText(
+                f"{count} specimens selected. Select one to see its history."
+                if count > 1
+                else "Choose a specimen to see its history."
+            )
             return
         try:
             s: Specimen = self.model.specimen(sid)
@@ -352,43 +372,44 @@ class SpecimensWorkspace(QWidget):
                 self.show_info("Registered", f"New specimen {found.id}.")
 
     def request_measurement(self) -> None:
-        """Log a measurement of the selected specimen."""
-        sid = self._need_selection()
-        if sid is None:
-            return
-        value = self.ask_measurement(sid)
-        if value is not None:
-            self._run("The measurement was not logged", lambda: self.model.log(sid, value))
-
-    def request_session(self) -> None:
-        """Log one kind of measurement for many specimens."""
-        ids = [s.id for s in self.model.specimens(self.filter.text())]
-        value = self.ask_session(ids)
-        if value is not None:
-            common, rows = value
-            count = self._run(
-                "The session was not logged", lambda: self.model.log_session(common, rows)
-            )
-            if count:
-                self.show_info("Weighing session logged", f"{count} measurement(s) written.")
+        """Log a measurement of the selected specimens: one form, or a row each."""
+        ids = self._need_specimens()
+        if len(ids) == 1:
+            value = self.ask_measurement(ids[0])
+            if value is not None:
+                self._run("The measurement was not logged", lambda: self.model.log(ids[0], value))
+        elif ids:
+            filled = self.ask_measurements(ids)
+            if filled is not None:
+                common, rows = filled
+                count = self._run(
+                    "The measurements were not logged",
+                    lambda: self.model.log_measurements(common, rows),
+                )
+                if count:
+                    self.show_info("Measurements logged", f"{count} measurement(s) written.")
 
     def request_conditioning(self) -> None:
-        """Log a drying or conditioning step of the selected specimen."""
-        sid = self._need_selection()
-        if sid is None:
+        """Log a drying or conditioning step of the selected specimens."""
+        ids = self._need_specimens()
+        if not ids:
             return
-        fields = self.ask_conditioning(sid)
+        fields = self.ask_conditioning(ids)
         if fields is not None:
-            self._run("Not logged", lambda: self.model.log_conditioning(sid, fields))
+            count = self._run("Not logged", lambda: self.model.log_conditioning(ids, fields))
+            if count and count > 1:
+                self.show_info("Conditioning logged", f"Logged for {count} specimens.")
 
     def request_mounting(self) -> None:
-        """Log the mounting of the selected specimen."""
-        sid = self._need_selection()
-        if sid is None:
+        """Log the mounting of the selected specimens."""
+        ids = self._need_specimens()
+        if not ids:
             return
-        fields = self.ask_mounting(sid)
-        if fields is not None:
-            self._run("Not logged", lambda: self.model.log_mounting(sid, fields))
+        rows = self.ask_mounting(ids)
+        if rows is not None:
+            count = self._run("Not logged", lambda: self.model.log_mounting(rows))
+            if count and count > 1:
+                self.show_info("Mounting logged", f"Logged for {count} specimens.")
 
     def request_photo(self) -> None:
         """Copy a photo into the database for the selected specimen."""
@@ -431,6 +452,12 @@ class SpecimensWorkspace(QWidget):
             return
         self._run("Not corrected", lambda: self.model.correct(sid, entry, value))
 
+    def _need_specimens(self) -> list[str]:
+        ids = self.selected_ids()
+        if not ids:
+            self.show_error("Choose specimens", "Select one or more specimens in the list first.")
+        return ids
+
     def _need_selection(self) -> str | None:
         sid = self.selected_id()
         if sid is None:
@@ -441,37 +468,39 @@ class SpecimensWorkspace(QWidget):
 
     def ask_measurement(self, specimen: str, title: str = "") -> MeasurementInput | None:
         """A measurement, or None when cancelled."""
-        dialog = MeasurementDialog(specimen, self, title)
-        return (
-            dialog.result_value if dialog.exec() == MeasurementDialog.DialogCode.Accepted else None
-        )
+        settings = self.model.session.settings
+        dialog = MeasurementDialog(specimen, self, title, settings.length_unit())
+        if dialog.exec() != MeasurementDialog.DialogCode.Accepted:
+            return None
+        settings.set_length_unit(dialog.length_unit.currentText())
+        return dialog.result_value
 
-    def ask_session(
+    def ask_measurements(
         self, ids: list[str]
     ) -> tuple[MeasurementInput, list[tuple[str, tuple[float, ...]]]] | None:
-        """A weighing session, or None."""
-        dialog = WeighingSessionDialog(ids, self)
-        return (
-            dialog.result_value
-            if dialog.exec() == WeighingSessionDialog.DialogCode.Accepted
-            else None
-        )
+        """One kind of measurement with a row of readings per specimen, or None."""
+        settings = self.model.session.settings
+        dialog = MeasurementsDialog(ids, self, settings.length_unit())
+        if dialog.exec() != MeasurementsDialog.DialogCode.Accepted:
+            return None
+        settings.set_length_unit(dialog.length_unit.currentText())
+        return dialog.result_value
 
     def ask_register(self, materials: list[str]) -> tuple[str, int | None, dict[str, Any]] | None:
         """A new specimen's fields, or None."""
         dialog = RegisterDialog(materials, self)
         return dialog.result_value if dialog.exec() == RegisterDialog.DialogCode.Accepted else None
 
-    def ask_conditioning(self, specimen: str) -> dict[str, Any] | None:
+    def ask_conditioning(self, specimens: list[str]) -> dict[str, Any] | None:
         """A conditioning step, or None."""
-        dialog = ConditioningDialog(specimen, self)
+        dialog = ConditioningDialog(specimens, self)
         return (
             dialog.result_value if dialog.exec() == ConditioningDialog.DialogCode.Accepted else None
         )
 
-    def ask_mounting(self, specimen: str) -> dict[str, Any] | None:
-        """The mounting, or None."""
-        dialog = MountingDialog(specimen, self)
+    def ask_mounting(self, specimens: list[str]) -> list[tuple[str, dict[str, Any]]] | None:
+        """Each specimen's mounting, or None."""
+        dialog = MountingDialog(specimens, self)
         return dialog.result_value if dialog.exec() == MountingDialog.DialogCode.Accepted else None
 
     def ask_photo_file(self) -> Path | None:

@@ -73,6 +73,20 @@ class Settings:
         except OSError:
             pass  # a preference that cannot be saved is not worth stopping for
 
+    def length_unit(self) -> str:
+        """The unit last used to type a diameter or thickness: ``mm`` or ``in``."""
+        return "in" if self._prefs().get("length_unit") == "in" else "mm"
+
+    def set_length_unit(self, unit: str) -> None:
+        """Remember the unit diameters and thicknesses are typed in."""
+        prefs = self._prefs()
+        prefs["length_unit"] = unit
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            self._prefs_file.write_text(json.dumps(prefs, indent=2))
+        except OSError:
+            pass  # a preference that cannot be saved is not worth stopping for
+
     def ir_threads(self) -> int:
         """Threads an IR job uses (frame pass and Monte Carlo); results do not depend on it.
 

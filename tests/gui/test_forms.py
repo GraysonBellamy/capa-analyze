@@ -13,7 +13,11 @@ from pytestqt.qtbot import QtBot
 from capa_analyze.gui.numbers import describe_readings, parse_number, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 from capa_analyze.gui.widgets.addendum_dialog import AdditionDialog
-from capa_analyze.gui.widgets.specimen_dialogs import MeasurementDialog, WeighingSessionDialog
+from capa_analyze.gui.widgets.specimen_dialogs import (
+    MeasurementDialog,
+    MeasurementsDialog,
+    MountingDialog,
+)
 
 
 @pytest.mark.parametrize(
@@ -63,8 +67,8 @@ def test_measurement_form_shows_and_refuses(qtbot: QtBot) -> None:
     assert dialog.result_value is None and "point for decimals" in dialog.error.text()
 
 
-def test_weighing_session_shows_each_row(qtbot: QtBot) -> None:
-    dialog = WeighingSessionDialog(["RO-70", "RO-71"])
+def test_several_measurements_show_each_row(qtbot: QtBot) -> None:
+    dialog = MeasurementsDialog(["RO-70", "RO-71"])
     qtbot.addWidget(dialog)
     dialog.table.item(0, 1).setText("18.1 18.3")  # type: ignore[union-attr]
     dialog.table.item(1, 1).setText("17,47")  # type: ignore[union-attr]
@@ -72,6 +76,101 @@ def test_weighing_session_shows_each_row(qtbot: QtBot) -> None:
     assert "point for decimals" in dialog.table.item(1, 2).text()  # type: ignore[union-attr]
     dialog.accept()
     assert dialog.result_value is None and "Row 2" in dialog.error.text()
+
+
+def test_mounting_several_takes_a_foil_number_each(qtbot: QtBot) -> None:
+    dialog = MountingDialog(["RO-70", "RO-71"])
+    qtbot.addWidget(dialog)
+    dialog.foils.item(0, 1).setText("12a")  # type: ignore[union-attr]
+    dialog.accept()
+    assert "RO-70" in dialog.error.text() and not dialog.result()
+    dialog.foils.item(0, 1).setText("114")  # type: ignore[union-attr]
+    dialog.accept()
+    assert dialog.result_value is not None
+    assert [(s, f["foil_number"]) for s, f in dialog.result_value] == [
+        ("RO-70", 114),
+        ("RO-71", None),
+    ]
+    assert {f["adhesive"] for _, f in dialog.result_value} == {"Resbond 904"}
+
+
+@pytest.mark.parametrize(
+    ("shown", "stored", "step"),
+    [
+        ("Semi-micro balance (0.01 mg)", "analytical", 0.00001),
+        ("Precision balance (10 mg)", "high_capacity", 0.01),
+        ("Caliper", "caliper", None),
+    ],
+)
+def test_a_balance_is_shown_with_its_resolution_and_records_it(
+    qtbot: QtBot, shown: str, stored: str, step: float | None
+) -> None:
+    dialog = MeasurementDialog("RO-70")
+    qtbot.addWidget(dialog)
+    dialog.instrument.setCurrentText(shown)
+    dialog.readings.setText("17.47692")
+    dialog.accept()
+    assert dialog.result_value is not None
+    entry = dialog.result_value.entry("RO-70")
+    assert (entry.instrument, entry.resolution) == (stored, step)
+
+
+def test_lengths_typed_in_inches_are_saved_in_mm(qtbot: QtBot) -> None:
+    dialog = MeasurementDialog("RO-70", length_unit="in")
+    qtbot.addWidget(dialog)
+    dialog.quantity.setCurrentIndex(dialog.quantity.findData("diameter"))
+    assert dialog.unit_of() == "in"
+    dialog.readings.setText("2.725 2.766")
+    assert dialog.understood.text().endswith("→ saved as mean 69.7357 mm")
+    dialog.accept()
+    value = _result(dialog)
+    assert value is not None
+    assert (value.readings, value.unit) == ((69.215, 70.2564), "mm")
+
+
+def test_mass_ignores_the_length_unit(qtbot: QtBot) -> None:
+    dialog = MeasurementDialog("RO-70", length_unit="in")
+    qtbot.addWidget(dialog)
+    dialog.readings.setText("17.47692")
+    dialog.accept()
+    value = _result(dialog)
+    assert value is not None and (value.readings, value.unit) == ((17.47692,), "g")
+
+
+def test_several_lengths_follow_the_chosen_unit(qtbot: QtBot) -> None:
+    dialog = MeasurementsDialog(["RO-70", "RO-71"])
+    qtbot.addWidget(dialog)
+    dialog.quantity.setCurrentIndex(dialog.quantity.findData("thickness"))
+    dialog.table.item(0, 1).setText("0.5")  # type: ignore[union-attr]
+    assert "saved" not in dialog.table.item(0, 2).text()  # type: ignore[union-attr]
+    dialog.length_unit.setCurrentText("in")  # rows already typed are read again
+    assert dialog.table.item(0, 2).text().endswith("saved as 12.7 mm")  # type: ignore[union-attr]
+    dialog.accept()
+    assert dialog.result_value is not None
+    common, rows = dialog.result_value
+    assert (common.unit, rows) == ("mm", [("RO-70", (12.7,))])
+
+
+def test_instruments_offered_fit_the_quantity(qtbot: QtBot) -> None:
+    dialog = MeasurementDialog("RO-70")
+    qtbot.addWidget(dialog)
+    box = dialog.instrument
+
+    def offered(quantity: str) -> list[str]:
+        dialog.quantity.setCurrentIndex(dialog.quantity.findData(quantity))
+        return [box.itemData(i) for i in range(box.count()) if box.itemData(i)]
+
+    assert offered("mass") == ["analytical", "high_capacity"]
+    box.setCurrentText("Precision balance (10 mg)")
+    assert offered("diameter") == ["caliper", "micrometer"]
+    assert box.currentText() == ""  # a balance does not measure a diameter
+    box.setCurrentText("Caliper")
+    assert offered("thickness") == ["caliper", "micrometer"] and box.currentText() == "Caliper"
+    assert offered("moisture_content") == [] and box.currentText() == ""
+    box.setCurrentText("Moisture meter")
+    assert offered("mass") and box.currentText() == "Moisture meter"  # typed in: kept
+    dialog.quantity.setEditText("Ash height")
+    assert box.count() == 5  # blank and all four
 
 
 def test_addition_form_refuses_a_decimal_comma(qtbot: QtBot) -> None:
@@ -107,18 +206,14 @@ def test_new_folder_dialog_fills_in_and_checks(qtbot: QtBot, tmp_path: Path) -> 
 def test_questions_and_forms_name_their_buttons(qtbot: QtBot) -> None:
     from PySide6.QtWidgets import QDialogButtonBox
 
-    from capa_analyze.gui.widgets.specimen_dialogs import (
-        ConditioningDialog,
-        MountingDialog,
-        RegisterDialog,
-    )
+    from capa_analyze.gui.widgets.specimen_dialogs import ConditioningDialog, RegisterDialog
 
     for dialog, text in (
         (MeasurementDialog("RO-70"), "Log measurement"),
-        (WeighingSessionDialog(["RO-70"]), "Log weighings"),
+        (MeasurementsDialog(["RO-70", "RO-71"]), "Log measurements"),
         (RegisterDialog(["Red Oak"]), "Register"),
-        (ConditioningDialog("RO-70"), "Log conditioning"),
-        (MountingDialog("RO-70"), "Log mounting"),
+        (ConditioningDialog(["RO-70"]), "Log conditioning"),
+        (MountingDialog(["RO-70"]), "Log mounting"),
     ):
         qtbot.addWidget(dialog)
         (box,) = dialog.findChildren(QDialogButtonBox)

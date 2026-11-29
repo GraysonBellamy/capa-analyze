@@ -222,8 +222,33 @@ def test_specimen_database_from_the_gui(
         MeasurementInput("mass", "wood", (0.0,), date(2026, 10, 2), "analytical", "preparation"),
         [("RO-70", (17.5,)), ("RO-71", (18.1, 18.1))],
     )
-    monkeypatch.setattr(view, "ask_session", lambda ids: session)
-    view.request_session()
+    asked: list[list[str]] = []
+
+    def ask_measurements(ids: list[str]) -> object:
+        asked.append(ids)
+        return session
+
+    monkeypatch.setattr(view, "ask_measurements", ask_measurements)
+    # The log actions take one or several selected; photo and note need exactly one.
+    view.table.clearSelection()
+    assert not view.buttons["measure"].isEnabled()
+    view.table.selectAll()
+    assert view.selected_ids() == ["RO-70", "RO-71"] and view.selected_id() is None
+    assert all(view.buttons[k].isEnabled() for k in ("measure", "condition", "mount"))
+    assert not view.buttons["note"].isEnabled()
+    assert "only one" in view.buttons["note"].toolTip()
+    view.request_measurement()
+    assert asked == [["RO-70", "RO-71"]]
+    assert view.selected_ids() == ["RO-70", "RO-71"]  # kept when the list reloads
+    # A filtered-out specimen leaves the selection, which never moves to another row.
+    view.filter.setText("RO-71")
+    assert view.selected_ids() == ["RO-71"]
+    view.filter.setText("")
+    view.table.selectRow(0)
+    view.filter.setText("RO-71")
+    assert view.selected_ids() == []
+    view.filter.setText("")
+    view.table.selectRow(0)
     assert model.specimen("RO-70").dry_mass().value == 17.5  # type: ignore[union-attr]
     assert "lowest" in view.derived.text().lower()
     # Correct the 17.6 weighing: the old entry stays, struck through.
@@ -244,13 +269,19 @@ def test_specimen_database_from_the_gui(
     assert sum(not r.active for r in specimen.entries) == 1
     view.filter.setText("RO-71")
     assert view.table.rowCount() == 1
-    # Mounting, a photo and the Excel view.
+    # Conditioning of both, then mounting, a photo and the Excel view.
     view.filter.setText("")
+    view.table.selectAll()
+    oven = {"method": "oven", "temperature_c": 60.0, "duration_h": 24.0, "at": None}
+    monkeypatch.setattr(view, "ask_conditioning", lambda ids: oven)
+    view.request_conditioning()
+    for sid in ("RO-70", "RO-71"):
+        assert any(r.entry.kind == "conditioning" for r in model.specimen(sid).entries)
     view.table.selectRow(0)
     monkeypatch.setattr(
         view,
         "ask_mounting",
-        lambda sid: {"foil_number": 114, "adhesive": "Resbond 904", "at": None},
+        lambda ids: [(s, {"foil_number": 114, "adhesive": "Resbond 904"}) for s in ids],
     )
     view.request_mounting()
     photo = tmp_path / "disc.jpg"
