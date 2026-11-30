@@ -1,5 +1,5 @@
 ---
-description: The lab-wide specimen database. Its folder and entry format, how corrections work, the rules for dry mass and diameter, and how the legacy registry and samples workbook are imported.
+description: The lab-wide specimen database. Its folder and entry format, foils and their defaults, how corrections work, the rules for dry mass and diameter, and how the legacy registry and samples workbook are imported.
 ---
 
 # Specimen database
@@ -10,8 +10,9 @@ log a measurement, see [Log a specimen](../how-to/log-a-specimen.md).
 The specimen database replaces the lab's samples spreadsheet. People log what
 happens to each specimen as it happens: receipt and preparation, conditioning
 and drying, dimensions and moisture, mounting, the test, and what was found
-after it. It is one folder for the whole lab, kept apart from any project,
-on a shared drive or in a git repository of its own.
+after it. Foils are kept the same way, each under its own id (see
+[Foils](#foils)). It is one folder for the whole lab, kept apart from any
+project, on a shared drive or in a git repository of its own.
 
 - Each record is one small JSON file. Several lab computers can write at the
   same time, because no file is ever rewritten.
@@ -41,12 +42,28 @@ name = "Fire lab specimens"
 [materials]
 "Red Oak" = "RO"
 "Douglas Fir" = "DF"
+"Copper foil" = "CU"
+
+[defaults."Copper foil"]
+form = "foil"
+batch = "C11000 copper, annealed"
+nominal_thickness_mm = 0.0127
+nominal_diameter_mm = 83.69
 ```
 
 A specimen id is the material's prefix, a hyphen and the number: `RO-70`.
 Red oak and Douglas fir share numbers, so the prefix is always part of the id.
 To add a material, add a line under `[materials]`; this is the only file a
 person edits by hand, and only one person should do it at a time.
+
+A `[defaults."<material>"]` table is optional. It gives what a new specimen of
+that material is registered with unless told otherwise: `form`, `batch`,
+`nominal_diameter_mm`, `nominal_thickness_mm` and `tags`. Each new specimen's
+`registered` entry holds the values, so changing a default later does not
+change specimens already registered. `form = "foil"` makes the material's
+specimens foils. Every lab computer needs a capa-analyze that knows
+`[defaults]` before the table is added; an older one refuses to open the
+database.
 
 An entry id is the UTC time it was recorded, to the microsecond, and six
 random hex digits: `20261119T203015123456Z_3fa9c1`. The file name is the id.
@@ -92,11 +109,12 @@ Every entry has these fields:
 
 | Kind | Fields |
 |---|---|
-| `registered` | `material`, `number`, `form` (such as `disk`), `batch`, `label`, `nominal_diameter_mm`, `nominal_thickness_mm`, `tags` |
+| `registered` | `material`, `number`, `form` (such as `disk`; `foil` for a foil), `batch`, `label`, `nominal_diameter_mm`, `nominal_thickness_mm`, `tags` |
 | `tags` | `add`, `remove` |
 | `measurement` | `quantity`, `item`, `readings`, `unit`, `instrument`, `resolution`, `uncertainty`, `phase`, `run_id` |
 | `conditioning` | `method` (`oven`, `vacuum_oven`, `desiccator`, `room`, `other`), `temperature_c`, `duration_h`, `pressure_kpa`, `relative_humidity` (%), `ended` |
-| `mounted` | `foil_number`, `adhesive`, `paint`, `retainer`, `insulation` |
+| `oxidized` | a foil's oxidation: `temperature_c`, `duration_h` (time at temperature), `atmosphere` (such as `air`), `furnace`, `ended` |
+| `mounted` | `foil` (the foil's id, such as `CU-12`) or `foil_number` (a foil with no record of its own), `adhesive`, `paint`, `retainer`, `insulation` |
 | `tested` | `run_id` (`null` when not known), `bundle` (where the bundle was) |
 | `photo` | `file` (`files/<sha256>.<suffix>`), `sha256`, `caption` |
 | `note` | `text` |
@@ -114,7 +132,7 @@ measured:
 | `wood_oven_dry` | the bare wood after oven drying |
 | `wood_foil_adhesive` | the disc bonded to its foil, before painting |
 | `mounted` | wood, adhesive, foil and paint; after the test, what is left on the foil |
-| `foil` | the copper foil |
+| `foil` | the copper foil; a foil's own measurements are of this item |
 | `insulation` | the insulation rings |
 | `specimen_holder` | the sample cup |
 | `retainer` | the retainer ring |
@@ -134,8 +152,8 @@ weighing, or a note saying the weighing was wrong. To undo a retirement,
 supersede the `retired` entry with a note.
 
 A specimen's **status** is the furthest stage its active entries reach:
-`registered`, `conditioning`, `mounted`, `tested`, or `retired` when an active
-`retired` entry exists.
+`registered`, `conditioning` (`oxidized` for an oxidized foil), `mounted`,
+`tested`, or `retired` when an active `retired` entry exists.
 
 ## Derived values
 
@@ -147,11 +165,43 @@ entries it used and the SHA-256 of those entry files.
 | Value | Rule |
 |---|---|
 | `dry_mass()`, g | the lowest bare-wood (item `wood`) mass among active measurements with phase `preparation` or unknown; the mean of one entry's repeat readings counts as one weighing |
-| `diameter()`, `thickness()`, mm | the latest active item-`wood` measurement not made after the test; the mean of its readings |
+| `diameter()`, `thickness()`, mm | the latest active item-`wood` measurement not made after the test; the mean of its readings. For a foil, item `foil`, and when it has no such measurement, its registration's nominal value |
+| `foil_mass()`, g | the latest active item-`foil` mass not made after the test: for a foil weighed before and after oxidation, the mass after |
 | `test_masses(run_id)`, g | for each phase (`before_test`, `after_test`) and item, the latest active mass measurement naming the run, keyed `"<phase>.<item>"` |
 
 The mean of one reading is that reading exactly, so a diameter of
 69.09646666666666 mm comes back as exactly that number.
+
+A wood specimen's diameter never falls back to a nominal value here:
+processing has its own fallback for a disc with no measured diameter, and
+reports it with [`DIAMETER_SOURCE`](qa-codes.md#diameter_source).
+
+## Foils
+
+A foil is a specimen registered with `form = "foil"`, under a material of its
+own such as `"Copper foil" = "CU"`. Its number is the one written on it, so
+foil 12 is `CU-12`. It is registered, weighed and oxidized under that id, and
+can have photos and notes like any specimen.
+
+- Foils are usually cut to a template from stock of a stated thickness, so a
+  foil's diameter and thickness come from its registration's nominal values
+  until it is measured. The material's [defaults](#folder) fill those in at
+  registration. A foil measured later (item `foil`) takes the measurement.
+- An `oxidized` entry records the oxidation; the foil's status becomes
+  `oxidized`.
+- The specimen glued to a foil names it in its `mounted` entry: `foil =
+  "CU-12"`. The database refuses a foil that is not registered, is not a
+  foil, is retired, or is already glued to another specimen (a foil is used
+  once), and a second foil for a specimen that has one, unless the new
+  mounting supersedes the old ones.
+- `foil_of(specimen_id)` gives a specimen's foil and `glued_to(foil_id)` the
+  specimen on a foil. A foil glued to two specimens, which two computers can
+  write before they see each other's entries, is reported in `problems`.
+- `resolve_foil("12")` gives `CU-12` when the database has one foil material.
+
+Processing does not read foil records: the bonded-region filter takes the
+foil's material and thickness from the
+[instrument registry](instrument-registry.md).
 
 ## Finding the specimen of a run
 
@@ -168,10 +218,11 @@ run. One run can be linked to only one specimen.
 ## From Python
 
 ```python
-from capa_analyze.specimens import MeasurementEntry, SpecimenDatabase
+from capa_analyze.specimens import MeasurementEntry, MountedEntry, OxidizedEntry, SpecimenDatabase
 
 db = SpecimenDatabase.open("/lab/share/specimens")
 s = db.register("Red Oak", by="gb", form="disk", nominal_thickness_mm=7.0)
+foils = db.register_many("Copper foil", 20, number=120, by="gb")  # CU-120 to CU-139
 db.add(
     MeasurementEntry(
         specimen=s.id,
@@ -186,6 +237,9 @@ db.add(
 db.get(s.id).dry_mass()  # Derived(value=17.47692, unit='g', rule=..., entries=(...))
 db.supersede(old_id, corrected_entry, reason="typed 17.60702 for 17.50702")
 db.add_photo(s.id, "back face.jpg", caption="after the test", by="gb")
+db.add(OxidizedEntry(specimen="CU-120", by="gb", temperature_c=400, duration_h=2, atmosphere="air"))
+db.add(MountedEntry(specimen=s.id, by="gb", foil="CU-120", adhesive="Resbond 904"))
+db.foil_of(s.id).foil_mass()  # the foil's mass, from its own record
 ```
 
 ## Balances
@@ -280,14 +334,17 @@ Keys look like `workbook:RO-70/Diam. (mm)`.
 ## Working with the database
 
 - **CAPA Analyzer**: the Specimens tab (also from View, Specimen database, without a run open)
-  lists the specimens with their derived dry mass and diameter, shows each
-  one's history, and logs measurements, conditioning steps and mounting (for one
+  lists the specimens and foils with their derived mass and diameter and what
+  each is glued to, shows each one's history, registers several alike at once,
+  and logs measurements, conditioning steps, oxidation and mounting (for one
   selected specimen or several), photos and notes. A correction of a
-  measurement keeps the old entry, struck through.
+  measurement, a conditioning or oxidation step or a mounting keeps the old
+  entry, struck through.
 - **Command line**: `capa-analyze specimens init | use | import | list | show |
   log | export`.
 - **Excel view**: `capa-analyze specimens export specimens.xlsx` (or Export in
-  the Specimens tab) writes a workbook with a Specimens sheet (derived values)
+  the Specimens tab) writes a workbook with a Specimens sheet (derived values,
+  and each row's foil: what it is glued to, the foil's mass and oxidation)
   and an Entries sheet (every entry, superseded ones marked). It is a view; the
   database stays the record.
 - **Processing** reads the dry mass and diameter from the database the project

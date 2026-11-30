@@ -481,7 +481,8 @@ def _foil_known(run: _Run, key: str, specimen: Specimen, foil_number: int | None
     mounted = [r.entry for r in specimen.active() if isinstance(r.entry, MountedEntry)]
     if not mounted:
         return False
-    numbers = {m.foil_number for m in mounted}
+    # A foil with its own record (CU-114) is foil number 114 written on it.
+    numbers = {m.foil_number if m.foil is None else int(m.foil.rpartition("-")[2]) for m in mounted}
     if foil_number in numbers:
         run.skipped.append(key)
     else:

@@ -44,7 +44,10 @@ The first version.
   (`.toml`) and a samples workbook (`.xlsx`). In CAPA Analyzer, measurements,
   conditioning and mounting are logged for one specimen or several at once.
   Lengths read in inches are stored in millimetres, and a balance is shown with
-  its resolution.
+  its resolution. Foils have records of their own (`CU-12`): registered in
+  batches with their material's defaults (form, stock thickness, template
+  diameter), weighed and oxidized, and named by the mounting of the specimen
+  glued to them, which refuses a foil used twice.
 - **Groups.** Replicate groups by material, flux, oxygen and thickness, runs
   left out or put back, the group average with its standard error, and
   `batch` to process and average a project.

@@ -18,6 +18,7 @@ from capa_analyze.specimens import (
     MeasurementEntry,
     MountedEntry,
     NoteEntry,
+    OxidizedEntry,
     RegisteredEntry,
     RetiredEntry,
     SpecimenDatabase,
@@ -399,6 +400,168 @@ class TestSpecimen:
         files[0].unlink()
         db.reload()
         assert any("Copy the photo back" in p for p in db.problems)
+
+
+FOIL_DEFAULTS = {
+    "Copper foil": {
+        "form": "foil",
+        "batch": "C11000 copper, annealed",
+        "nominal_thickness_mm": 0.0127,
+        "nominal_diameter_mm": 83.69,
+    }
+}
+
+
+class TestFoils:
+    @pytest.fixture
+    def lab(self, tmp_path: Path) -> SpecimenDatabase:
+        return SpecimenDatabase.create(
+            tmp_path / "lab", "Test lab", {**MATERIALS, "Copper foil": "CU"}, FOIL_DEFAULTS
+        )
+
+    def test_defaults_are_kept_in_the_marker_file(self, lab: SpecimenDatabase) -> None:
+        text = (lab.root / "capa-specimens.toml").read_text()
+        assert '[defaults."Copper foil"]' in text and "nominal_thickness_mm = 0.0127" in text
+        reopened = SpecimenDatabase.open(lab.root)
+        assert reopened.material_defaults("copper foil") == FOIL_DEFAULTS["Copper foil"]
+        assert reopened.material_defaults("Red Oak") == {}
+        assert reopened.foil_materials() == ("Copper foil",)
+
+    def test_defaults_must_name_a_listed_material(self, tmp_path: Path) -> None:
+        with pytest.raises(SpecimenError, match="not listed under"):
+            SpecimenDatabase.create(tmp_path / "x", "lab", MATERIALS, {"Copper": {"form": "foil"}})
+        (tmp_path / "y").mkdir()
+        (tmp_path / "y" / "capa-specimens.toml").write_text(
+            'schema = 1\nname = "lab"\n[materials]\n"Red Oak" = "RO"\n'
+            '[defaults."Red Oak"]\nshape = "disk"\n'
+        )
+        with pytest.raises(SpecimenError, match="shape"):
+            SpecimenDatabase.open(tmp_path / "y")
+
+    def test_registration_takes_the_defaults_unless_given(self, lab: SpecimenDatabase) -> None:
+        foil = lab.register("Copper foil", number=12, by="t")
+        assert foil.is_foil and foil.item == "foil"
+        assert foil.registration.batch == "C11000 copper, annealed"
+        cut = lab.register("Copper foil", number=13, by="t", nominal_diameter_mm=None)
+        assert cut.registration.nominal_diameter_mm is None  # given as empty: stays empty
+        assert cut.registration.nominal_thickness_mm == 0.0127
+        wood = lab.register("Red Oak", number=1, by="t")
+        assert not wood.is_foil and wood.registration.form is None
+
+    def test_register_many_numbers_on_and_writes_nothing_when_one_is_taken(
+        self, lab: SpecimenDatabase
+    ) -> None:
+        found = lab.register_many("Copper foil", 3, number=20, by="t")
+        assert [f.id for f in found] == ["CU-20", "CU-21", "CU-22"]
+        with pytest.raises(SpecimenError, match="CU-20, CU-21, CU-22 are already in the"):
+            lab.register_many("Copper foil", 4, number=19, by="t")
+        assert [s.id for s in lab.specimens()] == ["CU-20", "CU-21", "CU-22"]
+        more = lab.register_many("Copper foil", 2, by="t")
+        assert [f.id for f in more] == ["CU-23", "CU-24"]
+        with pytest.raises(SpecimenError, match="at least one"):
+            lab.register_many("Copper foil", 0, by="t")
+
+    def test_size_is_nominal_until_measured(self, lab: SpecimenDatabase) -> None:
+        foil = lab.register("Copper foil", number=12, by="t")
+        thickness = foil.thickness()
+        assert thickness is not None and thickness.value == 0.0127
+        assert thickness.rule.startswith("nominal thickness")
+        assert thickness.entries == (foil.registration.id,)
+        lab.add(
+            MeasurementEntry(
+                specimen="CU-12", by="t", quantity="diameter", item="foil", readings=(76.0, 76.4)
+            )
+        )
+        diameter = lab.get("CU-12").diameter()
+        assert diameter is not None and diameter.value == pytest.approx(76.2)
+        assert "measurement of the foil (item foil)" in diameter.rule
+        # A wood disc never takes a nominal size: processing has its own fallback.
+        lab.register("Red Oak", number=1, by="t", nominal_diameter_mm=70.0)
+        assert lab.get("RO-1").diameter() is None
+
+    def test_foil_mass_is_the_latest_before_the_test(self, lab: SpecimenDatabase) -> None:
+        lab.register("Copper foil", number=12, by="t")
+        lab.add(_mass("CU-12", 0.5100, item="foil", at=date(2026, 11, 1)))
+        assert lab.get("CU-12").foil_mass().value == 0.51  # type: ignore[union-attr]
+        lab.add(_mass("CU-12", 0.5123, item="foil", at=date(2026, 11, 2)))  # after oxidation
+        lab.add(_mass("CU-12", 0.9, item="foil", phase="after_test", run_id=RUN))
+        mass = lab.get("CU-12").foil_mass()
+        assert mass is not None and mass.value == 0.5123 and "latest" in mass.rule
+        assert lab.get("CU-12").dry_mass() is None
+
+    def test_oxidized_status(self, lab: SpecimenDatabase) -> None:
+        lab.register("Copper foil", number=12, by="t")
+        lab.add(
+            OxidizedEntry(
+                specimen="CU-12", by="t", temperature_c=400, duration_h=2, atmosphere="air"
+            )
+        )
+        foil = lab.get("CU-12")
+        assert foil.status == "oxidized"
+        step = foil.oxidation()
+        assert step is not None and (step.temperature_c, step.atmosphere) == (400, "air")
+
+    def test_gluing_names_a_foil_that_is_free(self, lab: SpecimenDatabase) -> None:
+        lab.register_many("Red Oak", 3, number=70, by="t")
+        lab.register_many("Copper foil", 2, number=12, by="t")
+        with pytest.raises(SpecimenError, match="CU-99 is not in the database"):
+            lab.add(MountedEntry(specimen="RO-70", by="t", foil="CU-99"))
+        with pytest.raises(SpecimenError, match="RO-71 is not a foil"):
+            lab.add(MountedEntry(specimen="RO-70", by="t", foil="RO-71"))
+        with pytest.raises(SpecimenError, match="CU-12 is a foil"):
+            lab.add(MountedEntry(specimen="CU-12", by="t", foil="CU-13"))
+        first = lab.add(MountedEntry(specimen="RO-70", by="t", foil="CU-12"))
+        assert lab.foil_of("RO-70").id == "CU-12"  # type: ignore[union-attr]
+        assert lab.glued_to("CU-12").id == "RO-70"  # type: ignore[union-attr]
+        assert lab.glued_to("CU-13") is None
+        with pytest.raises(SpecimenError, match="CU-12 is already glued to RO-70"):
+            lab.add(MountedEntry(specimen="RO-71", by="t", foil="CU-12"))
+        with pytest.raises(SpecimenError, match="RO-70 is already glued to CU-12"):
+            lab.add(MountedEntry(specimen="RO-70", by="t", foil="CU-13"))
+        again = lab.add(MountedEntry(specimen="RO-70", by="t", foil="CU-12", paint="Pyromark"))
+        # A correction to another foil must replace every mounting naming the old one.
+        to_13 = MountedEntry(specimen="RO-70", by="t", foil="CU-13")
+        with pytest.raises(SpecimenError, match="RO-70 is already glued to CU-12"):
+            lab.supersede(first.id, to_13, "wrong foil")
+        lab.supersede([first.id, again.id], to_13, "wrong foil")
+        assert lab.foil_of("RO-70").id == "CU-13"  # type: ignore[union-attr]
+        assert lab.glued_to("CU-12") is None
+        lab.add(MountedEntry(specimen="RO-71", by="t", foil="CU-12"))  # free again
+        with pytest.raises(SpecimenError, match="CU-13 is already glued to RO-70"):
+            lab.add(MountedEntry(specimen="RO-72", by="t", foil="CU-13"))
+        lab.register("Copper foil", number=14, by="t")
+        lab.add(RetiredEntry(specimen="CU-14", by="t", reason="torn"))
+        with pytest.raises(SpecimenError, match="CU-14 is retired"):
+            lab.add(MountedEntry(specimen="RO-72", by="t", foil="CU-14"))
+
+    def test_mounting_takes_an_id_or_a_number(self) -> None:
+        with pytest.raises(ValidationError, match="not both"):
+            MountedEntry(specimen="RO-1", by="t", foil="CU-1", foil_number=1)
+        with pytest.raises(ValidationError, match="itself"):
+            MountedEntry(specimen="CU-1", by="t", foil="CU-1")
+        assert MountedEntry(specimen="RO-1", by="t", foil_number=114).foil_label == "foil 114"
+        assert MountedEntry(specimen="RO-1", by="t", foil="CU-1").foil_label == "CU-1"
+
+    def test_a_foil_number_is_read_by_the_one_foil_material(
+        self, lab: SpecimenDatabase, db: SpecimenDatabase
+    ) -> None:
+        assert lab.resolve_foil(" 12 ") == "CU-12"
+        assert lab.resolve_foil("cu-12") == "CU-12"
+        with pytest.raises(SpecimenError, match="not a foil number or id"):
+            lab.resolve_foil("12a")
+        with pytest.raises(SpecimenError, match="no foil material"):
+            db.resolve_foil("12")
+        db.register("Red Oak", number=1, by="t", form="foil")  # a foil registered by hand
+        assert db.foil_materials() == ("Red Oak",)
+
+    def test_two_computers_gluing_one_foil_is_reported(self, lab: SpecimenDatabase) -> None:
+        lab.register_many("Red Oak", 2, number=70, by="t")
+        lab.register("Copper foil", number=12, by="t")
+        other = SpecimenDatabase.open(lab.root)  # another computer, before either glues
+        lab.add(MountedEntry(specimen="RO-70", by="t", foil="CU-12"))
+        other.add(MountedEntry(specimen="RO-71", by="t", foil="CU-12"))
+        lab.reload()
+        assert any("CU-12 is glued to more than one specimen" in p for p in lab.problems)
 
 
 class TestFindForRun:

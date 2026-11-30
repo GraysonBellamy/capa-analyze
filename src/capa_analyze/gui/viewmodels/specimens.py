@@ -1,7 +1,8 @@
 """View-model of the Specimens workspace: the lab's specimen database.
 
 Holds the open database and turns what the forms collect into entries. Every
-change is a new entry; a correction supersedes an entry with a reason. The
+change is a new entry; a correction supersedes an entry with a reason. Foils
+are specimens too; a mounting names its foil by the number written on it. The
 database is the one the project names, else the user's default; opening or
 creating one here makes it the user's default and, with a project open, the
 project's.
@@ -19,9 +20,10 @@ from PySide6.QtCore import QObject, Signal
 
 from capa_analyze.app.session import Session
 from capa_analyze.app.settings import user_name
-from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.core.errors import CapaAnalyzeError, SpecimenError
 from capa_analyze.export.specimens_excel import export_specimens
 from capa_analyze.specimens import Specimen, SpecimenDatabase
+from capa_analyze.specimens.database import NEW_DATABASE_DEFAULTS, NEW_DATABASE_MATERIALS
 from capa_analyze.specimens.entries import (
     QUANTITY_UNITS,
     ConditioningEntry,
@@ -29,11 +31,13 @@ from capa_analyze.specimens.entries import (
     MeasurementEntry,
     MountedEntry,
     NoteEntry,
+    OxidizedEntry,
     balance_resolution,
 )
 from capa_analyze.specimens.importers import ImportReport, import_registry, import_samples_workbook
 
-DEFAULT_MATERIALS = {"Red Oak": "RO", "Douglas Fir": "DF"}
+_OXIDATION_FIELDS = ("temperature_c", "duration_h", "atmosphere", "furnace")
+"""The fields of an oxidation step that the next one is offered with."""
 
 
 @dataclass(frozen=True)
@@ -115,8 +119,12 @@ class SpecimensModel(QObject):
         self._remember(SpecimenDatabase.open(folder))
 
     def create(self, folder: Path, name: str) -> None:
-        """Create a database for red oak and Douglas fir and use it."""
-        self._remember(SpecimenDatabase.create(folder, name, materials=DEFAULT_MATERIALS))
+        """Create a database for red oak, Douglas fir and copper foil, and use it."""
+        self._remember(
+            SpecimenDatabase.create(
+                folder, name, materials=NEW_DATABASE_MATERIALS, defaults=NEW_DATABASE_DEFAULTS
+            )
+        )
 
     def _require(self) -> SpecimenDatabase:
         if self.db is None:
@@ -124,14 +132,14 @@ class SpecimensModel(QObject):
         return self.db
 
     def specimens(self, text: str = "") -> list[Specimen]:
-        """Specimens whose id, material, status or tags contain ``text``."""
+        """Specimens whose id, material, status, tags or glued partner contain ``text``."""
         if self.db is None:
             return []
         self.db.reload()
         needle = text.strip().lower()
         out = []
         for s in self.db.specimens():
-            hay = " ".join((s.id, s.material, s.status, *s.tags)).lower()
+            hay = " ".join((s.id, s.material, s.status, *s.tags, self.glued_with(s) or "")).lower()
             if needle in hay:
                 out.append(s)
         return out
@@ -140,9 +148,58 @@ class SpecimensModel(QObject):
         """One specimen."""
         return self._require().get(specimen_id)
 
+    def glued_with(self, specimen: Specimen) -> str | None:
+        """For a specimen, the foil it is glued to; for a foil, the specimen glued to it."""
+        if self.db is None:
+            return None
+        if specimen.is_foil:
+            partner = self.db.glued_to(specimen.id)
+            return None if partner is None else partner.id
+        mounting = specimen.mounting()
+        return None if mounting is None else mounting.foil_label
+
+    def foil_record(self, specimen: Specimen) -> Specimen | None:
+        """The foil itself for a foil, the foil glued to it for a specimen, else None."""
+        if specimen.is_foil:
+            return specimen
+        return None if self.db is None else self.db.foil_of(specimen.id)
+
+    def all_foils(self, specimen_ids: Sequence[str]) -> bool:
+        """Whether every one of the specimens is a foil."""
+        try:
+            return bool(specimen_ids) and all(self.specimen(s).is_foil for s in specimen_ids)
+        except (KeyError, CapaAnalyzeError):
+            return False
+
+    def any_foil(self, specimen_ids: Sequence[str]) -> bool:
+        """Whether any of the specimens is a foil."""
+        try:
+            return any(self.specimen(s).is_foil for s in specimen_ids)
+        except (KeyError, CapaAnalyzeError):
+            return False
+
     def materials(self) -> list[str]:
         """Materials the database lists."""
         return [] if self.db is None else list(self.db.materials)
+
+    def material_defaults(self) -> dict[str, dict[str, Any]]:
+        """For each material, what a new specimen is registered with by default."""
+        if self.db is None:
+            return {}
+        return {m: self.db.material_defaults(m) for m in self.db.materials}
+
+    def last_oxidation(self) -> dict[str, Any]:
+        """The temperature, time, atmosphere and furnace of the latest oxidation logged."""
+        if self.db is None:
+            return {}
+        latest: OxidizedEntry | None = None
+        for s in self.db.specimens():
+            step = s.oxidation()
+            if step is not None and (latest is None or step.recorded_utc > latest.recorded_utc):
+                latest = step
+        if latest is None:
+            return {}
+        return {k: getattr(latest, k) for k in _OXIDATION_FIELDS}
 
     def ids(self) -> list[str]:
         """Every specimen id."""
@@ -160,11 +217,15 @@ class SpecimensModel(QObject):
         self.specimensChanged.emit()
         return report
 
-    def register(self, material: str, number: int | None, fields: dict[str, Any]) -> Specimen:
-        """Register a new specimen."""
-        found = self._require().register(material, number=number, by=user_name(), **fields)
+    def register(
+        self, material: str, number: int | None, fields: dict[str, Any], count: int = 1
+    ) -> list[Specimen]:
+        """Register one new specimen, or several alike numbered from ``number`` on."""
+        found = self._require().register_many(
+            material, count, number=number, by=user_name(), **fields
+        )
         self.specimensChanged.emit()
-        return found
+        return list(found)
 
     def log(self, specimen: str, value: MeasurementInput) -> str:
         """Log one measurement; returns the entry id."""
@@ -209,25 +270,72 @@ class SpecimensModel(QObject):
         Returns:
             Entries written.
         """
-        return self._add_all(
-            [
-                ConditioningEntry.model_validate({"specimen": s, "by": user_name(), **fields})
-                for s in specimens
-            ]
-        )
+        return self._add_all([self.conditioning_entry(s, fields) for s in specimens])
 
-    def log_mounting(self, rows: Sequence[tuple[str, dict[str, Any]]]) -> int:
-        """Log the mounting (foil, adhesive, paint) of each specimen.
+    def oxidation_entry(self, specimen: str, fields: dict[str, Any]) -> OxidizedEntry:
+        """The oxidation step of one foil."""
+        return OxidizedEntry.model_validate({"specimen": specimen, "by": user_name(), **fields})
+
+    def log_oxidation(self, specimens: Sequence[str], fields: dict[str, Any]) -> int:
+        """Log one oxidation step for each foil.
 
         Returns:
             Entries written.
         """
-        return self._add_all(
-            [
-                MountedEntry.model_validate({"specimen": s, "by": user_name(), **fields})
-                for s, fields in rows
-            ]
-        )
+        return self._add_all([self.oxidation_entry(s, fields) for s in specimens])
+
+    def conditioning_entry(self, specimen: str, fields: dict[str, Any]) -> ConditioningEntry:
+        """The conditioning step of one specimen."""
+        return ConditioningEntry.model_validate({"specimen": specimen, "by": user_name(), **fields})
+
+    def mounting_entry(self, specimen: str, fields: dict[str, Any]) -> MountedEntry:
+        """The mounting of one specimen, its foil given as typed: ``12`` or ``CU-12``.
+
+        A number names the foil of the database's foil material. In a database
+        with no foil material it is kept as a bare foil number.
+
+        Raises:
+            SpecimenError: The foil cannot be told from what was typed.
+        """
+        db = self._require()
+        values = dict(fields)
+        typed = str(values.pop("foil", None) or "").strip()
+        if typed and typed.isdecimal() and not db.foil_materials():
+            values["foil_number"] = int(typed)
+        elif typed:
+            values["foil"] = db.resolve_foil(typed)
+        return MountedEntry.model_validate({"specimen": specimen, "by": user_name(), **values})
+
+    def log_mounting(self, rows: Sequence[tuple[str, dict[str, Any]]]) -> int:
+        """Log the mounting (foil, adhesive, paint) of each specimen.
+
+        Every row is checked before any is written, so a foil that cannot be
+        used leaves nothing half done.
+
+        Returns:
+            Entries written.
+
+        Raises:
+            SpecimenError: A foil cannot be found or used, or two rows give the
+                same foil.
+        """
+        db = self._require()
+        entries = [self.mounting_entry(s, fields) for s, fields in rows]
+        foils = [e.foil for e in entries if e.foil is not None]
+        twice = sorted({f for f in foils if foils.count(f) > 1})
+        if twice:
+            raise SpecimenError(
+                f"{', '.join(twice)} is given for more than one specimen, but a foil is used once."
+            )
+        for entry in entries:
+            db.check(entry)
+        return self._add_all(entries)
+
+    def replace(self, entry_id: str, entry: EntryBase) -> str:
+        """Write a corrected entry of any kind; the old one stays, superseded."""
+        written = self._require().supersede(entry_id, entry)
+        self.specimensChanged.emit()
+        return written.id
 
     def add_note(self, specimen: str, text: str, at: date | None = None) -> str:
         """Add a note."""

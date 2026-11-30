@@ -1,5 +1,5 @@
 ---
-description: How to log a specimen's weighings, dimensions and other steps in the lab's specimen database, in CAPA Analyzer or on the command line.
+description: How to log a specimen's weighings, dimensions and other steps, and its foil's, in the lab's specimen database, in CAPA Analyzer or on the command line.
 ---
 
 # Log a specimen
@@ -15,6 +15,7 @@ specimen's weighings and dimensions before its test, or soon after.
 | When it arrives | Register the specimen. | | |
 | After drying | Weigh the bare wood: this gives the dry mass. | mass, `wood` | preparation |
 | After drying | Measure the diameter and thickness with a caliper. | diameter or thickness, `wood` | preparation |
+| When it is glued | Log the mounting, with the number written on its foil. | | |
 | Before the test | Weigh what goes on the rig. | mass, `mounted`, `insulation`, `specimen_holder`, `assembly` | before test |
 | After the test | Weigh what is left. | mass, `mounted`, `residue`, … | after test |
 
@@ -28,7 +29,8 @@ lists every item and kind of entry.
 
 1. Open the **Specimens** tab. If it shows no database, choose
    **Open database…** and pick the lab's folder. It then stays your default.
-2. For a new specimen, choose **Register specimen…**.
+2. For a new specimen, choose **Register specimens…**. To register several
+   alike, such as a batch of foils, give the first number and **How many**.
 3. Select the specimen in the list, choose **Log measurement…**, and pick the
    quantity (mass, diameter, thickness or moisture content), the item and the
    phase. Type the readings with a point for
@@ -43,18 +45,50 @@ lists every item and kind of entry.
    Shift-click; Ctrl+A takes all that the filter shows) and choose the same
    button. **Log measurement…** gives one row of readings per specimen; a blank
    row is skipped. **Log conditioning…** logs the same step for each, and
-   **Log mounting…** takes a foil number for each.
+   **Log mounting…** takes a foil for each.
 5. To fix a wrong entry, select it in the history and choose
-   **Correct selected entry…**. The old entry stays, struck through, and no
-   longer counts.
+   **Correct selected entry…**. A measurement, a conditioning or oxidation
+   step and a mounting are corrected in their own form. The old entry stays,
+   struck through, and no longer counts. For another kind of entry, add a note
+   saying what is wrong.
+
+## Foils
+
+Each foil has its own record, under the number written on it: foil 12 is
+`CU-12`. A foil is used once.
+
+| When | What |
+|---|---|
+| When foils are cut | Register them: material **Copper foil**, the first number, and how many. |
+| Before oxidation, if wanted | Weigh them: mass, item `foil`. |
+| After oxidation | Select them, choose **Log oxidation…**, and weigh them again. |
+| When a specimen is glued | Select the specimen, choose **Log mounting…**, and type the foil's number. |
+
+- Registering fills in the form, the stock and its thickness, and the template
+  diameter from the database's defaults for the material (see
+  [Folder](../reference/specimen-database.md#folder)), so a foil needs no
+  caliper reading. A foil that is measured takes the measurement instead.
+- **Log oxidation…** starts with the temperature, time, atmosphere and furnace
+  of the last oxidation logged.
+- The foil's mass that counts is its latest before gluing: after oxidation,
+  when it was weighed both times.
+- The list shows a foil's mass, and in **Glued to** the specimen on it; a
+  specimen's row shows its foil. Selecting a specimen shows its foil's mass,
+  size and oxidation above the history.
+- **Log mounting…** takes `12` or `CU-12`. It refuses a foil that is not
+  registered or is already glued to another specimen. To change a specimen's
+  foil, correct its mounting.
 
 ## On the command line
 
 ```sh
 capa-analyze specimens log RO-70 mass 17.47692 --phase preparation --instrument analytical
 capa-analyze specimens log RO-70 diameter 69.05 69.12 69.10 --phase preparation --instrument caliper
+capa-analyze specimens log CU-12 mass 0.51234 --phase preparation --instrument analytical
 capa-analyze specimens show RO-70
 ```
+
+A measurement of a foil is of item `foil` unless `--item` says otherwise.
 
 `--instrument` takes `analytical` for the semi-micro balance (0.01 mg) and
 `high_capacity` for the precision balance (10 mg); see
@@ -63,8 +97,9 @@ capa-analyze specimens show RO-70
 For a caliper that reads inches, add `--unit in`; the entry is stored in mm.
 
 `specimens show` prints the specimen's history and the dry mass and diameter
-that processing will use, with the entries they came from. Registering a new
-specimen and correcting an entry are done in CAPA Analyzer.
+that processing will use, with the entries they came from, and its foil.
+Registering specimens and foils, oxidation, mounting and correcting an entry
+are done in CAPA Analyzer.
 
 ## Check a run
 

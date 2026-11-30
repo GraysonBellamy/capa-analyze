@@ -196,6 +196,22 @@ class TestRegistry:
         assert set(second.skipped) == set(first.written)
         assert sorted((db.root / "specimens").rglob("*.json")) == files
 
+    def test_a_foil_on_record_is_the_number_written_on_it(
+        self, tmp_path: Path, registry: Path
+    ) -> None:
+        db = SpecimenDatabase.create(
+            tmp_path / "foils",
+            "Test lab",
+            {"Red Oak": "RO", "Copper foil": "CU"},
+            {"Copper foil": {"form": "foil"}},
+        )
+        db.register("Red Oak", number=70, by="t")
+        db.register("Copper foil", number=114, by="t")
+        db.add(MountedEntry(specimen="RO-70", by="t", foil="CU-114"))
+        report = import_registry(db, registry, by="importer")
+        assert "registry:RO-70/foil_number" in report.skipped
+        assert not [p for p in report.problems if "foil" in p]
+
     def test_changed_value_is_a_problem_not_an_entry(
         self, db: SpecimenDatabase, registry: Path
     ) -> None:
