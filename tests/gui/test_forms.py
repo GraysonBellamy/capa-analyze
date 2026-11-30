@@ -78,20 +78,85 @@ def test_several_measurements_show_each_row(qtbot: QtBot) -> None:
     assert dialog.result_value is None and "Row 2" in dialog.error.text()
 
 
-def test_mounting_several_takes_a_foil_number_each(qtbot: QtBot) -> None:
-    dialog = MountingDialog(["RO-70", "RO-71"])
+def test_mounting_several_takes_a_foil_each(qtbot: QtBot) -> None:
+    dialog = MountingDialog(["RO-70", "RO-71", "RO-72"])
     qtbot.addWidget(dialog)
     dialog.foils.item(0, 1).setText("12a")  # type: ignore[union-attr]
     dialog.accept()
     assert "RO-70" in dialog.error.text() and not dialog.result()
     dialog.foils.item(0, 1).setText("114")  # type: ignore[union-attr]
+    dialog.foils.item(2, 1).setText("cu-115")  # type: ignore[union-attr]
     dialog.accept()
     assert dialog.result_value is not None
-    assert [(s, f["foil_number"]) for s, f in dialog.result_value] == [
-        ("RO-70", 114),
+    assert [(s, f["foil"]) for s, f in dialog.result_value] == [
+        ("RO-70", "114"),
         ("RO-71", None),
+        ("RO-72", "cu-115"),
     ]
     assert {f["adhesive"] for _, f in dialog.result_value} == {"Resbond 904"}
+
+
+def test_mounting_one_takes_the_foil_as_written(qtbot: QtBot) -> None:
+    dialog = MountingDialog(["RO-70"])
+    qtbot.addWidget(dialog)
+    dialog.foil.setText("12 13")
+    dialog.accept()
+    assert "foil's number" in dialog.error.text() and not dialog.result()
+    dialog.foil.setText(" 12 ")
+    dialog.accept()
+    assert dialog.result_value is not None and dialog.result_value[0][1]["foil"] == "12"
+
+
+def test_register_fills_in_the_material_defaults(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.specimen_dialogs import RegisterDialog
+
+    defaults = {
+        "Copper foil": {"form": "foil", "nominal_thickness_mm": 0.0127, "batch": "C11000"},
+    }
+    dialog = RegisterDialog(["Red Oak", "Copper foil"], defaults=defaults)
+    qtbot.addWidget(dialog)
+    assert dialog.form_box.currentText() == "Disk" and dialog.thickness.value() == 0.0
+    dialog.material.setCurrentText("Copper foil")
+    assert dialog.form_box.currentText() == "Foil" and dialog.batch.text() == "C11000"
+    assert dialog.thickness.value() == 0.0127  # four decimals: a foil's thickness fits
+    dialog.number.setValue(120)
+    dialog.count.setValue(20)
+    dialog.batch.clear()  # emptied on purpose: stays empty, the default is not put back
+    dialog.accept()
+    assert dialog.result_value is not None
+    material, number, fields, count = dialog.result_value
+    assert (material, number, count) == ("Copper foil", 120, 20)
+    assert fields["form"] == "foil" and fields["nominal_thickness_mm"] == 0.0127
+    assert fields["batch"] is None and fields["nominal_diameter_mm"] is None
+    dialog.material.setCurrentText("Red Oak")
+    assert dialog.form_box.currentText() == "Disk" and dialog.thickness.value() == 0.0
+
+
+def test_oxidation_starts_from_the_last_one_and_needs_a_temperature(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.specimen_dialogs import OxidationDialog
+
+    dialog = OxidationDialog(["CU-1", "CU-2"])
+    qtbot.addWidget(dialog)
+    assert dialog.atmosphere.currentText() == "Air"
+    dialog.accept()
+    assert "temperature" in dialog.error.text() and dialog.result_value is None
+    last = {"temperature_c": 400.0, "duration_h": 2.0, "atmosphere": "air", "furnace": "Muffle 2"}
+    dialog = OxidationDialog(["CU-1"], last=last)
+    qtbot.addWidget(dialog)
+    dialog.accept()
+    assert dialog.result_value is not None
+    assert {k: dialog.result_value[k] for k in last} == last
+    dialog.atmosphere.setEditText("Steam")
+    dialog.accept()
+    assert dialog.result_value["atmosphere"] == "steam"
+
+
+def test_measurement_of_a_foil_starts_on_the_foil(qtbot: QtBot) -> None:
+    from capa_analyze.gui.widgets.specimen_dialogs import stored
+
+    dialog = MeasurementsDialog(["CU-1", "CU-2"], item="foil")
+    qtbot.addWidget(dialog)
+    assert dialog.item.currentText() == "Foil" and stored(dialog.item) == "foil"
 
 
 @pytest.mark.parametrize(
@@ -206,13 +271,18 @@ def test_new_folder_dialog_fills_in_and_checks(qtbot: QtBot, tmp_path: Path) -> 
 def test_questions_and_forms_name_their_buttons(qtbot: QtBot) -> None:
     from PySide6.QtWidgets import QDialogButtonBox
 
-    from capa_analyze.gui.widgets.specimen_dialogs import ConditioningDialog, RegisterDialog
+    from capa_analyze.gui.widgets.specimen_dialogs import (
+        ConditioningDialog,
+        OxidationDialog,
+        RegisterDialog,
+    )
 
     for dialog, text in (
         (MeasurementDialog("RO-70"), "Log measurement"),
         (MeasurementsDialog(["RO-70", "RO-71"]), "Log measurements"),
         (RegisterDialog(["Red Oak"]), "Register"),
         (ConditioningDialog(["RO-70"]), "Log conditioning"),
+        (OxidationDialog(["CU-1"]), "Log oxidation"),
         (MountingDialog(["RO-70"]), "Log mounting"),
     ):
         qtbot.addWidget(dialog)

@@ -2,7 +2,7 @@
 
 ```
 <db>/
-├── capa-specimens.toml        schema, name, [materials] name = prefix
+├── capa-specimens.toml        schema, name, [materials] name = prefix, [defaults.<material>]
 └── specimens/<SPECIMEN_ID>/
     ├── entries/<entry id>.json   one entry each; the file name is the entry id
     └── files/                    photos, named by their SHA-256
@@ -36,20 +36,30 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 import tomli_w
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from capa_analyze.core.errors import SpecimenError
 from capa_analyze.specimens.entries import (
     ENTRY_KINDS,
+    FOIL_FORM,
     SPECIMEN_ID,
     Entry,
     EntryBase,
+    MountedEntry,
     PhotoEntry,
     RegisteredEntry,
     TestedEntry,
     entry_from_json,
     entry_id_for,
     entry_to_json,
+    is_foil_form,
 )
 from capa_analyze.specimens.specimen import EntryRecord, Specimen, assemble
 
@@ -59,9 +69,53 @@ ENTRIES: Final = "entries"
 FILES: Final = "files"
 DATABASE_SCHEMA: Final = 1
 
+NEW_DATABASE_MATERIALS: Final[dict[str, str]] = {
+    "Red Oak": "RO",
+    "Douglas Fir": "DF",
+    "Copper foil": "CU",
+}
+"""The materials a new database lists unless others are given."""
+
+NEW_DATABASE_DEFAULTS: Final[dict[str, dict[str, Any]]] = {
+    "Copper foil": {
+        "form": FOIL_FORM,
+        "nominal_thickness_mm": 0.0127,
+        "nominal_diameter_mm": 83.69,
+    },
+}
+"""What a new database registers each material with: copper foil is a foil, 12.7 µm
+thick and cut to the UMD CAPA template, 83.69 mm across."""
+
 _PREFIX = re.compile(r"^[A-Z][A-Z0-9]*$")
 _SAMPLE_TAIL = re.compile(r"([A-Za-z][A-Za-z0-9]*)-([0-9]+)\s*$")
 _SUFFIX = re.compile(r"^\.[a-z0-9]{1,10}$")
+
+
+class MaterialDefaults(BaseModel):
+    """What a new specimen of one material is registered with, unless told otherwise.
+
+    Each new specimen's registered entry holds the values, so changing them
+    later does not change specimens already registered.
+
+    Attributes:
+        form: Shape, such as ``disk``; ``foil`` for a foil.
+        batch: Batch, stock or supplier, in words.
+        nominal_diameter_mm: Intended diameter, mm (for a foil, its template's).
+        nominal_thickness_mm: Intended thickness, mm (for a foil, the stock's).
+        tags: Tags.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    form: str | None = None
+    batch: str | None = None
+    nominal_diameter_mm: float | None = Field(default=None, gt=0)
+    nominal_thickness_mm: float | None = Field(default=None, gt=0)
+    tags: tuple[str, ...] = ()
+
+    def fields(self) -> dict[str, Any]:
+        """The values that are set, as fields of a registered entry."""
+        return {k: v for k, v in self.model_dump().items() if v is not None and v != ()}
 
 
 class DatabaseInfo(BaseModel):
@@ -72,6 +126,8 @@ class DatabaseInfo(BaseModel):
         name: The database's name, for people.
         materials: Each material's name and its id prefix, such as
             ``{"Red Oak": "RO"}``.
+        defaults: For some materials, what a new specimen is registered with,
+            such as ``{"Copper foil": MaterialDefaults(form="foil")}``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", populate_by_name=True)
@@ -79,6 +135,7 @@ class DatabaseInfo(BaseModel):
     schema_version: Literal[1] = Field(default=DATABASE_SCHEMA, alias="schema")
     name: str = Field(min_length=1)
     materials: dict[str, str] = Field(default_factory=dict)
+    defaults: dict[str, MaterialDefaults] = Field(default_factory=dict)
 
     @field_validator("materials")
     @classmethod
@@ -94,6 +151,30 @@ class DatabaseInfo(BaseModel):
         if len(set(value.values())) != len(value):
             raise ValueError("two materials share a prefix; give each its own")
         return value
+
+    @model_validator(mode="after")
+    def _defaults_of_listed_materials(self) -> DatabaseInfo:
+        for material in self.defaults:
+            if not any(_same_material(material, m) for m in self.materials):
+                raise ValueError(
+                    f'[defaults."{material}"] names a material that is not listed under '
+                    "[materials]; add it there, or check the spelling"
+                )
+        return self
+
+    def toml(self) -> str:
+        """The text of ``capa-specimens.toml``."""
+        data: dict[str, Any] = {
+            "schema": self.schema_version,
+            "name": self.name,
+            "materials": dict(self.materials),
+        }
+        if self.defaults:
+            data["defaults"] = {
+                m: {k: list(v) if isinstance(v, tuple) else v for k, v in d.fields().items()}
+                for m, d in self.defaults.items()
+            }
+        return tomli_w.dumps(data)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +243,7 @@ def _same_material(a: str, b: str) -> bool:
 
 REGISTER_FIRST = (
     "Register the specimen first: import its material's registry or workbook "
-    '("capa-analyze specimens import"), or use Register specimen on the Specimens tab of the '
+    '("capa-analyze specimens import"), or use Register specimens on the Specimens tab of the '
     "desktop app."
 )
 """How to register a specimen, from either the command line or the desktop app."""
@@ -186,11 +267,16 @@ class SpecimenDatabase:
         self._read_problems: dict[str, list[str]] = {}
         self._assembly_problems: dict[str, list[str]] = {}
         self._general: list[str] = []
+        self._glued: dict[str, str] | None = None  # foil id to specimen id, built when asked
         self.reload()
 
     @classmethod
     def create(
-        cls, path: Path | str, name: str, materials: Mapping[str, str] | None = None
+        cls,
+        path: Path | str,
+        name: str,
+        materials: Mapping[str, str] | None = None,
+        defaults: Mapping[str, Mapping[str, Any]] | None = None,
     ) -> SpecimenDatabase:
         """Make a new, empty database.
 
@@ -199,6 +285,9 @@ class SpecimenDatabase:
             name: The database's name, for people.
             materials: Each material's name and id prefix, such as
                 ``{"Red Oak": "RO", "Douglas Fir": "DF"}``.
+            defaults: For some materials, what a new specimen is registered
+                with (see :class:`MaterialDefaults`), such as
+                ``{"Copper foil": {"form": "foil", "nominal_thickness_mm": 0.0127}}``.
 
         Raises:
             SpecimenError: The folder holds files already, the materials are
@@ -206,7 +295,13 @@ class SpecimenDatabase:
         """
         root = Path(path)
         try:
-            info = DatabaseInfo(name=name, materials=dict(materials or {}))
+            info = DatabaseInfo.model_validate(
+                {
+                    "name": name,
+                    "materials": dict(materials or {}),
+                    "defaults": {m: dict(d) for m, d in (defaults or {}).items()},
+                }
+            )
         except ValidationError as exc:
             raise SpecimenError(f"The database cannot be created: {_describe(exc)}.") from exc
         if root.exists() and (not root.is_dir() or any(root.iterdir())):
@@ -215,7 +310,7 @@ class SpecimenDatabase:
             )
         try:
             (root / SPECIMENS).mkdir(parents=True, exist_ok=True)
-            text = tomli_w.dumps(info.model_dump(by_alias=True))
+            text = info.toml()
             tmp = root / f".{MARKER}.{secrets.token_hex(3)}"
             tmp.write_text(text, encoding="utf-8", newline="\n")
             os.replace(tmp, root / MARKER)
@@ -276,7 +371,38 @@ class SpecimenDatabase:
         for sid in sorted(self._found, key=_specimen_sort_key):
             out.extend(self._read_problems.get(sid, ()))
             out.extend(self._assembly_problems.get(sid, ()))
+        out.extend(self._foil_problems())
         return tuple(out)
+
+    def _foil_problems(self) -> list[str]:
+        """Mountings naming a missing foil, or a foil glued to several specimens.
+
+        :meth:`add` refuses both, but two computers can each write one before
+        they see the other's entries.
+        """
+        out: list[str] = []
+        glued: dict[str, list[str]] = {}
+        for s in self.specimens():
+            if s.foil_id is not None:
+                glued.setdefault(s.foil_id, []).append(s.id)
+        for foil_id, ids in glued.items():
+            names = ", ".join(ids)
+            foil = self._specimens.get(foil_id)
+            if foil is None:
+                out.append(
+                    f"{names}: glued to {foil_id}, which is not in the database. Register the "
+                    "foil, or correct the mounting."
+                )
+            elif not foil.is_foil:
+                out.append(
+                    f"{names}: glued to {foil_id}, which is not a foil. Correct the mounting."
+                )
+            if len(ids) > 1:
+                out.append(
+                    f"{foil_id} is glued to more than one specimen ({names}), but a foil is "
+                    "used once. Correct the wrong mountings."
+                )
+        return out
 
     def prefix(self, material: str) -> str:
         """The id prefix of a material.
@@ -301,6 +427,80 @@ class SpecimenDatabase:
         """
         prefix = self.prefix(material)
         return next(name for name, p in self.info.materials.items() if p == prefix)
+
+    def material_defaults(self, material: str) -> dict[str, Any]:
+        """What a new specimen of the material is registered with, unless told otherwise.
+
+        Raises:
+            SpecimenError: The database does not list the material.
+        """
+        name = self.material_name(material)
+        for listed, defaults in self.info.defaults.items():
+            if _same_material(listed, name):
+                return defaults.fields()
+        return {}
+
+    def foil_materials(self) -> tuple[str, ...]:
+        """Materials of foils: those registered as foils by default, or with a foil registered."""
+        names = {
+            m for m in self.info.materials if is_foil_form(self.material_defaults(m).get("form"))
+        }
+        names.update(s.material for s in self._specimens.values() if s.is_foil)
+        return tuple(sorted(names))
+
+    def resolve_foil(self, text: str) -> str:
+        """The specimen id of a foil from what is written on it.
+
+        Args:
+            text: The foil's id (``CU-12``), or its number (``12``) when the
+                database has one foil material.
+
+        Raises:
+            SpecimenError: The text is neither, or a number is given and the
+                database has no foil material or more than one.
+        """
+        typed = text.strip()
+        if typed.isdecimal():
+            materials = self.foil_materials()
+            if not materials:
+                raise SpecimenError(
+                    f"The database has no foil material, so foil {typed} cannot be found. List "
+                    f'one under [materials] in {self.root / MARKER} with form = "foil" under its '
+                    "[defaults], or give the foil's id."
+                )
+            if len(materials) > 1:
+                ids = " or ".join(f"{self.prefix(m)}-{int(typed)}" for m in materials)
+                raise SpecimenError(
+                    f"The database has more than one foil material; give the foil's id ({ids})."
+                )
+            return f"{self.prefix(materials[0])}-{int(typed)}"
+        foil_id = typed.upper()
+        if not SPECIMEN_ID.match(foil_id):
+            raise SpecimenError(f"{typed!r} is not a foil number or id, such as 12 or CU-12.")
+        return foil_id
+
+    def foil_of(self, specimen_id: str) -> Specimen | None:
+        """The foil a specimen is glued to, or None when it has no foil on record."""
+        foil_id = self.get(specimen_id).foil_id
+        if foil_id is None:
+            return None
+        try:
+            return self.get(foil_id)
+        except KeyError:
+            return None
+
+    def glued_to(self, foil_id: str) -> Specimen | None:
+        """The specimen glued to a foil, or None when the foil is not used yet.
+
+        A foil glued to several (see :attr:`problems`) gives the first by id.
+        """
+        if self._glued is None:
+            self._glued = {}
+            for s in self.specimens():
+                if s.foil_id is not None:
+                    self._glued.setdefault(s.foil_id, s.id)
+        specimen_id = self._glued.get(foil_id)
+        return None if specimen_id is None else self._specimens.get(specimen_id)
 
     def specimens(self) -> tuple[Specimen, ...]:
         """Every specimen, ordered by prefix and number."""
@@ -341,6 +541,7 @@ class SpecimenDatabase:
         self._read_problems.clear()
         self._assembly_problems.clear()
         self._general = []
+        self._glued = None
         base = self.root / SPECIMENS
         try:
             folders = sorted(base.iterdir())
@@ -411,6 +612,7 @@ class SpecimenDatabase:
     def _assemble(self, specimen_id: str) -> None:
         folder = self.root / SPECIMENS / specimen_id
         specimen, problems = assemble(specimen_id, folder, self._found.get(specimen_id, ()))
+        self._glued = None
         self._assembly_problems[specimen_id] = problems
         self._specimens.pop(specimen_id, None)
         if specimen is None:
@@ -451,7 +653,9 @@ class SpecimenDatabase:
             **fields: Other fields of :class:`~capa_analyze.specimens.entries.RegisteredEntry`
                 (``form``, ``batch``, ``label``, ``nominal_diameter_mm``,
                 ``nominal_thickness_mm``, ``tags``) and of every entry
-                (``note``, ``source``).
+                (``note``, ``source``). A registration field not given takes
+                the material's default (:meth:`material_defaults`); one given
+                as None stays empty.
 
         Raises:
             SpecimenError: The material is not listed, the number is taken, a
@@ -459,6 +663,7 @@ class SpecimenDatabase:
         """
         name = self.material_name(material)
         prefix = self.prefix(name)
+        fields = {**self.material_defaults(name), **fields}
         try:
             RegisteredEntry(
                 specimen=f"{prefix}-{number or 0}",
@@ -483,6 +688,57 @@ class SpecimenDatabase:
                 folder.rmdir()  # only when empty: never remove what another computer wrote
             raise
         return self.get(specimen_id)
+
+    def register_many(
+        self,
+        material: str,
+        count: int,
+        *,
+        number: int | None = None,
+        by: str,
+        at: date | datetime | None = None,
+        **fields: Any,
+    ) -> tuple[Specimen, ...]:
+        """Register several new specimens of one material alike, such as a batch of foils.
+
+        Args:
+            material: Material name, as listed in the database.
+            count: How many.
+            number: The first number; the others follow it. None takes the
+                next free numbers.
+            by: Who registers them.
+            at: When they were received or cut, if known.
+            **fields: As for :meth:`register`.
+
+        Raises:
+            SpecimenError: As for :meth:`register`, or a number in the run is
+                taken (then none is registered).
+        """
+        if count < 1:
+            raise SpecimenError("Register at least one specimen.")
+        if number is not None:
+            prefix = self.prefix(material)
+            taken = [
+                f"{prefix}-{n}"
+                for n in range(number, number + count)
+                if (self.root / SPECIMENS / f"{prefix}-{n}").exists()
+            ]
+            if taken:
+                verb = "is" if len(taken) == 1 else "are"
+                raise SpecimenError(
+                    f"{', '.join(taken)} {verb} already in the database, so none was registered. "
+                    "Choose another first number, or leave it out to take the next free numbers."
+                )
+        return tuple(
+            self.register(
+                material,
+                number=None if number is None else number + i,
+                by=by,
+                at=at,
+                **fields,
+            )
+            for i in range(count)
+        )
 
     def _allocate(self, prefix: str, number: int | None) -> tuple[int, Path]:
         base = self.root / SPECIMENS
@@ -539,8 +795,22 @@ class SpecimenDatabase:
         Raises:
             SpecimenError: The specimen is not registered, a superseded entry
                 is not one of the specimen's, the run is already linked to
-                another specimen, a photo's file is not in place, or the
-                database cannot be written.
+                another specimen, a mounting names a foil that cannot be used
+                (see :meth:`_check_foil`), a photo's file is not in place, or
+                the database cannot be written.
+        """
+        self.check(entry)
+        stored, _ = self._write(entry)
+        return stored
+
+    def check(self, entry: EntryBase) -> None:
+        """Refuse an entry as :meth:`add` would, without writing it.
+
+        Use it to check several entries before writing any. Each is checked
+        against the database as it is, not against the others.
+
+        Raises:
+            SpecimenError: As for :meth:`add`, except a failed write.
         """
         if type(entry) not in ENTRY_KINDS.values():
             raise SpecimenError(
@@ -561,8 +831,6 @@ class SpecimenDatabase:
                 "supersede entries of its own specimen; check the ids."
             )
         self._check_kind(specimen, entry)
-        stored, _ = self._write(entry)
-        return stored
 
     def _check_kind(self, specimen: Specimen, entry: EntryBase) -> None:
         if isinstance(entry, RegisteredEntry):
@@ -587,12 +855,57 @@ class SpecimenDatabase:
                         f"Run {entry.run_id} is already linked to {other.id}. If that is "
                         f"wrong, supersede {other.id}'s tested entry first."
                     )
+        elif isinstance(entry, MountedEntry) and entry.foil is not None:
+            self._check_foil(specimen, entry)
         elif isinstance(entry, PhotoEntry):
             path = specimen.folder / entry.file
             if not path.is_file() or _hash_file(path) != entry.sha256:
                 raise SpecimenError(
                     f"{entry.file} is not in {specimen.id}'s folder with that hash. Add photos "
                     "with add_photo, which copies the file in."
+                )
+
+    def _check_foil(self, specimen: Specimen, entry: MountedEntry) -> None:
+        """A mounting may name a registered foil that is not retired and not glued
+        to any other specimen; a specimen already glued to another foil must
+        supersede that mounting.
+        """
+        foil_id = entry.foil
+        if specimen.is_foil:
+            raise SpecimenError(
+                f"{specimen.id} is a foil. Log the mounting on the specimen glued to it, with "
+                f"{specimen.id} as its foil."
+            )
+        try:
+            foil = self.get(str(foil_id))
+        except KeyError:
+            raise SpecimenError(
+                f"{foil_id} is not in the database. Register the foil first, then log the mounting."
+            ) from None
+        if not foil.is_foil:
+            form = foil.registration.form or "no form"
+            raise SpecimenError(
+                f"{foil_id} is not a foil (it is registered as {form}). Give the foil the "
+                "specimen is glued to."
+            )
+        if foil.status == "retired":
+            raise SpecimenError(f"{foil_id} is retired. Give another foil.")
+        for other in self._specimens.values():
+            if other.id != specimen.id and other.foil_id == foil_id:
+                raise SpecimenError(
+                    f"{foil_id} is already glued to {other.id}, and a foil is used once. If "
+                    f"that is wrong, correct {other.id}'s mounting first."
+                )
+        for r in specimen.active():
+            old = r.entry
+            if (
+                isinstance(old, MountedEntry)
+                and old.foil not in (None, foil_id)
+                and r.id not in entry.supersedes
+            ):
+                raise SpecimenError(
+                    f"{specimen.id} is already glued to {old.foil}. If that is wrong, correct "
+                    "that mounting instead of adding another."
                 )
 
     def supersede[E: EntryBase](

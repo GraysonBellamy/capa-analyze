@@ -20,6 +20,6 @@ description: The words CAPA Analyzer and these pages use, each in one or two sen
 | **Group** | Runs of one material at one test condition, the replicates of each other. |
 | **Average** | A group's mean curves with their spread. |
 | **Recipe** | The settings processing uses. The defaults suit most runs; [Recipe and settings](../reference/settings.md) says where to change one. |
-| **Specimen database** | The lab's record of each specimen: weighings, dimensions, drying and mounting. Processing takes the dry mass and diameter from it. |
+| **Specimen database** | The lab's record of each specimen and foil: weighings, dimensions, drying, oxidation and mounting. Processing takes the dry mass and diameter from it. |
 | **Instrument registry** | The calibrations of the camera and other instruments, each with the date it applies from. |
 | **Band table** | A run's measured background for the IR temperature. See [Band tables](../reference/band-table.md). |

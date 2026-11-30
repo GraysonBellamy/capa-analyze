@@ -1,5 +1,5 @@
-"""Forms for the specimen database: a measurement of one or several specimens, a new
-specimen, a conditioning step, a mounting.
+"""Forms for the specimen database: a measurement of one or several specimens, new
+specimens, a conditioning step, a foil's oxidation, a mounting.
 
 Each dialog returns plain values (``result_value``) for the view-model; it
 writes nothing itself.
@@ -7,6 +7,7 @@ writes nothing itself.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -79,6 +80,19 @@ METHODS = (
     ("Room", "room"),
     ("Other", "other"),
 )
+FORMS = (
+    ("Disk", "disk"),
+    ("Foil", "foil"),
+)
+ATMOSPHERES = (
+    ("Air", "air"),
+    ("Oxygen", "oxygen"),
+    ("Nitrogen", "nitrogen"),
+    ("Argon", "argon"),
+)
+FOIL_TYPED = re.compile(r"^(\d+|[A-Za-z][A-Za-z0-9]*-\d+)$")
+"""A foil as typed in the mounting form: its number (12) or its id (CU-12)."""
+FOIL_TIP = "The number written on the foil, such as 12, or its id, such as CU-12"
 
 
 def _editable(values: tuple[tuple[str, str], ...]) -> QComboBox:
@@ -98,6 +112,15 @@ def stored(box: QComboBox) -> str:
     if index >= 0:
         return str(box.itemData(index))
     return text.lower().replace(" ", "_")
+
+
+def _choose(box: QComboBox, code: str | None) -> None:
+    """Show the listed entry stored as ``code``, or the text itself when none is."""
+    index = box.findData(code)
+    if index >= 0:
+        box.setCurrentIndex(index)
+    else:
+        box.setCurrentText(code or "")
 
 
 def _today() -> QDateEdit:
@@ -147,7 +170,7 @@ def _understood(text: str, unit: str = "") -> str:
 class _CommonFields:
     """Quantity, item, instrument, phase, date and note: shared by two forms."""
 
-    def build(self, form: QFormLayout, length_unit: str = "mm") -> None:
+    def build(self, form: QFormLayout, length_unit: str = "mm", item: str = "wood") -> None:
         self.quantity = _editable(QUANTITIES)
         self.quantity.setToolTip("Choose one, or type another quantity and give its unit")
         self.unit = QLineEdit()
@@ -162,6 +185,7 @@ class _CommonFields:
         unit_row.addWidget(self.unit)
         unit_row.addWidget(self.length_unit)
         self.item = _editable(ITEMS)
+        _choose(self.item, item)
         self.instrument = _editable(INSTRUMENTS)
         self.phase = QComboBox()
         for label, value in PHASES:
@@ -253,11 +277,12 @@ class MeasurementDialog(QDialog, _CommonFields):
         parent: QWidget | None = None,
         title: str = "",
         length_unit: str = "mm",
+        item: str = "wood",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(title or f"Log a measurement of {specimen}")
         form = QFormLayout()
-        self.build(form, length_unit)
+        self.build(form, length_unit, item)
         self.readings = QLineEdit()
         self.readings.setPlaceholderText("17.47692  (repeats separated by spaces)")
         form.insertRow(2, "Readings", self.readings)
@@ -303,12 +328,16 @@ class MeasurementsDialog(QDialog, _CommonFields):
     """The same measurement for several specimens, row by row (a rack of discs)."""
 
     def __init__(
-        self, specimens: list[str], parent: QWidget | None = None, length_unit: str = "mm"
+        self,
+        specimens: list[str],
+        parent: QWidget | None = None,
+        length_unit: str = "mm",
+        item: str = "wood",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Log a measurement of {_who(specimens)}")
         form = QFormLayout()
-        self.build(form, length_unit)
+        self.build(form, length_unit, item)
         self.table = QTableWidget(len(specimens), 3)
         self.table.setHorizontalHeaderLabels(["Specimen", "Readings (blank: skip)", "Read as"])
         for row, sid in enumerate(specimens):
@@ -378,31 +407,55 @@ class MeasurementsDialog(QDialog, _CommonFields):
 
 
 class RegisterDialog(QDialog):
-    """A new specimen: material, number (or the next free), batch, nominal size, tags."""
+    """New specimens: material, number (or the next free), how many, form, batch,
+    nominal size, tags.
 
-    def __init__(self, materials: list[str], parent: QWidget | None = None) -> None:
+    Choosing a material fills in what the database registers it with by
+    default, such as a foil's form, stock thickness and template diameter.
+    """
+
+    def __init__(
+        self,
+        materials: list[str],
+        parent: QWidget | None = None,
+        defaults: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Register a specimen")
+        self.setWindowTitle("Register specimens")
+        self.setMinimumWidth(420)  # room for a stock such as "C11000 copper, annealed"
+        self.defaults = defaults or {}
         form = QFormLayout()
         self.material = QComboBox()
         self.material.addItems(materials)
         self.number = QSpinBox()
         self.number.setRange(0, 100000)
         self.number.setSpecialValueText("next free")
+        self.number.setToolTip(
+            "The number written on it; with several, the first. 'next free' takes the next "
+            "unused numbers."
+        )
+        self.count = QSpinBox()
+        self.count.setRange(1, 1000)
+        self.count.setToolTip("Register this many alike, numbered on from the first")
+        self.form_box = _editable(FORMS)
+        self.form_box.setToolTip("Foil marks a foil: specimens are glued to foils")
         self.batch = QLineEdit()
+        self.batch.setToolTip("Batch, board, stock or supplier")
         self.label = QLineEdit()
         self.diameter = QDoubleSpinBox()
         self.thickness = QDoubleSpinBox()
         for box in (self.diameter, self.thickness):
             box.setRange(0.0, 1000.0)
-            box.setDecimals(2)
+            box.setDecimals(4)
             box.setSpecialValueText("—")
             box.setSuffix(" mm")
         self.tags = QLineEdit()
         self.tags.setPlaceholderText("comma separated")
         form.addRow("Material", self.material)
         form.addRow("Number", self.number)
-        form.addRow("Batch / board", self.batch)
+        form.addRow("How many", self.count)
+        form.addRow("Form", self.form_box)
+        form.addRow("Batch / stock", self.batch)
         form.addRow("Label", self.label)
         form.addRow("Nominal diameter", self.diameter)
         form.addRow("Nominal thickness", self.thickness)
@@ -410,23 +463,39 @@ class RegisterDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.addLayout(form)
         layout.addWidget(_buttons(self, "Register"))
-        self.result_value: tuple[str, int | None, dict[str, Any]] | None = None
+        self.material.currentTextChanged.connect(self.fill_defaults)
+        self.fill_defaults(self.material.currentText())
+        self.result_value: tuple[str, int | None, dict[str, Any], int] | None = None
+
+    def fill_defaults(self, material: str) -> None:
+        """Show what the material is registered with by default."""
+        values = self.defaults.get(material, {})
+        _choose(self.form_box, values.get("form", "disk"))
+        self.batch.setText(values.get("batch", ""))
+        self.diameter.setValue(values.get("nominal_diameter_mm") or 0.0)
+        self.thickness.setValue(values.get("nominal_thickness_mm") or 0.0)
+        self.tags.setText(", ".join(values.get("tags", ())))
 
     def accept(self) -> None:
-        """Collect the fields."""
-        fields: dict[str, Any] = {"form": "disk"}
-        if self.batch.text().strip():
-            fields["batch"] = self.batch.text().strip()
-        if self.label.text().strip():
-            fields["label"] = self.label.text().strip()
-        if self.diameter.value() > 0:
-            fields["nominal_diameter_mm"] = self.diameter.value()
-        if self.thickness.value() > 0:
-            fields["nominal_thickness_mm"] = self.thickness.value()
-        tags = tuple(t.strip() for t in self.tags.text().split(",") if t.strip())
-        if tags:
-            fields["tags"] = tags
-        self.result_value = (self.material.currentText(), self.number.value() or None, fields)
+        """Collect the fields. A field left empty stays empty, even with a default."""
+
+        def text(edit: QLineEdit) -> str | None:
+            return edit.text().strip() or None
+
+        fields: dict[str, Any] = {
+            "form": stored(self.form_box) or None,
+            "batch": text(self.batch),
+            "label": text(self.label),
+            "nominal_diameter_mm": self.diameter.value() or None,
+            "nominal_thickness_mm": self.thickness.value() or None,
+            "tags": tuple(t.strip() for t in self.tags.text().split(",") if t.strip()),
+        }
+        self.result_value = (
+            self.material.currentText(),
+            self.number.value() or None,
+            fields,
+            self.count.value(),
+        )
         super().accept()
 
 
@@ -473,11 +542,83 @@ class ConditioningDialog(QDialog):
         super().accept()
 
 
-class MountingDialog(QDialog):
-    """Mounting: foil number, adhesive, paint, retainer, insulation.
+class OxidationDialog(QDialog):
+    """A foil oxidation step, the same for every foil it is logged for.
 
-    Several specimens share everything but the foil number, which each has in
-    its own row.
+    The form starts with the temperature, time, atmosphere and furnace of the
+    last oxidation logged, since foils are usually oxidized the same way.
+    """
+
+    def __init__(
+        self,
+        specimens: list[str],
+        parent: QWidget | None = None,
+        last: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(f"Log oxidation of {_who(specimens)}")
+        self.setMinimumWidth(420)
+        form = QFormLayout()
+        if len(specimens) > 1:
+            form.addRow("Foils", _listed(specimens))
+        self.temperature = QDoubleSpinBox()
+        self.temperature.setRange(0.0, 1500.0)
+        self.temperature.setDecimals(1)
+        self.temperature.setSuffix(" °C")
+        self.temperature.setToolTip("Furnace temperature")
+        self.duration = QDoubleSpinBox()
+        self.duration.setRange(0.0, 1000.0)
+        self.duration.setDecimals(2)
+        self.duration.setSuffix(" h")
+        self.duration.setSpecialValueText("—")
+        self.duration.setToolTip("Time at temperature")
+        self.atmosphere = _editable(ATMOSPHERES)
+        self.atmosphere.setToolTip("The gas around the foil; choose one or type another")
+        self.furnace = QLineEdit()
+        self.furnace.setToolTip("The furnace or oven used")
+        self.when = _today()
+        self.note = QLineEdit()
+        last = last or {}
+        self.temperature.setValue(last.get("temperature_c") or 0.0)
+        self.duration.setValue(last.get("duration_h") or 0.0)
+        _choose(self.atmosphere, last.get("atmosphere") or "air")
+        self.furnace.setText(last.get("furnace") or "")
+        form.addRow("Temperature", self.temperature)
+        form.addRow("Duration", self.duration)
+        form.addRow("Atmosphere", self.atmosphere)
+        form.addRow("Furnace", self.furnace)
+        form.addRow("Started", self.when)
+        form.addRow("Note", self.note)
+        self.error = QLabel("")
+        self.error.setStyleSheet(colours.error_style())
+        layout = QVBoxLayout(self)
+        layout.addLayout(form)
+        layout.addWidget(self.error)
+        layout.addWidget(_buttons(self, "Log oxidation"))
+        self.result_value: dict[str, Any] | None = None
+
+    def accept(self) -> None:
+        """Collect the fields; the temperature is needed."""
+        if self.temperature.value() <= 0:
+            self.error.setText("Give the furnace temperature.")
+            return
+        start: date = self.when.date().toPython()  # type: ignore[assignment]
+        self.result_value = {
+            "temperature_c": self.temperature.value(),
+            "duration_h": self.duration.value() or None,
+            "atmosphere": stored(self.atmosphere) or None,
+            "furnace": self.furnace.text().strip() or None,
+            "at": start,
+            "note": self.note.text().strip() or None,
+        }
+        super().accept()
+
+
+class MountingDialog(QDialog):
+    """Mounting: foil, adhesive, paint, retainer, insulation.
+
+    The foil is given by the number written on it, or by its id. Several
+    specimens share everything but the foil, which each has in its own row.
     """
 
     def __init__(self, specimens: list[str], parent: QWidget | None = None) -> None:
@@ -487,16 +628,17 @@ class MountingDialog(QDialog):
         several = len(specimens) > 1
         form = QFormLayout()
         self.foils = QTableWidget(len(specimens), 2)
-        self.foils.setHorizontalHeaderLabels(["Specimen", "Foil number (blank: none)"])
+        self.foils.setHorizontalHeaderLabels(["Specimen", "Foil (blank: none)"])
+        self.foils.horizontalHeaderItem(1).setToolTip(FOIL_TIP)  # type: ignore[union-attr]
         for row, sid in enumerate(specimens):
             shown = QTableWidgetItem(sid)
             shown.setFlags(shown.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.foils.setItem(row, 0, shown)
             self.foils.setItem(row, 1, QTableWidgetItem(""))
         self.foils.horizontalHeader().setStretchLastSection(True)
-        self.foil = QSpinBox()
-        self.foil.setRange(0, 100000)
-        self.foil.setSpecialValueText("—")
+        self.foil = QLineEdit()
+        self.foil.setPlaceholderText("12 or CU-12")
+        self.foil.setToolTip(FOIL_TIP)
         self.adhesive = QLineEdit("Resbond 904")
         self.paint = QLineEdit()
         self.retainer = QLineEdit()
@@ -504,7 +646,7 @@ class MountingDialog(QDialog):
         self.when = _today()
         self.note = QLineEdit()
         if not several:
-            form.addRow("Foil number", self.foil)
+            form.addRow("Foil", self.foil)
         form.addRow("Adhesive", self.adhesive)
         form.addRow("Paint", self.paint)
         form.addRow("Retainer", self.retainer)
@@ -522,28 +664,29 @@ class MountingDialog(QDialog):
         layout.addWidget(_buttons(self, "Log mounting"))
         self.result_value: list[tuple[str, dict[str, Any]]] | None = None
 
-    def _foil_numbers(self) -> list[int | None]:
-        """Each specimen's foil number, in order.
+    def _foils(self) -> list[str | None]:
+        """Each specimen's foil as typed, in order.
 
         Raises:
-            ValueError: A row holds something other than a whole number.
+            ValueError: A foil is neither a number nor an id.
         """
         if len(self.specimens) == 1:
-            return [self.foil.value() or None]
-        numbers: list[int | None] = []
-        for row, sid in enumerate(self.specimens):
-            item = self.foils.item(row, 1)
-            text = "" if item is None else item.text().strip()
-            if text and not text.isdecimal():
-                raise ValueError(f"{sid}: the foil number must be a whole number.")
-            numbers.append(int(text) if text else None)
-        return numbers
+            typed = [self.foil.text().strip()]
+        else:
+            items = (self.foils.item(row, 1) for row in range(len(self.specimens)))
+            typed = ["" if item is None else item.text().strip() for item in items]
+        for sid, text in zip(self.specimens, typed, strict=True):
+            if text and not FOIL_TYPED.match(text):
+                raise ValueError(
+                    f"{sid}: give the foil's number, such as 12, or its id, such as CU-12."
+                )
+        return [text or None for text in typed]
 
     def accept(self) -> None:
         """Collect the fields, one set per specimen."""
         when: date = self.when.date().toPython()  # type: ignore[assignment]
         try:
-            numbers = self._foil_numbers()
+            foils = self._foils()
         except ValueError as exc:
             self.error.setText(str(exc))
             return
@@ -560,7 +703,6 @@ class MountingDialog(QDialog):
             "note": text(self.note),
         }
         self.result_value = [
-            (sid, {"foil_number": number, **shared})
-            for sid, number in zip(self.specimens, numbers, strict=True)
+            (sid, {"foil": foil, **shared}) for sid, foil in zip(self.specimens, foils, strict=True)
         ]
         super().accept()

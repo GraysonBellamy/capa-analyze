@@ -1,7 +1,7 @@
 """Entries of the specimen database: one small JSON file per thing that happened.
 
-Every event in a specimen's life (receipt, conditioning, a weighing, mounting,
-the test, a photo, a note) is one entry. An entry is written once and never
+Every event in a specimen's life (receipt, conditioning, a weighing, a foil's
+oxidation, mounting, the test, a photo, a note) is one entry. An entry is written once and never
 changed. A correction is a new entry that names the entries it **supersedes**,
 with an optional reason; the old entries stay on disk, marked superseded.
 
@@ -58,6 +58,15 @@ the smallest step the balance reads, g."""
 
 INCH_UNITS: Final = frozenset({"in", "inch", "inches", '"'})
 """Ways of writing inches. A length read in inches is stored in millimetres."""
+
+FOIL_FORM: Final = "foil"
+"""The registered ``form`` of a foil: specimens are glued to foils."""
+
+
+def is_foil_form(form: str | None) -> bool:
+    """Whether a registered form marks a foil, however it is capitalised."""
+    return form is not None and form.strip().casefold() == FOIL_FORM
+
 
 Phase = Literal["preparation", "before_test", "after_test"]
 """When in the specimen's life a measurement was made."""
@@ -229,7 +238,8 @@ class RegisteredEntry(EntryBase):
     Attributes:
         material: Material name as listed in the database's ``[materials]``.
         number: Specimen number; the id is ``<prefix>-<number>``.
-        form: Shape, such as ``disk``.
+        form: Shape, such as ``disk``. ``foil`` marks a foil: specimens are
+            glued to foils, and a foil's own measurements are of item ``foil``.
         batch: Batch, board or supplier, in words.
         label: What is written on the specimen, when it differs from the id.
         nominal_diameter_mm: Intended diameter, mm.
@@ -362,11 +372,32 @@ class ConditioningEntry(EntryBase):
     ended: When = None
 
 
+class OxidizedEntry(EntryBase):
+    """The foil was heated to grow its oxide layer before it was glued.
+
+    Attributes:
+        temperature_c: Furnace temperature, °C.
+        duration_h: Time at that temperature, hours.
+        atmosphere: The gas around the foil, such as ``air``.
+        furnace: The furnace or oven used.
+        ended: When it ended, when known.
+    """
+
+    kind: Literal["oxidized"] = "oxidized"
+    temperature_c: float | None = None
+    duration_h: float | None = Field(default=None, ge=0)
+    atmosphere: str | None = None
+    furnace: str | None = None
+    ended: When = None
+
+
 class MountedEntry(EntryBase):
     """The specimen was bonded to its foil and prepared for the holder.
 
     Attributes:
-        foil_number: Number of the foil it is bonded to.
+        foil: The foil it is glued to, as that foil's specimen id (``CU-12``).
+        foil_number: Number of the foil it is bonded to, when the foil has no
+            record of its own (imported entries, or a database without foils).
         adhesive: Adhesive, such as ``Resbond 904``.
         paint: Paint on the exposed face.
         retainer: Retainer ring used.
@@ -374,11 +405,27 @@ class MountedEntry(EntryBase):
     """
 
     kind: Literal["mounted"] = "mounted"
+    foil: str | None = Field(default=None, pattern=SPECIMEN_ID.pattern)
     foil_number: int | None = Field(default=None, ge=0)
     adhesive: str | None = None
     paint: str | None = None
     retainer: str | None = None
     insulation: str | None = None
+
+    @model_validator(mode="after")
+    def _one_foil(self) -> Self:
+        if self.foil is not None and self.foil_number is not None:
+            raise ValueError("give the foil's id or its number, not both")
+        if self.foil is not None and self.foil == self.specimen:
+            raise ValueError("a specimen cannot be glued to itself")
+        return self
+
+    @property
+    def foil_label(self) -> str | None:
+        """The foil as people name it: ``CU-12``, or ``foil 114`` without a record."""
+        if self.foil is not None:
+            return self.foil
+        return None if self.foil_number is None else f"foil {self.foil_number}"
 
 
 class TestedEntry(EntryBase):
@@ -455,6 +502,7 @@ Entry = Annotated[
     | TagsEntry
     | MeasurementEntry
     | ConditioningEntry
+    | OxidizedEntry
     | MountedEntry
     | TestedEntry
     | PhotoEntry
@@ -469,6 +517,7 @@ ENTRY_KINDS: Final[dict[str, type[EntryBase]]] = {
     "tags": TagsEntry,
     "measurement": MeasurementEntry,
     "conditioning": ConditioningEntry,
+    "oxidized": OxidizedEntry,
     "mounted": MountedEntry,
     "tested": TestedEntry,
     "photo": PhotoEntry,

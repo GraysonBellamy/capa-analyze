@@ -14,7 +14,8 @@ from capa_analyze.app.settings import Settings, user_name
 from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError, SpecimenError
 from capa_analyze.export.specimens_excel import export_specimens
-from capa_analyze.specimens import SpecimenDatabase
+from capa_analyze.specimens import Specimen, SpecimenDatabase
+from capa_analyze.specimens.database import NEW_DATABASE_DEFAULTS, NEW_DATABASE_MATERIALS
 from capa_analyze.specimens.entries import (
     QUANTITY_UNITS,
     MeasurementEntry,
@@ -93,7 +94,8 @@ def init(
         typer.Option(
             "--material",
             help='A material and the prefix of its specimen ids, such as "Red Oak=RO". Repeat '
-            "for more. Default: Red Oak=RO and Douglas Fir=DF.",
+            "for more. Default: Red Oak=RO, Douglas Fir=DF and Copper foil=CU (foils, "
+            "12.7 µm thick, 83.69 mm across).",
         ),
     ] = None,
     use: Annotated[
@@ -105,7 +107,7 @@ def init(
         ),
     ] = True,
 ) -> None:
-    """Create a specimen database, by default for red oak (RO) and Douglas fir (DF).
+    """Create a specimen database, by default for red oak (RO), Douglas fir (DF) and copper foil (CU).
 
     It becomes your default database unless --no-use is given. To work with the
     lab's shared database instead, use "capa-analyze specimens use FOLDER".
@@ -115,8 +117,12 @@ def init(
         capa-analyze specimens init S:/lab/capa-specimens
     """
     try:
-        chosen = _materials(materials) if materials else {"Red Oak": "RO", "Douglas Fir": "DF"}
-        db = SpecimenDatabase.create(folder, name, materials=chosen)
+        if materials:
+            db = SpecimenDatabase.create(folder, name, materials=_materials(materials))
+        else:
+            db = SpecimenDatabase.create(
+                folder, name, materials=NEW_DATABASE_MATERIALS, defaults=NEW_DATABASE_DEFAULTS
+            )
     except (CapaAnalyzeError, OSError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"Created the specimen database {db.root}")
@@ -180,18 +186,45 @@ def import_(
         typer.echo(f"  check: {problem}")
 
 
-def _row(s: Any) -> dict[str, Any]:
+def _glued(db: SpecimenDatabase, s: Specimen) -> str | None:
+    """For a specimen, the foil it is glued to; for a foil, the specimen glued to it."""
+    if s.is_foil:
+        partner = db.glued_to(s.id)
+        return None if partner is None else partner.id
+    mounting = s.mounting()
+    return None if mounting is None else mounting.foil_label
+
+
+def _row(db: SpecimenDatabase, s: Specimen) -> dict[str, Any]:
     dry = s.dry_mass()
     dia = s.diameter()
+    foil = s.foil_mass()
     return {
         "id": s.id,
         "material": s.material,
+        "form": s.registration.form,
         "status": s.status,
         "tags": list(s.tags),
         "dry_mass_g": None if dry is None else dry.value,
+        "foil_mass_g": None if foil is None else foil.value,
         "diameter_mm": None if dia is None else dia.value,
+        "glued_to": _glued(db, s),
         "runs": list(s.run_ids()),
     }
+
+
+def _oxidation(entry: Any) -> str:
+    """An oxidation step in words: ``400 °C for 2 h in air``."""
+    parts = []
+    if entry["temperature_c"] is not None:
+        parts.append(f"{entry['temperature_c']:g} °C")
+    if entry["duration_h"] is not None:
+        parts.append(f"for {entry['duration_h']:g} h")
+    if entry["atmosphere"]:
+        parts.append(f"in {entry['atmosphere']}")
+    if entry["furnace"]:
+        parts.append(f"({entry['furnace']})")
+    return " ".join(parts)
 
 
 @specimens_app.command("list")
@@ -200,7 +233,9 @@ def list_(
     material: Annotated[str | None, typer.Option("--material", help="Only this material.")] = None,
     as_json: JsonOpt = False,
 ) -> None:
-    """List specimens with their status, dry mass and diameter.
+    """List specimens and foils with their status, mass, diameter and what they are glued to.
+
+    The mass is a specimen's dry mass and a foil's latest mass before gluing.
 
     Example:
 
@@ -209,7 +244,7 @@ def list_(
     try:
         database = _db(db)
         rows = [
-            _row(s)
+            _row(database, s)
             for s in database.specimens()
             if material is None or s.material.lower() == material.lower()
         ]
@@ -219,11 +254,18 @@ def list_(
         typer.echo(json.dumps(rows, indent=2))
         return
     if rows:
-        typer.echo(f"{'Specimen':<8} {'Status':<12} {'Dry mass':>12} {'Diameter':>12}  Runs")
+        typer.echo(
+            f"{'Specimen':<8} {'Status':<12} {'Mass':>12} {'Diameter':>12}  {'Glued to':<9} Runs"
+        )
     for r in rows:
-        dry = "—" if r["dry_mass_g"] is None else f"{r['dry_mass_g']:.5f} g"
+        mass = r["foil_mass_g"] if r["form"] == "foil" else r["dry_mass_g"]
+        shown = "—" if mass is None else f"{mass:.5f} g"
         dia = "—" if r["diameter_mm"] is None else f"{r['diameter_mm']:.4f} mm"
-        typer.echo(f"{r['id']:<8} {r['status']:<12} {dry:>12} {dia:>12}  {', '.join(r['runs'])}")
+        glued = r["glued_to"] or "—"
+        typer.echo(
+            f"{r['id']:<8} {r['status']:<12} {shown:>12} {dia:>12}  {glued:<9} "
+            f"{', '.join(r['runs'])}"
+        )
     which = f" of {material}" if material else ""
     typer.echo(f"{common.count(len(rows), 'specimen')}{which} in {database.root}.")
     for problem in database.problems:
@@ -263,14 +305,25 @@ def show(
         for r in s.entries
     ]
     if as_json:
-        typer.echo(json.dumps({**_row(s), "entries": history}, indent=2, default=str))
+        typer.echo(json.dumps({**_row(database, s), "entries": history}, indent=2, default=str))
         return
-    row = _row(s)
+    row = _row(database, s)
     typer.echo(f"{s.id}  {s.material}  {s.status}  tags: {', '.join(s.tags) or '—'}")
-    for label, derived in (("Dry mass", s.dry_mass()), ("Diameter", s.diameter())):
+    values = (
+        (("Mass", s.foil_mass()), ("Diameter", s.diameter()), ("Thickness", s.thickness()))
+        if s.is_foil
+        else (("Dry mass", s.dry_mass()), ("Diameter", s.diameter()))
+    )
+    for label, derived in values:
         if derived is not None:
             typer.echo(f"{label:<10} {derived.value} {derived.unit}  ({derived.rule})")
-    typer.echo(f"Runs       {', '.join(row['runs']) or '—'}")
+    typer.echo(f"{'Glued to':<10} {row['glued_to'] or '—'}")
+    foil = None if s.is_foil else database.foil_of(s.id)
+    if foil is not None:
+        mass = foil.foil_mass()
+        shown = "not weighed" if mass is None else f"{mass.value} g  ({mass.rule})"
+        typer.echo(f"{'Foil mass':<10} {shown}")
+    typer.echo(f"{'Runs':<10} {', '.join(row['runs']) or '—'}")
     for h in history:
         mark = " " if h["active"] else "x"
         what = h["kind"]
@@ -279,6 +332,12 @@ def show(
             what = f"{h['quantity']} of {h['item']}: {readings} {h['unit']}"
             if h["instrument"]:
                 what += f", {instrument_name(h['instrument'])}"
+        elif what == "oxidized":
+            what = f"oxidized: {_oxidation(h)}"
+        elif what == "mounted":
+            number = h["foil_number"]
+            foil_label = h["foil"] or (None if number is None else f"foil {number}")
+            what = "mounted" if foil_label is None else f"mounted on {foil_label}"
         typer.echo(f" {mark} {h.get('at') or '—'!s:<26} {what}  {h.get('note') or ''}")
 
 
@@ -287,7 +346,10 @@ def log(
     specimen: Annotated[str, typer.Argument(help="Specimen id, such as RO-70.")],
     quantity: Annotated[str, typer.Argument(help="mass, diameter, thickness or moisture_content.")],
     readings: Annotated[list[float], typer.Argument(help="One or more readings.")],
-    item: Annotated[str, typer.Option("--item", help="What was measured.")] = "wood",
+    item: Annotated[
+        str | None,
+        typer.Option("--item", help="What was measured. Default: wood, or foil for a foil."),
+    ] = None,
     instrument: Annotated[
         str | None,
         typer.Option(
@@ -332,6 +394,11 @@ def log(
                 "give its unit with --unit."
             )
         database = _db(db)
+        if item is None:
+            try:
+                item = database.get(specimen).item
+            except KeyError:
+                item = "wood"  # adding the entry says the specimen is not registered
         values = tuple(readings)
         converted = is_inches(unit or "") and QUANTITY_UNITS.get(quantity, "mm") == "mm"
         if converted:

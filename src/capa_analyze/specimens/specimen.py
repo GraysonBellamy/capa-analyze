@@ -1,10 +1,16 @@
 """A specimen as its entries describe it, and the rules that derive values from them.
 
 A specimen is the list of its entries. Its material, number, tags and status,
-and every derived value (dry mass, diameter, thickness, test-day masses) are
-computed from the **active** entries, those no other entry supersedes. A
-derived value is never stored; each one names the entries it used and their
-file hashes, so a result computed from it can say exactly where it came from.
+and every derived value (dry mass, diameter, thickness, foil mass, test-day
+masses) are computed from the **active** entries, those no other entry
+supersedes. A derived value is never stored; each one names the entries it
+used and their file hashes, so a result computed from it can say exactly where
+it came from.
+
+A foil (registered with form ``foil``) is a specimen too. Its measurements are
+of item ``foil``, and its diameter and thickness fall back to the nominal
+values of its registration, because foils are usually cut to a template from
+stock of a stated thickness rather than measured one by one.
 
 Entries are ordered by when they happened (``at``): entries with no time come
 first, a date with no time counts as the start of that day, and entries at the
@@ -27,13 +33,15 @@ from capa_analyze.specimens.entries import (
     EntryBase,
     MeasurementEntry,
     MountedEntry,
+    OxidizedEntry,
     RegisteredEntry,
     RetiredEntry,
     TagsEntry,
     TestedEntry,
+    is_foil_form,
 )
 
-Status = Literal["registered", "conditioning", "mounted", "tested", "retired"]
+Status = Literal["registered", "conditioning", "oxidized", "mounted", "tested", "retired"]
 """How far the specimen has gone, from its active entries."""
 
 DRY_MASS_RULE: Final = (
@@ -41,8 +49,16 @@ DRY_MASS_RULE: Final = (
     "an unknown phase; the mean of one entry's repeat readings counts as one weighing"
 )
 _SIZE_RULE: Final = (
-    "latest active {quantity} measurement of the bare wood (item wood) not made after the "
+    "latest active {quantity} measurement of the {what} (item {item}) not made after the "
     "test, ordered by when it was made and then when it was recorded; mean of its readings"
+)
+_NOMINAL_RULE: Final = (
+    "nominal {quantity} from the foil's registration; the foil (item foil) has no active "
+    "{quantity} measurement"
+)
+FOIL_MASS_RULE: Final = (
+    "latest active mass of the foil (item foil) not made after the test, ordered by when it "
+    "was made and then when it was recorded; mean of its readings"
 )
 _TEST_MASS_RULE: Final = (
     "latest active {phase} mass of item {item} for run {run_id}, ordered by when it was made "
@@ -50,6 +66,7 @@ _TEST_MASS_RULE: Final = (
 )
 _STAGES: Final[dict[type[EntryBase], int]] = {
     ConditioningEntry: 1,
+    OxidizedEntry: 1,
     MountedEntry: 2,
     TestedEntry: 3,
 }
@@ -124,8 +141,9 @@ class Specimen:
         material: Material name.
         number: Specimen number.
         tags: Current tags, sorted.
-        status: ``registered``, ``conditioning``, ``mounted``, ``tested`` or
-            ``retired``: the furthest stage its active entries reach.
+        status: ``registered``, ``conditioning`` (``oxidized`` for a foil
+            heated to grow its oxide), ``mounted``, ``tested`` or ``retired``:
+            the furthest stage its active entries reach.
         entries: Every entry, active and superseded, in the order they happened.
         folder: The specimen's folder in the database.
         registration: Its active ``registered`` entry.
@@ -140,9 +158,35 @@ class Specimen:
     folder: Path
     registration: RegisteredEntry
 
+    @property
+    def is_foil(self) -> bool:
+        """Whether this is a foil: registered with form ``foil``."""
+        return is_foil_form(self.registration.form)
+
+    @property
+    def item(self) -> str:
+        """The item its own measurements are of: ``foil`` for a foil, else ``wood``."""
+        return "foil" if self.is_foil else "wood"
+
     def active(self) -> tuple[EntryRecord, ...]:
         """The entries no other entry supersedes, in the order they happened."""
         return tuple(r for r in self.entries if r.active)
+
+    def mounting(self) -> MountedEntry | None:
+        """Its latest active mounting, or None when it was not mounted."""
+        found = [r.entry for r in self.entries if r.active and isinstance(r.entry, MountedEntry)]
+        return found[-1] if found else None
+
+    @property
+    def foil_id(self) -> str | None:
+        """The foil it is glued to, by its specimen id, from its latest active mounting."""
+        mounting = self.mounting()
+        return None if mounting is None else mounting.foil
+
+    def oxidation(self) -> OxidizedEntry | None:
+        """Its latest active oxidation step, or None."""
+        found = [r.entry for r in self.entries if r.active and isinstance(r.entry, OxidizedEntry)]
+        return found[-1] if found else None
 
     def record(self, entry_id: str) -> EntryRecord:
         """The entry with this id.
@@ -199,20 +243,31 @@ class Specimen:
         return self._derived(lowest, DRY_MASS_RULE)
 
     def diameter(self) -> Derived | None:
-        """The bare-wood diameter, mm, or None when it was not measured.
+        """The bare-wood diameter (a foil's own), mm, or None when it is not known.
 
-        The latest active item-``wood`` diameter measurement not made after the
-        test; the mean of its readings.
+        The latest active item-``wood`` (for a foil, item-``foil``) diameter
+        measurement not made after the test; the mean of its readings. A foil
+        with no such measurement takes its registration's nominal diameter.
         """
         return self._latest_size("diameter")
 
     def thickness(self) -> Derived | None:
-        """The bare-wood thickness, mm, or None when it was not measured.
+        """The bare-wood thickness (a foil's own), mm, or None when it is not known.
 
-        The latest active item-``wood`` thickness measurement not made after
-        the test; the mean of its readings.
+        As :meth:`diameter`, for the thickness.
         """
         return self._latest_size("thickness")
+
+    def foil_mass(self) -> Derived | None:
+        """The foil's mass, g, or None when the foil was not weighed.
+
+        The latest active mass of item ``foil`` not made after the test: for a
+        foil weighed before and after oxidation, the mass after. On a specimen
+        that is not a foil, this is a foil mass logged on the specimen itself
+        (imported entries); a foil with a record of its own holds its mass there.
+        """
+        candidates = [m for m in self.measurements("mass", "foil") if m.phase != "after_test"]
+        return self._derived(candidates[-1], FOIL_MASS_RULE) if candidates else None
 
     def test_masses(self, run_id: str) -> dict[str, Derived]:
         """Masses weighed for one run, g, keyed ``"<phase>.<item>"``.
@@ -235,11 +290,26 @@ class Specimen:
             for key, m in sorted(latest.items())
         }
 
-    def _latest_size(self, quantity: str) -> Derived | None:
-        candidates = [m for m in self.measurements(quantity, "wood") if m.phase != "after_test"]
-        if not candidates:
+    def _latest_size(self, quantity: Literal["diameter", "thickness"]) -> Derived | None:
+        item = self.item
+        candidates = [m for m in self.measurements(quantity, item) if m.phase != "after_test"]
+        if candidates:
+            what = "foil" if self.is_foil else "bare wood"
+            rule = _SIZE_RULE.format(quantity=quantity, what=what, item=item)
+            return self._derived(candidates[-1], rule)
+        if not self.is_foil:
             return None
-        return self._derived(candidates[-1], _SIZE_RULE.format(quantity=quantity))
+        reg = self.registration
+        nominal = reg.nominal_diameter_mm if quantity == "diameter" else reg.nominal_thickness_mm
+        if nominal is None:
+            return None
+        return Derived(
+            value=nominal,
+            unit="mm",
+            rule=_NOMINAL_RULE.format(quantity=quantity),
+            entries=(reg.id,),
+            entry_sha256={reg.id: self.record(reg.id).sha256},
+        )
 
     def _derived(self, entry: MeasurementEntry, rule: str) -> Derived:
         return Derived(
@@ -327,6 +397,8 @@ def _status(records: Sequence[EntryRecord]) -> Status:
     if any(isinstance(e, RetiredEntry) for e in active):
         return "retired"
     stage = max((_STAGES.get(type(e), 0) for e in active), default=0)
+    if stage == 1 and any(isinstance(e, OxidizedEntry) for e in active):
+        return "oxidized"
     return _STATUS_BY_STAGE[stage]
 
 

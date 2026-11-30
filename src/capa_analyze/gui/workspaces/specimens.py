@@ -1,11 +1,12 @@
 """The Specimens workspace: the lab's specimen database.
 
-Left: every specimen with its status, dry mass and diameter (derived by the
-database's rules), filtered by a search box. Right: the chosen specimen's
-history, oldest first; superseded entries are struck through. Buttons log what
-happens to specimens as it happens: a measurement, a conditioning step and the
-mounting, for one selected specimen or several; and for one specimen a photo, a
-note, and a correction of a measurement (which keeps the old entry).
+Left: every specimen and foil with its status, mass and diameter (derived by
+the database's rules) and what it is glued to, filtered by a search box.
+Right: the chosen specimen's history, oldest first; superseded entries are
+struck through. Buttons log what happens to specimens as it happens: a
+measurement, a conditioning step, a foil's oxidation and the mounting, for one
+selected specimen or several; and for one specimen a photo, a note, and a
+correction of an entry (which keeps the old entry).
 
 Dialogs are opened through small ``ask_*`` methods so tests can answer them.
 """
@@ -43,21 +44,68 @@ from capa_analyze.gui.widgets.specimen_dialogs import (
     MeasurementDialog,
     MeasurementsDialog,
     MountingDialog,
+    OxidationDialog,
     RegisterDialog,
 )
-from capa_analyze.specimens import Specimen
-from capa_analyze.specimens.entries import instrument_name
+from capa_analyze.specimens import Derived, Specimen
+from capa_analyze.specimens.entries import OxidizedEntry, instrument_name
 
 SPECIMEN_COLUMNS = (
     "Specimen",
     "Material",
     "Status",
-    "Dry mass (g)",
+    "Mass (g)",
     "Diameter (mm)",
+    "Glued to",
     "Tags",
     "Runs",
 )
+COLUMN_TIPS = {
+    "Mass (g)": "A specimen's dry mass; a foil's latest mass before gluing",
+    "Glued to": "A specimen's foil; the specimen glued to a foil",
+}
 HISTORY_COLUMNS = ("When", "What", "Note", "By", "Entry")
+
+
+def oxidation_text(entry: OxidizedEntry) -> str:
+    """An oxidation step in words: ``400 °C for 2 h in air``."""
+    parts = []
+    if entry.temperature_c is not None:
+        parts.append(f"{entry.temperature_c:g} °C")
+    if entry.duration_h is not None:
+        parts.append(f"for {entry.duration_h:g} h")
+    if entry.atmosphere:
+        parts.append(f"in {entry.atmosphere}")
+    if entry.furnace:
+        parts.append(f"({entry.furnace})")
+    return " ".join(parts) or "no details given"
+
+
+def _size(derived: Derived | None, foil: Specimen) -> str | None:
+    """A foil's diameter or thickness, marked when it is the nominal value."""
+    if derived is None:
+        return None
+    nominal = derived.entries == (foil.registration.id,)
+    return f"{derived.value:g} {derived.unit}" + (" (nominal)" if nominal else "")
+
+
+def foil_text(foil: Specimen) -> str:
+    """A foil's mass, size and oxidation, in one line."""
+    mass = foil.foil_mass()
+    parts = [
+        "not weighed" if mass is None else f"{mass.value!r} g",
+        *(
+            f"{label} {shown}"
+            for label, shown in (
+                ("diameter", _size(foil.diameter(), foil)),
+                ("thickness", _size(foil.thickness(), foil)),
+            )
+            if shown is not None
+        ),
+    ]
+    step = foil.oxidation()
+    parts.append("not oxidized" if step is None else f"oxidized at {oxidation_text(step)}")
+    return "; ".join(parts)
 
 
 def _describe(entry: Any) -> str:
@@ -69,8 +117,11 @@ def _describe(entry: Any) -> str:
         return f"{entry.quantity} of {entry.item}: {readings} {entry.unit}{phase}{used}"
     if kind == "conditioning":
         return f"conditioning: {entry.method}, {entry.temperature_c} °C, {entry.duration_h} h"
+    if kind == "oxidized":
+        return f"oxidized: {oxidation_text(entry)}"
     if kind == "mounted":
-        return f"mounted: foil {entry.foil_number}"
+        label = entry.foil_label
+        return "mounted" if label is None else f"mounted on {label}"
     if kind == "tested":
         return f"tested: {entry.run_id}"
     if kind == "note":
@@ -81,17 +132,18 @@ def _describe(entry: Any) -> str:
 
 
 SPECIMEN_TIPS = {
-    "register": "Add a new specimen to the database",
+    "register": "Add new specimens or foils to the database",
     "measure": "Log a mass, diameter, thickness or moisture reading of the selected specimens",
     "condition": "Log a drying or conditioning step of the selected specimens",
-    "mount": "Log how the selected specimens were mounted",
+    "oxidize": "Log the oxidation of the selected foils",
+    "mount": "Log how the selected specimens were mounted, and the foil each is glued to",
     "photo": "Add a photo of the selected specimen",
     "note": "Add a note to the selected specimen",
-    "correct": "Replace the selected measurement with a corrected one; the old one stays, struck through",
+    "correct": "Replace the selected entry with a corrected one; the old one stays, struck through",
 }
 """Hover text of each action when it can be used."""
 
-SEVERAL = ("measure", "condition", "mount")
+SEVERAL = ("measure", "condition", "oxidize", "mount")
 """Actions that take one selected specimen or several."""
 
 
@@ -115,7 +167,7 @@ class SpecimensWorkspace(QWidget):
         self.export_button = QPushButton("Export to Excel…")
         self.export_button.clicked.connect(self.request_export)
         self.filter = QLineEdit()
-        self.filter.setPlaceholderText("Filter: id, material, status or tag")
+        self.filter.setPlaceholderText("Filter: id, material, status, tag or what it is glued to")
         self.filter.textChanged.connect(self.refresh)
         top = QHBoxLayout()
         top.addWidget(self.db_label, 1)
@@ -126,6 +178,10 @@ class SpecimensWorkspace(QWidget):
 
         self.table = QTableWidget(0, len(SPECIMEN_COLUMNS))
         self.table.setHorizontalHeaderLabels(list(SPECIMEN_COLUMNS))
+        for col, title in enumerate(SPECIMEN_COLUMNS):
+            header = self.table.horizontalHeaderItem(col)
+            if title in COLUMN_TIPS and header is not None:
+                header.setToolTip(COLUMN_TIPS[title])
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -158,12 +214,13 @@ class SpecimensWorkspace(QWidget):
         self.buttons: dict[str, QPushButton] = {}
         actions = QGridLayout()
         rows = (
-            ("Database:", (("register", "Register specimen…", self.request_register),)),
+            ("Database:", (("register", "Register specimens…", self.request_register),)),
             (
                 "One or more selected:",
                 (
                     ("measure", "Log measurement…", self.request_measurement),
                     ("condition", "Log conditioning…", self.request_conditioning),
+                    ("oxidize", "Log oxidation…", self.request_oxidation),
                     ("mount", "Log mounting…", self.request_mounting),
                 ),
             ),
@@ -183,7 +240,7 @@ class SpecimensWorkspace(QWidget):
                 button.clicked.connect(slot)
                 actions.addWidget(button, row, col)
                 self.buttons[key] = button
-        actions.setColumnStretch(4, 1)
+        actions.setColumnStretch(5, 1)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
@@ -222,7 +279,7 @@ class SpecimensWorkspace(QWidget):
             "No specimen database open. Open one, or create one for the lab."
             if db is None
             else f"Specimen database: {db.name} ({db.root})"
-            + (f"  —  {len(db.problems)} file(s) to check" if db.problems else "")
+            + (f"  —  {len(db.problems)} problem(s) to check" if db.problems else "")
         )
         self.import_button.setEnabled(db is not None)
         self.export_button.setEnabled(db is not None)
@@ -234,13 +291,15 @@ class SpecimensWorkspace(QWidget):
         self.table.clearSelection()
         self.table.setRowCount(len(specimens))
         for row, s in enumerate(specimens):
-            dry, dia = s.dry_mass(), s.diameter()
+            mass = s.foil_mass() if s.is_foil else s.dry_mass()
+            dia = s.diameter()
             values = (
                 s.id,
                 s.material,
                 s.status,
-                "" if dry is None else f"{dry.value:.5f}",
+                "" if mass is None else f"{mass.value:.5f}",
                 "" if dia is None else f"{dia.value:.4f}",
+                self.model.glued_with(s) or "",
                 ", ".join(s.tags),
                 ", ".join(s.run_ids()),
             )
@@ -259,17 +318,24 @@ class SpecimensWorkspace(QWidget):
     def _update_buttons(self) -> None:
         """Grey each action until what it acts on exists, and say why on hover."""
         db = self.model.db is not None
-        count = len(self.selected_ids()) if db else 0
+        ids = self.selected_ids() if db else []
+        count = len(ids)
         chosen = count == 1
         entry = chosen and self.selected_entry() is not None
         none = "Select a specimen in the list first"
         for key, button in self.buttons.items():
             if key == "register":
                 on, why = db, "Open or create a specimen database first"
+            elif key == "oxidize" and count > 0:
+                on = self.model.all_foils(ids)
+                why = "Select only foils: oxidation is logged for foils"
+            elif key == "mount" and count > 0:
+                on = not self.model.any_foil(ids)
+                why = "Select the specimens, not their foils: a mounting names the foil"
             elif key in SEVERAL:
                 on, why = count > 0, f"{none} (Ctrl or Shift selects several)"
             elif key == "correct":
-                on, why = entry, "Select a measurement in the history on the right first"
+                on, why = entry, "Select an entry in the history on the right first"
             else:
                 on, why = chosen, "Select only one specimen" if count > 1 else none
             button.setEnabled(on)
@@ -292,11 +358,7 @@ class SpecimensWorkspace(QWidget):
         except (KeyError, CapaAnalyzeError):
             self.history.setRowCount(0)
             return
-        lines = [f"<b>{s.id}</b> — {s.material}, {s.status}"]
-        for label, derived in (("Dry mass", s.dry_mass()), ("Diameter", s.diameter())):
-            if derived is not None:
-                lines.append(f"{label}: {derived.value!r} {derived.unit} — {derived.rule}")
-        self.derived.setText("<br>".join(lines))
+        self.derived.setText("<br>".join(self._summary(s)))
         self.history.setRowCount(len(s.entries))
         struck = QFont()
         struck.setStrikeOut(True)
@@ -310,6 +372,38 @@ class SpecimensWorkspace(QWidget):
                     item.setToolTip(f"Superseded by {record.superseded_by}")
                 self.history.setItem(row, col, item)
         self.history.resizeColumnsToContents()
+
+    def _summary(self, s: Specimen) -> list[str]:
+        """The lines above the history: what it is, its derived values, its foil."""
+        partner = self.model.glued_with(s)
+        values: tuple[tuple[str, Derived | None], ...]
+        if s.is_foil:
+            glued = f"glued to {partner}" if partner else "not glued yet"
+            lines = [f"<b>{s.id}</b> — {s.material}, {s.status}, {glued}"]
+            values = (
+                ("Mass", s.foil_mass()),
+                ("Diameter", s.diameter()),
+                ("Thickness", s.thickness()),
+            )
+        else:
+            lines = [f"<b>{s.id}</b> — {s.material}, {s.status}"]
+            values = (("Dry mass", s.dry_mass()), ("Diameter", s.diameter()))
+        for label, derived in values:
+            if derived is not None:
+                lines.append(f"{label}: {derived.value!r} {derived.unit} — {derived.rule}")
+        if s.is_foil:
+            step = s.oxidation()
+            if step is not None:
+                lines.append(f"Oxidized: {oxidation_text(step)} ({step.at or 'date not given'})")
+        elif partner is not None:
+            foil = self.model.foil_record(s)
+            own = s.foil_mass()  # a foil mass logged on the specimen itself
+            if foil is not None:
+                partner += f" — {foil_text(foil)}"
+            elif own is not None:
+                partner += f" — {own.value!r} g"
+            lines.append(f"Foil: {partner}")
+        return lines
 
     # Actions
 
@@ -362,14 +456,20 @@ class SpecimensWorkspace(QWidget):
         """Register a new specimen."""
         value = self.ask_register(self.model.materials())
         if value is not None:
-            material, number, fields = value
+            material, number, fields, count = value
             found = self._run(
-                "The specimen was not registered",
-                lambda: self.model.register(material, number, fields),
+                "Not registered",
+                lambda: self.model.register(material, number, fields, count),
             )
-            if found is not None:
+            if found:
                 self.filter.setText("")
-                self.show_info("Registered", f"New specimen {found.id}.")
+                if len(found) == 1:
+                    self.show_info("Registered", f"New specimen {found[0].id}.")
+                else:
+                    self.show_info(
+                        "Registered",
+                        f"{len(found)} new specimens, {found[0].id} to {found[-1].id}.",
+                    )
 
     def request_measurement(self) -> None:
         """Log a measurement of the selected specimens: one form, or a row each."""
@@ -399,6 +499,17 @@ class SpecimensWorkspace(QWidget):
             count = self._run("Not logged", lambda: self.model.log_conditioning(ids, fields))
             if count and count > 1:
                 self.show_info("Conditioning logged", f"Logged for {count} specimens.")
+
+    def request_oxidation(self) -> None:
+        """Log the oxidation of the selected foils."""
+        ids = self._need_specimens()
+        if not ids:
+            return
+        fields = self.ask_oxidation(ids)
+        if fields is not None:
+            count = self._run("Not logged", lambda: self.model.log_oxidation(ids, fields))
+            if count and count > 1:
+                self.show_info("Oxidation logged", f"Logged for {count} foils.")
 
     def request_mounting(self) -> None:
         """Log the mounting of the selected specimens."""
@@ -441,16 +552,44 @@ class SpecimensWorkspace(QWidget):
             self._run("The note was not added", lambda: self.model.add_note(sid, text))
 
     def request_correction(self) -> None:
-        """Replace the selected measurement with a corrected one."""
+        """Replace the selected entry with a corrected one, asked for in the form of its kind."""
         sid = self._need_selection()
         entry = self.selected_entry()
         if sid is None or entry is None:
-            self.show_error("Nothing to correct", "Choose a measurement in the history first.")
+            self.show_error("Nothing to correct", "Choose an entry in the history first.")
             return
-        value = self.ask_measurement(sid, f"Correct {entry} of {sid}")
-        if value is None:
-            return
-        self._run("Not corrected", lambda: self.model.correct(sid, entry, value))
+        kind = self._run("Not corrected", lambda: self.model.specimen(sid).record(entry).entry.kind)
+        if kind == "measurement":
+            value = self.ask_measurement(sid, f"Correct {entry} of {sid}")
+            if value is not None:
+                self._run("Not corrected", lambda: self.model.correct(sid, entry, value))
+        elif kind == "mounted":
+            rows = self.ask_mounting([sid])
+            if rows:
+                self._run(
+                    "Not corrected",
+                    lambda: self.model.replace(entry, self.model.mounting_entry(sid, rows[0][1])),
+                )
+        elif kind == "oxidized":
+            fields = self.ask_oxidation([sid])
+            if fields is not None:
+                self._run(
+                    "Not corrected",
+                    lambda: self.model.replace(entry, self.model.oxidation_entry(sid, fields)),
+                )
+        elif kind == "conditioning":
+            fields = self.ask_conditioning([sid])
+            if fields is not None:
+                self._run(
+                    "Not corrected",
+                    lambda: self.model.replace(entry, self.model.conditioning_entry(sid, fields)),
+                )
+        elif kind is not None:
+            self.show_error(
+                "Not corrected here",
+                "Measurements, conditioning, oxidation and mountings can be corrected here. For "
+                "another entry, add a note saying what is wrong.",
+            )
 
     def _need_specimens(self) -> list[str]:
         ids = self.selected_ids()
@@ -466,10 +605,16 @@ class SpecimensWorkspace(QWidget):
 
     # Dialogs
 
+    def _item(self, ids: list[str]) -> str:
+        """The item a measurement of these specimens is of, unless changed: foil for foils."""
+        return "foil" if self.model.all_foils(ids) else "wood"
+
     def ask_measurement(self, specimen: str, title: str = "") -> MeasurementInput | None:
         """A measurement, or None when cancelled."""
         settings = self.model.session.settings
-        dialog = MeasurementDialog(specimen, self, title, settings.length_unit())
+        dialog = MeasurementDialog(
+            specimen, self, title, settings.length_unit(), self._item([specimen])
+        )
         if dialog.exec() != MeasurementDialog.DialogCode.Accepted:
             return None
         settings.set_length_unit(dialog.length_unit.currentText())
@@ -480,15 +625,17 @@ class SpecimensWorkspace(QWidget):
     ) -> tuple[MeasurementInput, list[tuple[str, tuple[float, ...]]]] | None:
         """One kind of measurement with a row of readings per specimen, or None."""
         settings = self.model.session.settings
-        dialog = MeasurementsDialog(ids, self, settings.length_unit())
+        dialog = MeasurementsDialog(ids, self, settings.length_unit(), self._item(ids))
         if dialog.exec() != MeasurementsDialog.DialogCode.Accepted:
             return None
         settings.set_length_unit(dialog.length_unit.currentText())
         return dialog.result_value
 
-    def ask_register(self, materials: list[str]) -> tuple[str, int | None, dict[str, Any]] | None:
-        """A new specimen's fields, or None."""
-        dialog = RegisterDialog(materials, self)
+    def ask_register(
+        self, materials: list[str]
+    ) -> tuple[str, int | None, dict[str, Any], int] | None:
+        """New specimens' material, first number, fields and count, or None."""
+        dialog = RegisterDialog(materials, self, self.model.material_defaults())
         return dialog.result_value if dialog.exec() == RegisterDialog.DialogCode.Accepted else None
 
     def ask_conditioning(self, specimens: list[str]) -> dict[str, Any] | None:
@@ -497,6 +644,11 @@ class SpecimensWorkspace(QWidget):
         return (
             dialog.result_value if dialog.exec() == ConditioningDialog.DialogCode.Accepted else None
         )
+
+    def ask_oxidation(self, specimens: list[str]) -> dict[str, Any] | None:
+        """An oxidation step, offered with the last one logged, or None."""
+        dialog = OxidationDialog(specimens, self, self.model.last_oxidation())
+        return dialog.result_value if dialog.exec() == OxidationDialog.DialogCode.Accepted else None
 
     def ask_mounting(self, specimens: list[str]) -> list[tuple[str, dict[str, Any]]] | None:
         """Each specimen's mounting, or None."""

@@ -659,7 +659,7 @@ capa-analyze specimens COMMAND [ARGS]...
 
 ### capa-analyze specimens init {#specimens-init}
 
-Create a specimen database, by default for red oak (RO) and Douglas fir (DF).
+Create a specimen database, by default for red oak (RO), Douglas fir (DF) and copper foil (CU).
 
 It becomes your default database unless --no-use is given. To work with the lab's shared database instead, use "capa-analyze specimens use FOLDER".
 
@@ -675,7 +675,7 @@ capa-analyze specimens init [OPTIONS] FOLDER
 |---|---|
 | `FOLDER` | A new, empty folder (a shared drive is fine). Required. |
 | `--name` | A name for the database. Default: `lab`. |
-| `--material` | A material and the prefix of its specimen ids, such as "Red Oak=RO". Repeat for more. Default: Red Oak=RO and Douglas Fir=DF. |
+| `--material` | A material and the prefix of its specimen ids, such as "Red Oak=RO". Repeat for more. Default: Red Oak=RO, Douglas Fir=DF and Copper foil=CU (foils, 12.7 µm thick, 83.69 mm across). |
 | `--use` / `--no-use` | Make it your default (it is, unless --no-use is given). Default: `--use`. |
 
 ### capa-analyze specimens use {#specimens-use}
@@ -717,7 +717,9 @@ capa-analyze specimens import [OPTIONS] FILE
 
 ### capa-analyze specimens list {#specimens-list}
 
-List specimens with their status, dry mass and diameter.
+List specimens and foils with their status, mass, diameter and what they are glued to.
+
+The mass is a specimen's dry mass and a foil's latest mass before gluing.
 
 Example:
 
@@ -768,7 +770,7 @@ capa-analyze specimens log [OPTIONS] SPECIMEN QUANTITY READINGS...
 | `SPECIMEN` | Specimen id, such as RO-70. Required. |
 | `QUANTITY` | mass, diameter, thickness or moisture_content. Required. |
 | `READINGS...` | One or more readings. Required. |
-| `--item` | What was measured. Default: `wood`. |
+| `--item` | What was measured. Default: wood, or foil for a foil. |
 | `--instrument` | Balance or caliper used: analytical (semi-micro balance, 0.01 mg), high_capacity (precision balance, 10 mg), caliper or micrometer. |
 | `--unit` | Unit of the readings: needed for a quantity other than mass (g), diameter and thickness (mm) and moisture_content (%). Lengths read in inches (in) are stored in mm. |
 | `--phase` | When it was measured: preparation, before_test, after_test. |

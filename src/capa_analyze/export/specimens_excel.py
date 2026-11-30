@@ -2,8 +2,10 @@
 
 Sheets:
 
-- **Specimens**: one row per specimen with its status, derived dry mass,
-  diameter and thickness (and which rule gave them), tags and runs.
+- **Specimens**: one row per specimen or foil with its status, derived dry
+  mass, diameter and thickness (and which rule gave them), what it is glued
+  to, the foil's mass and oxidation, tags and runs. A foil's diameter and
+  thickness are its nominal ones unless it was measured.
 - **Entries**: every entry of every specimen, oldest first, superseded ones
   marked, with the measurement readings spread into columns.
 
@@ -22,8 +24,8 @@ from capa_analyze.core.errors import MissingCapabilityError
 from capa_analyze.core.install import extra_remedy
 from capa_analyze.export.files import write_sidecar
 from capa_analyze.pipeline.provenance import install_facts
-from capa_analyze.specimens import SpecimenDatabase
-from capa_analyze.specimens.entries import instrument_name
+from capa_analyze.specimens import Specimen, SpecimenDatabase
+from capa_analyze.specimens.entries import OxidizedEntry, instrument_name
 
 SPECIMEN_HEADER = (
     "Specimen",
@@ -35,6 +37,10 @@ SPECIMEN_HEADER = (
     "Dry mass rule",
     "Diameter (mm)",
     "Thickness (mm)",
+    "Form",
+    "Glued to",
+    "Foil mass (g)",
+    "Foil oxidation",
     "Runs",
 )
 ENTRY_HEADER = (
@@ -83,6 +89,37 @@ def _text(value: Any) -> Any:
     return str(value)
 
 
+def _oxidation(step: OxidizedEntry | None) -> str | None:
+    if step is None:
+        return None
+    parts = [
+        None if step.temperature_c is None else f"{step.temperature_c:g} °C",
+        None if step.duration_h is None else f"{step.duration_h:g} h",
+        step.atmosphere,
+        step.furnace,
+        None if step.at is None else str(step.at),
+    ]
+    return ", ".join(p for p in parts if p)
+
+
+def _foil_columns(db: SpecimenDatabase, s: Specimen) -> tuple[Any, ...]:
+    """Glued to, foil mass and oxidation: a foil's own, or a specimen's foil's."""
+    foil: Specimen | None
+    if s.is_foil:
+        partner = db.glued_to(s.id)
+        glued, foil = (None if partner is None else partner.id), s
+    else:
+        mounting = s.mounting()
+        glued = None if mounting is None else mounting.foil_label
+        foil = db.foil_of(s.id)
+    mass = (foil or s).foil_mass()  # a foil mass logged on the specimen itself, without a record
+    return (
+        glued,
+        None if mass is None else mass.value,
+        None if foil is None else _oxidation(foil.oxidation()),
+    )
+
+
 def export_specimens(db: SpecimenDatabase, path: Path) -> list[Path]:
     """Write the database to ``path`` (``.xlsx``) and its provenance file.
 
@@ -113,6 +150,8 @@ def export_specimens(db: SpecimenDatabase, path: Path) -> list[Path]:
                 None if dry is None else dry.rule,
                 None if dia is None else dia.value,
                 None if thick is None else thick.value,
+                s.registration.form,
+                *_foil_columns(db, s),
                 ", ".join(s.run_ids()),
             )
         )

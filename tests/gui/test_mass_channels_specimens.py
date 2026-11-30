@@ -205,11 +205,12 @@ def test_specimen_database_from_the_gui(
     assert "Select a specimen" in view.buttons["measure"].toolTip()
     shown: list[str] = []
     monkeypatch.setattr(view, "show_info", lambda title, message: shown.append(message))
-    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", 70, {"batch": "B3"}))
+    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", 70, {"batch": "B3"}, 1))
     view.request_register()
-    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", None, {}))
+    monkeypatch.setattr(view, "ask_register", lambda materials: ("Red Oak", None, {}, 1))
     view.request_register()
     assert [s.id for s in model.specimens()] == ["RO-70", "RO-71"]
+    assert shown == ["New specimen RO-70.", "New specimen RO-71."]
     view.table.selectRow(0)
     assert view.selected_id() == "RO-70"
     assert view.buttons["measure"].isEnabled() and not view.buttons["correct"].isEnabled()
@@ -277,13 +278,78 @@ def test_specimen_database_from_the_gui(
     view.request_conditioning()
     for sid in ("RO-70", "RO-71"):
         assert any(r.entry.kind == "conditioning" for r in model.specimen(sid).entries)
-    view.table.selectRow(0)
+    # Foils: three registered alike with the database's defaults, weighed and oxidized.
+    monkeypatch.setattr(view, "ask_register", lambda materials: ("Copper foil", 12, {}, 3))
+    view.request_register()
+    assert shown[-1] == "3 new specimens, CU-12 to CU-14."
+    foil = model.specimen("CU-12")
+    assert foil.is_foil and foil.thickness().value == 0.0127  # type: ignore[union-attr]
+    view.filter.setText("CU-")
+    view.table.selectAll()
+    assert view.selected_ids() == ["CU-12", "CU-13", "CU-14"]
+    assert view.buttons["oxidize"].isEnabled() and not view.buttons["mount"].isEnabled()
+    assert "not their foils" in view.buttons["mount"].toolTip()
+    weighed = (
+        MeasurementInput("mass", "foil", (0.0,), date(2026, 11, 30), "analytical", "preparation"),
+        [("CU-12", (0.51234,)), ("CU-13", (0.5124,))],
+    )
+    monkeypatch.setattr(view, "ask_measurements", lambda ids: weighed)
+    view.request_measurement()
+    furnace = {"temperature_c": 400.0, "duration_h": 2.0, "atmosphere": "air", "at": None}
+    monkeypatch.setattr(view, "ask_oxidation", lambda ids: furnace)
+    view.request_oxidation()
+    assert {model.specimen(f).status for f in ("CU-12", "CU-13", "CU-14")} == {"oxidized"}
+    assert model.last_oxidation()["temperature_c"] == 400.0
+    assert view.table.item(0, 3).text() == "0.51234"  # type: ignore[union-attr]
+    # Glue RO-70 to foil 12, by the number written on it.
+    view.filter.setText("")
+    view.table.selectRow(3)
+    assert view.selected_id() == "RO-70" and not view.buttons["oxidize"].isEnabled()
     monkeypatch.setattr(
         view,
         "ask_mounting",
-        lambda ids: [(s, {"foil_number": 114, "adhesive": "Resbond 904"}) for s in ids],
+        lambda ids: [(s, {"foil": "12", "adhesive": "Resbond 904"}) for s in ids],
     )
     view.request_mounting()
+    assert model.specimen("RO-70").foil_id == "CU-12"
+    assert (
+        "Foil: CU-12 — 0.51234 g; diameter 83.69 mm (nominal); thickness 0.0127 mm (nominal)"
+        in view.derived.text()
+    )
+    assert "oxidized at 400 °C for 2 h in air" in view.derived.text()
+    glued = {view.table.item(r, 0).text(): view.table.item(r, 5).text() for r in range(5)}  # type: ignore[union-attr]
+    assert glued["RO-70"] == "CU-12" and glued["CU-12"] == "RO-70" and glued["CU-13"] == ""
+    # A foil is used once.
+    errors: list[str] = []
+    monkeypatch.setattr(view, "show_error", lambda title, message: errors.append(message))
+    view.table.selectRow(4)
+    assert view.selected_id() == "RO-71"
+    view.request_mounting()
+    assert "already glued to RO-70" in errors[-1] and model.specimen("RO-71").foil_id is None
+    # Several at once: one row that cannot be used leaves the others unwritten too.
+    view.filter.setText("RO-")
+    view.table.selectAll()
+    pairs: list[tuple[str, dict[str, Any]]] = [("RO-71", {"foil": "13"}), ("RO-70", {"foil": "14"})]
+    monkeypatch.setattr(view, "ask_mounting", lambda ids: pairs)
+    view.request_mounting()
+    assert "RO-70 is already glued to CU-12" in errors[-1]
+    assert model.specimen("RO-71").foil_id is None
+    pairs = [("RO-71", {"foil": "13"}), ("RO-70", {"foil": "CU-13"})]
+    view.request_mounting()
+    assert "CU-13 is given for more than one specimen" in errors[-1]
+    view.filter.setText("")
+    # A wrong foil is corrected in the mounting form; the old mounting stays, struck through.
+    view.table.selectRow(3)
+    row = next(
+        r
+        for r in range(view.history.rowCount())
+        if view.history.item(r, 1).text() == "mounted on CU-12"  # type: ignore[union-attr]
+    )
+    view.history.selectRow(row)
+    monkeypatch.setattr(view, "ask_mounting", lambda ids: [(ids[0], {"foil": "CU-13"})])
+    view.request_correction()
+    assert model.specimen("RO-70").foil_id == "CU-13"
+    assert model.glued_with(model.specimen("CU-12")) is None
     photo = tmp_path / "disc.jpg"
     photo.write_bytes(b"\xff\xd8 a photo")
     monkeypatch.setattr(view, "ask_photo_file", lambda: photo)
@@ -294,7 +360,13 @@ def test_specimen_database_from_the_gui(
     assert any(r.entry.kind == "photo" for r in specimen.entries)
     monkeypatch.setattr(view, "ask_export_file", lambda: tmp_path / "out" / "specimens.xlsx")
     view.request_export()
-    assert (tmp_path / "out" / "specimens.xlsx").is_file()
+    sheet = load_workbook(tmp_path / "out" / "specimens.xlsx")["Specimens"]
+    rows = [[c.value for c in r] for r in sheet.iter_rows()]
+    header = rows[0]
+    by_id = {r[0]: dict(zip(header, r, strict=True)) for r in rows[1:]}
+    assert by_id["RO-70"]["Glued to"] == "CU-13" and by_id["RO-70"]["Foil mass (g)"] == 0.5124
+    assert by_id["CU-13"]["Foil oxidation"] == "400 °C, 2 h, air"
+    assert by_id["CU-14"]["Form"] == "foil" and by_id["CU-14"]["Thickness (mm)"] == 0.0127
 
 
 def test_the_window_can_be_set_before_processing_and_never_backwards(
