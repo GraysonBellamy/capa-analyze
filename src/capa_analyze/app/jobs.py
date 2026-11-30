@@ -32,6 +32,7 @@ CANCEL_GRACE_S = 10.0
 _THREAD_LIMITS = {
     "OMP_NUM_THREADS": "1",
     "OPENBLAS_NUM_THREADS": "1",
+    "VECLIB_MAXIMUM_THREADS": "1",  # Accelerate, numpy's and scipy's BLAS on macOS
     "MKL_NUM_THREADS": "1",
     "NUMEXPR_NUM_THREADS": "1",
     "POLARS_MAX_THREADS": "1",

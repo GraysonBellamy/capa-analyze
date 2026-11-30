@@ -61,8 +61,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Lab PCs run Windows; development and batch work run on Linux.
-        os: [windows-latest, ubuntu-latest]
+        # Lab PCs run Windows; development and batch work run on Linux; macOS
+        # is checked so the program is known to run on a Mac.
+        os: [windows-latest, ubuntu-latest, macos-latest]
         python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7.0.1
