@@ -13,7 +13,7 @@ code, put `uv run` in front of every command.
 lists every one with its options.
 
 The examples write the project folder as `$HOME/capa-analysis`, which works in
-PowerShell and on Linux. Use any folder you like.
+PowerShell and on Linux and macOS. Use any folder you like.
 
 ## Before the first run
 

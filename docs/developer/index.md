@@ -26,7 +26,9 @@ always a separate, named option.
 ## Install from a checkout
 
 Requires [uv](https://docs.astral.sh/uv/). uv fetches a suitable Python
-(3.12 or 3.13) if the machine has none.
+(3.12 or 3.13) if the machine has none. It runs on Windows, Linux and macOS 15
+or newer (the locked OpenCV is built for no older macOS). The lab-PC
+installer is for Windows only.
 
 ```sh
 git clone https://github.com/GraysonBellamy/capa-analyze

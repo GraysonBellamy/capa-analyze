@@ -16,7 +16,7 @@ change that is more than a small fix.
    uv run pytest
    ```
 4. Open a pull request with the [template](.github/pull_request_template.md)
-   filled in. CI runs the same checks on Windows and Linux
+   filled in. CI runs the same checks on Windows, Linux and macOS
    ([ci.yml](.github/workflows/ci.yml)).
 
 The [developer guide](docs/developer/index.md) has the details: where code

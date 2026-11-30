@@ -91,7 +91,8 @@ result.
 | `process_jobs` | Runs CAPA Analyzer processes at once when several wait. Results do not depend on it. | Remembered from the last time CAPA Analyzer asked. |
 
 They are kept in `preferences.json`, on Windows in
-`%LOCALAPPDATA%\capa-analyze\capa-analyze` and on Linux in
-`~/.local/share/capa-analyze`. To change `ir_threads`, close CAPA Analyzer,
+`%LOCALAPPDATA%\capa-analyze\capa-analyze`, on Linux in
+`~/.local/share/capa-analyze` and on macOS in
+`~/Library/Application Support/capa-analyze`. To change `ir_threads`, close CAPA Analyzer,
 open the file in a text editor and add or change the line, keeping the
 others: `"ir_threads": 2`.
