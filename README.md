@@ -42,7 +42,8 @@ CAPA Analyzer adds the instrument entries they write.
 
 ## Install for development
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or 3.13.
+Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or 3.13, on Windows,
+Linux or macOS 15 or newer.
 
 ```sh
 git clone https://github.com/GraysonBellamy/capa-analyze

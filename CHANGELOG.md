@@ -99,6 +99,10 @@ The first version.
   command's help, and one line per failed run instead of a traceback.
 - **Lab-PC installer**: a per-user install from a locked set of wheels
   (`tools/installer/`).
+- **Windows, Linux and macOS.** The tests run on all three; macOS needs
+  version 15 or newer. On a Mac numpy and scipy use Accelerate, which
+  processing in the caller's own process cannot hold to one thread, so the
+  region detector's ellipse fit there may differ slightly from a lab PC's.
 
 ### Numbers
 
