@@ -54,6 +54,14 @@ def test_plain_messages_for_what_is_not_a_number() -> None:
 def test_what_was_understood_in_words() -> None:
     assert describe_readings((17.1, 17.2), "g") == "2 readings: 17.1, 17.2 g; mean 17.15 g"
     assert describe_readings((69.04,)) == "1 reading: 69.04"
+    # Every digit of a semi-micro balance reading; the mean to one decimal more.
+    assert describe_readings((17.47692,), "g") == "1 reading: 17.47692 g"
+    assert describe_readings((17.47692, 17.47695), "g") == (
+        "2 readings: 17.47692, 17.47695 g; mean 17.476935 g"
+    )
+    # No ".0" on a whole number, and no trailing zeros on a mean.
+    assert describe_readings((35.0, 36.0)) == "2 readings: 35, 36; mean 35.5"
+    assert describe_readings((69.0, 69.2)) == "2 readings: 69, 69.2; mean 69.1"
 
 
 def test_measurement_form_shows_and_refuses(qtbot: QtBot) -> None:

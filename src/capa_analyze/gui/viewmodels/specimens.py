@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +38,129 @@ from capa_analyze.specimens.importers import ImportReport, import_registry, impo
 
 _OXIDATION_FIELDS = ("temperature_c", "duration_h", "atmosphere", "furnace")
 """The fields of an oxidation step that the next one is offered with."""
+
+
+def clock_time(at: date | datetime) -> datetime:
+    """When something happened, as the clock read where it happened (no zone).
+
+    A date with no time counts as the start of that day, as in the history's order.
+    """
+    return at.replace(tzinfo=None) if isinstance(at, datetime) else datetime.combine(at, time())
+
+
+@dataclass(frozen=True)
+class ChartPoint:
+    """One measurement on a specimen's chart.
+
+    Attributes:
+        entry: The entry id.
+        at: When it was made, as the entry gives it.
+        when: :func:`clock_time` of ``at``.
+        value: The mean of its readings.
+        readings: Its readings.
+        phase: Its phase, or None.
+        instrument: Its instrument, or None.
+        note: Its note, or None.
+    """
+
+    entry: str
+    at: date | datetime
+    when: datetime
+    value: float
+    readings: tuple[float, ...]
+    phase: str | None
+    instrument: str | None
+    note: str | None
+
+
+@dataclass(frozen=True)
+class ChartMark:
+    """A conditioning or oxidation step on a specimen's chart: when, and what in a few words."""
+
+    when: datetime
+    text: str
+
+
+@dataclass(frozen=True)
+class SpecimenChartData:
+    """One quantity of one item of a specimen, against the date measured.
+
+    Attributes:
+        quantity: Such as ``mass``.
+        item: Such as ``wood``.
+        unit: The unit of the values.
+        points: The active measurements with a date, in the order they were made.
+        undated: How many active measurements have no date, so are not drawn.
+        marks: The specimen's active conditioning and oxidation steps with a date.
+    """
+
+    quantity: str
+    item: str
+    unit: str
+    points: tuple[ChartPoint, ...]
+    undated: int
+    marks: tuple[ChartMark, ...]
+
+
+def chart_choices(specimen: Specimen) -> list[tuple[str, str]]:
+    """Each quantity and item among a specimen's active measurements, as ``(quantity, item)``.
+
+    Its own item (``wood``, or ``foil`` for a foil) comes first, then the others
+    by name; within an item, mass, diameter, thickness, moisture content, then
+    other quantities by name.
+    """
+    order = list(QUANTITY_UNITS)
+    found = {(m.quantity, m.item) for m in specimen.measurements()}
+    return sorted(
+        found,
+        key=lambda pair: (
+            pair[1] != specimen.item,
+            pair[1],
+            order.index(pair[0]) if pair[0] in order else len(order),
+            pair[0],
+        ),
+    )
+
+
+def _step_text(entry: ConditioningEntry | OxidizedEntry) -> str:
+    """A step in a few words: ``oven 103 °C 24 h``, ``oxidized 400 °C 2 h``."""
+    name = "oxidized" if isinstance(entry, OxidizedEntry) else entry.method.replace("_", " ")
+    parts = [name]
+    if entry.temperature_c is not None:
+        parts.append(f"{entry.temperature_c:g} °C")
+    if entry.duration_h is not None:
+        parts.append(f"{entry.duration_h:g} h")
+    return " ".join(parts)
+
+
+def chart_data(specimen: Specimen, quantity: str, item: str) -> SpecimenChartData:
+    """A specimen's active measurements of one quantity and item, for its chart.
+
+    Superseded entries are left out. Entries with no date cannot be placed on
+    the time axis; they are counted in ``undated``.
+    """
+    measured = specimen.measurements(quantity, item)
+    points = tuple(
+        ChartPoint(
+            entry=m.id,
+            at=m.at,
+            when=clock_time(m.at),
+            value=m.value,
+            readings=m.readings,
+            phase=m.phase,
+            instrument=m.instrument,
+            note=m.note,
+        )
+        for m in measured
+        if m.at is not None
+    )
+    marks = tuple(
+        ChartMark(clock_time(r.entry.at), _step_text(r.entry))
+        for r in specimen.active()
+        if isinstance(r.entry, ConditioningEntry | OxidizedEntry) and r.entry.at is not None
+    )
+    unit = measured[0].unit if measured else QUANTITY_UNITS.get(quantity, "")
+    return SpecimenChartData(quantity, item, unit, points, len(measured) - len(points), marks)
 
 
 @dataclass(frozen=True)

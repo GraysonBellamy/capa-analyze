@@ -3,10 +3,13 @@
 Left: every specimen and foil with its status, mass and diameter (derived by
 the database's rules) and what it is glued to, filtered by a search box.
 Right: the chosen specimen's history, oldest first; superseded entries are
-struck through. Buttons log what happens to specimens as it happens: a
-measurement, a conditioning step, a foil's oxidation and the mounting, for one
-selected specimen or several; and for one specimen a photo, a note, and a
-correction of an entry (which keeps the old entry).
+struck through. Under it, a chart of its measurements against the date, one
+quantity of one item at a time: clicking a point selects its entry in the
+history, and selecting an entry rings its point. Buttons log what happens to
+specimens as it happens: a measurement, a conditioning step, a foil's
+oxidation and the mounting, for one selected specimen or several; and for one
+specimen a photo, a note, and a correction of an entry (which keeps the old
+entry).
 
 Dialogs are opened through small ``ask_*`` methods so tests can answer them.
 """
@@ -16,7 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QItemSelectionModel
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -39,6 +42,7 @@ from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.gui.messages import LOG
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput, SpecimensModel
 from capa_analyze.gui.widgets.new_folder_dialog import ask_new_folder
+from capa_analyze.gui.widgets.specimen_chart import SpecimenChart
 from capa_analyze.gui.widgets.specimen_dialogs import (
     ConditioningDialog,
     MeasurementDialog,
@@ -187,13 +191,15 @@ class SpecimensWorkspace(QWidget):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.itemSelectionChanged.connect(self._show_history)
         self.history = QTableWidget(0, len(HISTORY_COLUMNS))
-        self.history.itemSelectionChanged.connect(self._update_buttons)
+        self.history.itemSelectionChanged.connect(self._entry_chosen)
         self.history.setHorizontalHeaderLabels(list(HISTORY_COLUMNS))
         self.history.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.history.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.history.horizontalHeader().setStretchLastSection(True)
         self.derived = QLabel("")
         self.derived.setWordWrap(True)
+        self.chart = SpecimenChart()
+        self.chart.entryClicked.connect(self.select_entry)
 
         left = QWidget()
         left_layout = QVBoxLayout(left)
@@ -204,7 +210,13 @@ class SpecimensWorkspace(QWidget):
         right_layout = QVBoxLayout(right)
         right_layout.setContentsMargins(0, 0, 0, 0)
         right_layout.addWidget(self.derived)
-        right_layout.addWidget(self.history, 1)
+        # The chart under the history; dragging the handle down hides it.
+        below = QSplitter(Qt.Orientation.Vertical)
+        below.addWidget(self.history)
+        below.addWidget(self.chart)
+        below.setStretchFactor(0, 3)
+        below.setStretchFactor(1, 2)
+        right_layout.addWidget(below, 1)
         splitter = QSplitter()
         splitter.addWidget(left)
         splitter.addWidget(right)
@@ -271,6 +283,19 @@ class SpecimensWorkspace(QWidget):
             return None
         item = self.history.item(rows[0].row(), len(HISTORY_COLUMNS) - 1)
         return None if item is None else item.text()
+
+    def select_entry(self, entry: str) -> None:
+        """Select an entry in the history, by its id, and scroll to it."""
+        for row in range(self.history.rowCount()):
+            item = self.history.item(row, len(HISTORY_COLUMNS) - 1)
+            if item is not None and item.text() == entry:
+                self.history.selectRow(row)
+                self.history.scrollToItem(item)
+                return
+
+    def _entry_chosen(self) -> None:
+        self._update_buttons()
+        self.chart.select_entry(self.selected_entry())
 
     def refresh(self) -> None:
         """Reload the specimen list, keeping the selection of the specimens still shown."""
@@ -352,13 +377,26 @@ class SpecimensWorkspace(QWidget):
                 if count > 1
                 else "Choose a specimen to see its history."
             )
+            self.chart.show_specimen(
+                None,
+                "Select one specimen to chart its measurements."
+                if count > 1
+                else "Choose a specimen to chart its measurements.",
+            )
             return
         try:
             s: Specimen = self.model.specimen(sid)
         except (KeyError, CapaAnalyzeError):
             self.history.setRowCount(0)
+            self.chart.show_specimen(None)
             return
         self.derived.setText("<br>".join(self._summary(s)))
+        self.chart.show_specimen(s)
+        # Rows are refilled in place, so the selected entry is kept by its id: left
+        # on its row, the selection would move to whichever entry lands there.
+        keep = self.selected_entry()
+        self.history.blockSignals(True)
+        self.history.clearSelection()
         self.history.setRowCount(len(s.entries))
         struck = QFont()
         struck.setStrikeOut(True)
@@ -371,7 +409,11 @@ class SpecimensWorkspace(QWidget):
                     item.setFont(struck)
                     item.setToolTip(f"Superseded by {record.superseded_by}")
                 self.history.setItem(row, col, item)
+        if keep is not None:
+            self.select_entry(keep)
+        self.history.blockSignals(False)
         self.history.resizeColumnsToContents()
+        self._entry_chosen()
 
     def _summary(self, s: Specimen) -> list[str]:
         """The lines above the history: what it is, its derived values, its foil."""
