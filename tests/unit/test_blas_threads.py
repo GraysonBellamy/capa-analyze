@@ -19,6 +19,11 @@ def _blas_threads() -> set[int]:
     return {int(i["num_threads"]) for i in threadpool_info() if i["user_api"] == "blas"}
 
 
+def _need_blas_control() -> None:
+    if not _blas_threads():
+        pytest.skip("threadpoolctl sees no BLAS it can limit (Accelerate on macOS)")
+
+
 def _ring(shape: tuple[int, int] = (120, 160)) -> NDArray[np.bool_]:
     h, w = shape
     yy, xx = np.mgrid[0:h, 0:w]
@@ -28,6 +33,7 @@ def _ring(shape: tuple[int, int] = (120, 160)) -> NDArray[np.bool_]:
 
 
 def test_ellipse_fit_uses_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    _need_blas_control()
     seen: list[set[int]] = []
 
     def spy(*args: Any, **kwargs: Any) -> Any:
@@ -44,6 +50,8 @@ def test_ellipse_fit_uses_one_blas_thread(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_one_blas_thread_wraps_processing() -> None:
+    _need_blas_control()
+
     @one_blas_thread
     def probe(x: int) -> tuple[int, set[int]]:
         return x, _blas_threads()
