@@ -47,7 +47,10 @@ The first version.
   its resolution. Foils have records of their own (`CU-12`): registered in
   batches with their material's defaults (form, stock thickness, template
   diameter), weighed and oxidized, and named by the mounting of the specimen
-  glued to them, which refuses a foil used twice.
+  glued to them, which refuses a foil used twice. Under a specimen's history,
+  a chart of one quantity (such as the mass of the wood) against the date
+  measured, with its conditioning steps; clicking a point selects its entry
+  for correction.
 - **Groups.** Replicate groups by material, flux, oxygen and thickness, runs
   left out or put back, the group average with its standard error, and
   `batch` to process and average a project.

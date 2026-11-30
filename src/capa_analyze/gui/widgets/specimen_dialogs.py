@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from capa_analyze.gui import colours
-from capa_analyze.gui.numbers import describe_readings, parse_readings
+from capa_analyze.gui.numbers import describe_readings, mean_text, parse_readings
 from capa_analyze.gui.viewmodels.specimens import MeasurementInput
 from capa_analyze.specimens import QUANTITY_UNITS
 from capa_analyze.specimens.entries import BALANCES, inches_to_mm, is_inches
@@ -163,7 +163,7 @@ def _understood(text: str, unit: str = "") -> str:
     if is_inches(unit):
         mm = inches_to_mm(readings)
         mean = "" if len(mm) == 1 else "mean "
-        said += f" → saved as {mean}{sum(mm) / len(mm):.6g} mm"
+        said += f" → saved as {mean}{mean_text(mm)} mm"
     return said
 
 

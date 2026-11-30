@@ -52,6 +52,26 @@ lists every item and kind of entry.
    struck through, and no longer counts. For another kind of entry, add a note
    saying what is wrong.
 
+## Check the measurements on a chart
+
+Under the history, the chart plots the selected specimen's measurements
+against the date they were made. Use it to see whether a specimen has dried to
+a steady mass, or to find a weighing that does not fit the ones around it.
+
+- **Chart** chooses what to plot: the mass of the wood, its diameter, the mass
+  of the foil, and so on. Your choice stays as you move from one specimen to
+  the next.
+- Each point is one entry, at the mean of its readings. An entry of several
+  readings, such as three caliper readings, also shows each reading as a small
+  ring. Dashed lines mark conditioning and oxidation steps.
+- Hover over a point to see its readings, phase, instrument and note. Click it
+  to select its entry in the history, then choose **Correct selected entry…**
+  if it is wrong. Selecting an entry in the history rings its point.
+- Corrected (struck-through) entries are not plotted. An entry with no date
+  cannot be placed on the chart; the line under the chart counts them.
+- Drag the bar between the history and the chart to give either more room, or
+  drag it to the bottom to hide the chart.
+
 ## Foils
 
 Each foil has its own record, under the number written on it: foil 12 is

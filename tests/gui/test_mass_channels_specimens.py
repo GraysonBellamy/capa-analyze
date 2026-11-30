@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -367,6 +367,96 @@ def test_specimen_database_from_the_gui(
     assert by_id["RO-70"]["Glued to"] == "CU-13" and by_id["RO-70"]["Foil mass (g)"] == 0.5124
     assert by_id["CU-13"]["Foil oxidation"] == "400 °C, 2 h, air"
     assert by_id["CU-14"]["Form"] == "foil" and by_id["CU-14"]["Thickness (mm)"] == 0.0127
+
+
+def test_specimen_chart_beside_the_history(
+    qtbot: QtBot, window: MainWindow, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import pyqtgraph as pg
+
+    from capa_analyze.gui.widgets.specimen_chart import point_text, seconds
+    from capa_analyze.specimens.entries import MeasurementEntry
+
+    window.show_specimens()
+    view, model = window.specimens, window.specimens_model
+    chart = view.chart
+    model.create(tmp_path / "db", "lab")
+    model.register("Red Oak", 70, {}, 2)
+    view.table.selectRow(0)
+    assert view.selected_id() == "RO-70"
+    assert chart.status.text() == "No measurements to chart yet."
+    assert not chart.choice.isEnabled()
+
+    def weigh(sid: str, day: int, *readings: float, quantity: str = "mass") -> None:
+        model.log(
+            sid,
+            MeasurementInput(
+                quantity, "wood", readings, date(2026, 10, day), "analytical", "preparation"
+            ),
+        )
+
+    weigh("RO-70", 3, 17.62)
+    weigh("RO-70", 1, 17.9)  # logged later, made earlier: drawn in the order made
+    weigh("RO-70", 5, 17.4, 17.5)
+    weigh("RO-70", 5, 69.0, 69.2, quantity="diameter")
+    weigh("RO-71", 2, 18.0)
+    undated = MeasurementEntry(
+        specimen="RO-70", quantity="mass", item="wood", readings=(17.0,), by="test"
+    )
+    assert model.db is not None
+    model.db.add(undated)
+    model.log_conditioning(
+        ["RO-70"],
+        {"method": "oven", "temperature_c": 103.0, "duration_h": 24.0, "at": date(2026, 10, 2)},
+    )
+    view.refresh()
+    assert view.selected_id() == "RO-70"
+    choices = [chart.choice.itemText(i) for i in range(chart.choice.count())]
+    assert choices == ["Mass of wood", "Diameter of wood"]
+    assert chart.plot.getAxis("left").labelText == "Mass of wood (g)"
+    assert chart.points is not None
+    xs, ys = chart.points.getData()
+    days = [seconds(datetime(2026, 10, d)) for d in (1, 3, 5)]
+    assert list(xs) == days and list(ys) == pytest.approx([17.9, 17.62, 17.45])
+    assert "1 measurement has no date and is not shown." in chart.status.text()
+    steps = [i for i in chart.plot.items if isinstance(i, pg.InfiniteLine)]
+    assert [s.label.toPlainText() for s in steps] == ["oven 103 °C 24 h"]
+    assert steps[0].value() == seconds(datetime(2026, 10, 2))
+    # Hovering over a point: its readings and how it was made.
+    assert chart.data is not None
+    tip = point_text(chart.data.points[2], chart.data.unit)
+    assert tip.startswith("2026-10-05: mean 17.45 g of 2 readings: 17.4, 17.5\n")
+    assert "Preparation, Semi-micro balance (0.01 mg)" in tip
+    # Clicking a point selects its entry, ready to correct; selecting an entry rings its point.
+    spots = chart.points.points()
+    chart.points.sigClicked.emit(chart.points, [spots[1]], None)
+    entry = chart.data.points[1].entry
+    assert view.selected_entry() == entry and view.buttons["correct"].isEnabled()
+    rx, ry = chart._ring.getData()
+    assert list(rx) == [days[1]] and list(ry) == [17.62]
+    # A correction replaces the point; the superseded entry is not drawn.
+    fixed = MeasurementInput("mass", "wood", (17.6,), date(2026, 10, 3), "analytical")
+    monkeypatch.setattr(view, "ask_measurement", lambda sid, title="": fixed)
+    view.request_correction()
+    assert chart.points is not None
+    assert list(chart.points.getData()[1]) == pytest.approx([17.9, 17.6, 17.45])
+    # The entry selected in the history stays selected, by its id, as rows move.
+    view.history.selectRow(view.history.rowCount() - 1)
+    kept = view.selected_entry()
+    weigh("RO-70", 1, 69.1, quantity="diameter")
+    assert view.selected_entry() == kept
+    # The quantity chosen is kept for the next specimen that has it.
+    chart.choice.setCurrentIndex(1)
+    chart.choice.activated.emit(1)
+    xs, ys = chart.points.getData()
+    assert list(ys) == pytest.approx([69.1, 69.1]) and len(xs) == 2
+    view.table.selectRow(1)
+    assert chart.choice.currentText() == "Mass of wood"  # RO-71 has no diameter
+    view.table.selectRow(0)
+    assert chart.choice.currentText() == "Diameter of wood"
+    view.table.selectAll()
+    assert chart.points is None
+    assert chart.status.text() == "Select one specimen to chart its measurements."
 
 
 def test_the_window_can_be_set_before_processing_and_never_backwards(
