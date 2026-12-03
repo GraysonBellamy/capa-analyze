@@ -494,6 +494,66 @@ def test_the_window_can_be_set_before_processing_and_never_backwards(
     assert mass.empty.isHidden() and not mass.mlr_widget.isHidden()
 
 
+def test_choosing_the_smoothing_weight(
+    qtbot: QtBot, window: MainWindow, bundle: Path, tmp_path: Path
+) -> None:
+    window.model.session.create_project(tmp_path / "project")
+    assert window.open_bundle(bundle)
+    mass, bar, model = window.mass, window.changes, window.model
+    bar.apply_button.click()
+    _wait_job(qtbot, window)
+    method, form = mass.lambda_method_box, mass._smoothing_form
+    assert method.currentData() == "v_curve" and not mass.lambda_box.isEnabled()
+    assert mass.view is not None
+    # The λ box shows the λ the fit used; the cross-validation's rows are hidden.
+    assert mass.lambda_box.value() == pytest.approx(mass.view.summary["fit"]["lambda"])
+    assert not form.isRowVisible(mass.cv_block_box) and "by V-curve" in mass.readout.text()
+
+    method.setCurrentIndex(method.findData("blocked_cv"))
+    assert form.isRowVisible(mass.cv_block_box) and form.isRowVisible(mass.cv_rule_box)
+    mass.cv_block_box.setValue(5.0)
+    assert model.changes.settings == {
+        "mass.smooth.lambda_method": "blocked_cv",
+        "mass.smooth.cv_block_s": 5.0,
+    }
+    first = mass.view
+    bar.apply_button.click()
+    qtbot.waitUntil(lambda: mass.view is not None and mass.view is not first, timeout=WAIT_MS)
+    _wait_job(qtbot, window)
+    result = model.mass_result()
+    assert result is not None and result.recipe.mass.smooth.lambda_method == "blocked_cv"
+    assert result.recipe.mass.smooth.cv_block_s == 5.0 and not model.changes
+    assert "by cross-validation" in mass.readout.text() and "ED " in mass.readout.text()
+
+    # Set by hand starts from the λ the fit used, as shown, and can then be typed.
+    fitted = mass.view.summary["fit"]["lambda"]
+    method.setCurrentIndex(method.findData("fixed"))
+    assert mass.lambda_box.isEnabled() and not form.isRowVisible(mass.cv_block_box)
+    assert model.changes.settings == {
+        "mass.smooth.lambda_method": "fixed",
+        "mass.smooth.lambda_value": float(f"{fitted:.4g}"),
+    }
+    mass.lambda_box.lineEdit().setText("2.5e3")
+    mass.lambda_box.interpretText()
+    assert model.changes.settings["mass.smooth.lambda_value"] == 2500.0
+    assert mass.lambda_box.text() == "2500"
+    # Going back to the data's choice drops the typed λ.
+    method.setCurrentIndex(method.findData("blocked_cv"))
+    assert not model.changes and not mass.lambda_box.isEnabled()
+    assert mass.lambda_box.value() == pytest.approx(fitted)
+
+    # The heater-on step's rule, in Advanced, changes only the reported step.
+    mass.advanced.setChecked(True)
+    mass.step_on_box.setCurrentIndex(mass.step_on_box.findData("extrapolated"))
+    assert model.changes.settings == {"mass.heater_step_on": "extrapolated"}
+    first = mass.view
+    bar.apply_button.click()
+    qtbot.waitUntil(lambda: mass.view is not None and mass.view is not first, timeout=WAIT_MS)
+    _wait_job(qtbot, window)
+    assert "(line back to contact)" in mass.readout.text() and not model.changes
+    assert mass.step_on_box.currentData() == "extrapolated"
+
+
 def test_every_smoothing_control_is_labelled_and_explained(
     qtbot: QtBot, window: MainWindow
 ) -> None:
@@ -507,7 +567,7 @@ def test_every_smoothing_control_is_labelled_and_explained(
     qtbot.waitExposed(mass)
     form = mass.advanced.layout()
     assert isinstance(form, QFormLayout)
-    for box in (mass.grid_box, mass.axis_box):
+    for box in (mass.grid_box, mass.axis_box, mass.step_on_box):
         label = form.labelForField(box)
         assert label is not None and label.width() > 40 and label.isVisible()
     controls = [
@@ -520,9 +580,17 @@ def test_every_smoothing_control_is_labelled_and_explained(
 
 
 def test_plain_names_in_the_readout_and_the_channel_list() -> None:
-    from capa_analyze.gui.viewmodels.mass import _tare
+    from capa_analyze.gui.viewmodels.mass import _fit_line, _tare
     from capa_analyze.gui.workspaces.channels import channel_name
 
+    # A fit stored without its way of choosing λ chose it by the V-curve.
+    analytic = {"smoother": "pspline_analytic", "lambda": 421696.5, "effective_dimension": 6.23}
+    assert _fit_line(analytic) == "P-spline, λ 4.22e+05 by V-curve, ED 6.2"
+    cv = {**analytic, "lambda_method": "blocked_cv", "lambda_at_bound": True, "reused": True}
+    assert _fit_line(cv) == (
+        "P-spline, λ 4.22e+05 by cross-validation (at the end of its search range), ED 6.2, reused"
+    )
+    assert _fit_line({"smoother": "pspline_bayes", "lambda": 3.0}) == "P-spline (Bayesian), λ 3"
     assert _tare("window:baseline") == "from the baseline step"
     assert _tare("pre_contact") == "before contact"
     assert channel_name("heater.pv") == "Heater temperature"

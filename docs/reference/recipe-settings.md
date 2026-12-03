@@ -39,6 +39,7 @@ Mass and mass loss rate.
 | `mass.closure_limit_g` | `0.001` | QA limit on `|∫MLR·A − drop|`, g. |
 | `mass.edge_s` | `30.0` | Negative mass loss rate in this many final seconds is flagged, s. |
 | `mass.heater_step_limit_g` | `0.15` | Heater steps larger than this are reported, g. |
+| `mass.heater_step_on` | `"mean_5_15_s"` | How the heater-on step is measured: `mean_5_15_s` or `extrapolated` (a line through the readings 0.5 to 5 s after contact, taken at contact, minus the tare). The mean counts mass already lost as a fall in the step, so it reads low, even negative, for a specimen losing mass from the start, such as gypsum. Reported only; the record is never changed. |
 
 ### mass.despike
 
@@ -90,8 +91,13 @@ The mass fit.
 | `mass.smooth.noise_batch_s` | `10.0` | Batch length of `batch_means` (and of the cross-check), s. |
 | `mass.smooth.grid` | `"interpolate_samples"` | `interpolate_samples` or `evaluate_spline`. |
 | `mass.smooth.axis` | `"epoch_microseconds"` | `epoch_microseconds` or `exposure_seconds`. |
-| `mass.smooth.lambda_bounds` | `[1.0, 1000000000000.0]` | V-curve search range (analytic). |
-| `mass.smooth.lambda_points` | `81` | V-curve grid points (analytic). |
+| `mass.smooth.lambda_method` | `"v_curve"` | How the smoothing weight λ is chosen: `v_curve`, `blocked_cv` (cross-validation that leaves out interleaved blocks of the record; not fooled by the balance's correlated noise, and steadier where the V-curve chooses far too stiff a curve), or `fixed` (`lambda_value`). |
+| `mass.smooth.lambda_value` | not set | The smoothing weight λ of `fixed`; larger is smoother. |
+| `mass.smooth.lambda_bounds` | `[1.0, 1000000000000.0]` | Search range of λ (V-curve and cross-validation). |
+| `mass.smooth.lambda_points` | `81` | Points of λ's search grid, log-spaced. |
+| `mass.smooth.cv_block_s` | `10.0` | Length of the blocks `blocked_cv` leaves out together, s. |
+| `mass.smooth.cv_folds` | `10` | Interleaved folds of `blocked_cv`: block `i` is in fold `i % cv_folds`. |
+| `mass.smooth.cv_rule` | `"one_se"` | Which λ `blocked_cv` takes: `one_se`, the smoothest whose excess prediction error over the best is within one standard error, or `minimum`, the best. |
 
 #### mass.smooth.bayes
 

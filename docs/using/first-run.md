@@ -70,6 +70,13 @@ The **Mass & MLR** tab shows the smoothed mass and the mass loss rate. The
 shaded band on the mass plot is the **exposure window**, found from the
 contact switch. To change it, drag its edges or type the start and end.
 
+On the right, **Smoothing** sets how the curve is fitted. **Smoothness chosen
+by** picks the smoothing weight λ: the V-curve (the default), cross-validation
+on blocks, or a λ set by hand. If the smoothed mass misses bends the record
+plainly has (the residual plot drifts above and below zero for minutes at a
+time), try cross-validation. The readout's **Fit** line gives λ and the ED,
+the fit's effective number of free parameters.
+
 ![The Mass & MLR tab](images/mass.png)
 
 A change is not applied at once. It is listed in the bar above the tabs, with

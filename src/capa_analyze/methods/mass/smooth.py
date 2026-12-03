@@ -6,6 +6,20 @@ range 1 to 1e12), the delta-method standard error ``sqrt(phi B A^-1 B')``
 widened for the balance's correlated noise (:mod:`.noise`), and a
 ±1.96 SE band. Seconds per run.
 
+**Choosing the penalty weight.** ``v_curve`` (the default) takes the point
+where the V-curve of log residual sum of squares against log roughness moves
+least. On a noisy record with real bends it can choose far too stiff a curve:
+noise sets the residual sum, so a misfit of tens of milligrams barely moves
+it, and the choice wanders run to run (effective dimension 6 to 72 on five
+gypsum runs). ``blocked_cv`` cross-validates instead: the record is cut into
+blocks of ``cv_block_s``, dealt into ``cv_folds`` interleaved folds, and each
+fold is predicted from a fit to the others. Leaving out whole blocks, longer
+than the balance noise's correlation, keeps that noise from passing for
+signal, which makes ordinary cross-validation and GCV choose a near
+interpolant. The ``one_se`` rule then takes the smoothest weight whose
+fold-by-fold excess error over the best is within one standard error;
+``minimum`` takes the best. ``fixed`` uses a weight set by hand.
+
 The Bayesian P-spline production used (NUTS, 4 chains of 2500 draws, seed 42)
 was removed with psplines 0.3.0. Stored Bayesian fits, such as
 production's own draws, still evaluate: their band is the 2.5 and 97.5 %
@@ -38,6 +52,7 @@ from numpy.typing import NDArray
 from psplines import PSpline, credible_band, pointwise_se
 from psplines.basis import b_spline_basis, b_spline_derivative_basis
 from psplines.optimize import v_curve
+from scipy import sparse
 from scipy.interpolate import BSpline
 
 from capa_analyze.core.errors import CapaAnalyzeError
@@ -84,6 +99,10 @@ def exposure_axis(first_us: int) -> Axis:
 
 
 AXES = ("epoch_microseconds", "exposure_seconds")
+LAMBDA_METHODS = ("v_curve", "blocked_cv", "fixed")
+"""Ways to choose the penalty weight."""
+CV_RULES = ("one_se", "minimum")
+"""How ``blocked_cv`` picks from its scores."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,12 +113,18 @@ class PsplineSettings:
         segments: Equal segments between the first and last sample.
         degree: B-spline degree.
         penalty_order: Order of the difference penalty.
-        lambda_bounds: Search range of the V-curve (analytic fit).
-        lambda_points: Points of the V-curve search grid.
+        lambda_bounds: Search range of the penalty weight (V-curve and
+            cross-validation).
+        lambda_points: Points of the search grid, log-spaced.
         noise: Correction for correlated noise: ``psd_band``, ``batch_means`` or
             ``none`` (:mod:`.noise`).
         noise_band_hz: PSD band of ``psd_band``, Hz.
         noise_batch_s: Batch length of ``batch_means``, s.
+        lambda_method: ``v_curve``, ``blocked_cv`` or ``fixed`` (see the module).
+        lambda_value: The penalty weight of ``fixed``.
+        cv_block_s: Block length of ``blocked_cv``, s.
+        cv_folds: Interleaved folds of ``blocked_cv``.
+        cv_rule: ``one_se`` or ``minimum``.
     """
 
     segments: int = 70
@@ -110,6 +135,11 @@ class PsplineSettings:
     noise: str = "psd_band"
     noise_band_hz: tuple[float, float] = (0.03, 0.1)
     noise_batch_s: float = 10.0
+    lambda_method: str = "v_curve"
+    lambda_value: float | None = None
+    cv_block_s: float = 10.0
+    cv_folds: int = 10
+    cv_rule: str = "one_se"
 
 
 @dataclass(frozen=True, eq=False)
@@ -339,9 +369,138 @@ def _pspline(x: NDArray[np.float64], y: NDArray[np.float64], settings: PsplineSe
     )
 
 
+def lambda_grid(settings: PsplineSettings) -> NDArray[np.float64]:
+    """The penalty weights searched: ``lambda_points`` log-spaced over ``lambda_bounds``."""
+    low, high = settings.lambda_bounds
+    if not 0 < low <= high:
+        raise CapaAnalyzeError(
+            f"The smoothing weight's search range {low:g} to {high:g} is not valid: both ends "
+            "must be above 0, the first no larger than the second (mass.smooth.lambda_bounds)."
+        )
+    return np.logspace(np.log10(low), np.log10(high), max(int(settings.lambda_points), 1))
+
+
+@dataclass(frozen=True, slots=True)
+class CvChoice:
+    """What blocked cross-validation chose.
+
+    Attributes:
+        lambda_: The chosen penalty weight.
+        lambda_min: The weight with the lowest mean prediction error.
+        folds: Folds that held samples.
+        at_bound: True when the best weight is the smallest searched or the
+            chosen one the largest: the search range may be too narrow.
+        lambdas: The weights searched.
+        scores: Mean squared prediction error of each fold at each weight, g²,
+            shape (weights, folds).
+    """
+
+    lambda_: float
+    lambda_min: float
+    folds: int
+    at_bound: bool
+    lambdas: NDArray[np.float64]
+    scores: NDArray[np.float64]
+
+
+def blocked_cv(
+    basis: Any,
+    y: NDArray[np.float64],
+    t_s: NDArray[np.float64],
+    penalty_order: int,
+    lambdas: NDArray[np.float64],
+    block_s: float,
+    folds: int,
+    rule: str,
+) -> CvChoice:
+    """Choose the penalty weight by cross-validation on interleaved blocks.
+
+    Block ``i`` (samples ``block_s * i <= t - t[0] < block_s * (i + 1)``) is
+    in fold ``i % folds``. Each fold is predicted from the fit to the rest, at
+    every weight; a fold's score is its mean squared prediction error.
+
+    Args:
+        basis: B-spline basis at the samples, (samples, coefficients), sparse or dense.
+        y: The record, g.
+        t_s: Sample times, s.
+        penalty_order: Order of the difference penalty.
+        lambdas: Weights to try, increasing.
+        block_s: Block length, s.
+        folds: Number of folds.
+        rule: ``minimum``: the lowest mean score. ``one_se``: the largest
+            weight, going up from that one, whose excess over it, fold by fold,
+            averages no more than its own standard error.
+
+    Raises:
+        CapaAnalyzeError: The settings are not valid, or the record holds fewer
+            than two blocks.
+    """
+    if rule not in CV_RULES:
+        raise CapaAnalyzeError(
+            f"Unknown cross-validation rule {rule!r}; one of {', '.join(CV_RULES)}."
+        )
+    if not block_s > 0:
+        raise CapaAnalyzeError("The cross-validation block must be longer than 0 s.")
+    if folds < 2:
+        raise CapaAnalyzeError("Cross-validation needs at least 2 folds.")
+    b = sparse.csr_matrix(basis)
+    nb = b.shape[1]
+    d = np.diff(np.eye(nb), penalty_order, axis=0)
+    penalty = d.T @ d
+    elapsed = np.asarray(t_s, dtype=np.float64) - float(t_s[0])
+    label = np.floor(elapsed / block_s).astype(np.int64) % folds
+    used = np.unique(label)
+    if used.size < 2:
+        raise CapaAnalyzeError(
+            f"The record ({elapsed[-1]:.0f} s) is shorter than two cross-validation blocks of "
+            f"{block_s:g} s. Shorten mass.smooth.cv_block_s or choose the smoothing another way."
+        )
+    btb = np.asarray((b.T @ b).toarray(), dtype=np.float64)
+    bty = np.asarray(b.T @ y, dtype=np.float64)
+    parts = []
+    for f in used:
+        test = label == f
+        bt = b[test]
+        parts.append((btb - (bt.T @ bt).toarray(), bty - bt.T @ y[test], bt, y[test]))
+    scores = np.full((lambdas.size, used.size), np.inf)
+    for i, lam in enumerate(lambdas):
+        for j, (a_train, rhs, bt, yt) in enumerate(parts):
+            try:
+                coef = np.linalg.solve(a_train + lam * penalty, rhs)
+            except np.linalg.LinAlgError:
+                continue
+            scores[i, j] = float(np.mean((yt - bt @ coef) ** 2))
+    mean = scores.mean(axis=1)
+    if not np.isfinite(mean).any():
+        raise CapaAnalyzeError(
+            "Cross-validation could not fit the record at any smoothing weight in "
+            "mass.smooth.lambda_bounds."
+        )
+    best = int(np.argmin(mean))
+    chosen = best
+    if rule == "one_se":
+        excess = scores - scores[best]
+        mean_excess = excess.mean(axis=1)
+        se = excess.std(axis=1, ddof=1) / np.sqrt(used.size)
+        while (
+            chosen + 1 < lambdas.size
+            and np.isfinite(mean_excess[chosen + 1])
+            and mean_excess[chosen + 1] <= se[chosen + 1]
+        ):
+            chosen += 1
+    return CvChoice(
+        lambda_=float(lambdas[chosen]),
+        lambda_min=float(lambdas[best]),
+        folds=int(used.size),
+        at_bound=bool(best == 0 or chosen == lambdas.size - 1),
+        lambdas=np.asarray(lambdas, dtype=np.float64),
+        scores=scores,
+    )
+
+
 @dataclass(frozen=True)
 class AnalyticPspline:
-    """P-spline with the V-curve penalty weight and noise-corrected delta-method errors."""
+    """P-spline with a chosen penalty weight and noise-corrected delta-method errors."""
 
     name: str = "pspline_analytic"
     capability: str | None = None
@@ -354,14 +513,60 @@ class AnalyticPspline:
         spline: PsplineSettings,
         say: Progress | None = None,
     ) -> FittedSpline:
-        """Fit by the V-curve and a direct penalized solve, then widen the
-        covariance for the residuals' correlated noise."""
+        """Choose the penalty weight (``spline.lambda_method``), fit by a direct
+        penalized solve, then widen the covariance for the residuals' correlated
+        noise.
+
+        Raises:
+            CapaAnalyzeError: The way of choosing the weight is unknown, a fixed
+                weight is missing, or cross-validation cannot run.
+        """
         started = time.monotonic()
-        if say is not None:
-            say("Choosing the smoothing weight (V-curve)")
         y = np.asarray(grams, dtype=np.float64)
+        t_s = (np.asarray(t_us, dtype=np.int64) - int(t_us[0])) / US_PER_S
         ps = _pspline(axis.x(t_us), y, spline)
-        best, _ = v_curve(ps, lambda_bounds=spline.lambda_bounds, num_lambda=spline.lambda_points)
+        method = spline.lambda_method
+        chosen: dict[str, Any] = {"lambda_method": method}
+        if method == "v_curve":
+            if say is not None:
+                say("Choosing the smoothing weight (V-curve)")
+            best, _ = v_curve(
+                ps, lambda_bounds=spline.lambda_bounds, num_lambda=spline.lambda_points
+            )
+        elif method == "blocked_cv":
+            if say is not None:
+                say("Choosing the smoothing weight (blocked cross-validation)")
+            ps.fit()
+            cv = blocked_cv(
+                ps.B,
+                y,
+                t_s,
+                spline.penalty_order,
+                lambda_grid(spline),
+                spline.cv_block_s,
+                spline.cv_folds,
+                spline.cv_rule,
+            )
+            best = cv.lambda_
+            chosen |= {
+                "cv_rule": spline.cv_rule,
+                "cv_block_s": spline.cv_block_s,
+                "cv_folds": cv.folds,
+                "cv_lambda_min": cv.lambda_min,
+                "lambda_at_bound": cv.at_bound,
+            }
+        elif method == "fixed":
+            if spline.lambda_value is None or not spline.lambda_value > 0:
+                raise CapaAnalyzeError(
+                    "A smoothing weight set by hand needs mass.smooth.lambda_value, a number "
+                    "above 0."
+                )
+            best = float(spline.lambda_value)
+        else:
+            raise CapaAnalyzeError(
+                f"Unknown way to choose the smoothing weight {method!r}; one of "
+                f"{', '.join(LAMBDA_METHODS)}."
+            )
         ps.lambda_ = best
         ps.fit()
         fitted = FittedSpline(
@@ -379,7 +584,6 @@ class AnalyticPspline:
             lambda_=float(best),
         )
         residuals = y - evaluate(fitted, t_us).mean
-        t_s = (np.asarray(t_us, dtype=np.int64) - int(t_us[0])) / US_PER_S
         nf = noise.factors(
             residuals,
             t_s,
@@ -390,6 +594,7 @@ class AnalyticPspline:
         factor = nf.variance_factor(spline.noise)
         assert fitted.cov is not None
         diagnostics = {
+            **chosen,
             "n_obs": int(t_us.size),
             "effective_dimension": float(ps.ED),
             "noise_variance": float(ps.phi_),

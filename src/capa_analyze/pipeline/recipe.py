@@ -36,7 +36,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 import tomli_w
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.core.geometry import EllipseRoi
@@ -357,8 +357,20 @@ class SmoothRecipe(_Part):
             reads in older recipes and stops processing with a message.)
         grid: ``interpolate_samples`` (production) or ``evaluate_spline``.
         axis: ``epoch_microseconds`` (production's basis) or ``exposure_seconds``.
-        lambda_bounds: V-curve search range (analytic).
-        lambda_points: V-curve grid points (analytic).
+        lambda_method: How the smoothing weight λ is chosen: ``v_curve``
+            (production's), ``blocked_cv`` (cross-validation that leaves out
+            interleaved blocks of the record; not fooled by the balance's
+            correlated noise, and steadier where the V-curve chooses far too
+            stiff a curve), or ``fixed`` (``lambda_value``).
+        lambda_value: The smoothing weight λ of ``fixed``; larger is smoother.
+        lambda_bounds: Search range of λ (V-curve and cross-validation).
+        lambda_points: Points of λ's search grid, log-spaced.
+        cv_block_s: Length of the blocks ``blocked_cv`` leaves out together, s.
+        cv_folds: Interleaved folds of ``blocked_cv``: block ``i`` is in fold
+            ``i % cv_folds``.
+        cv_rule: Which λ ``blocked_cv`` takes: ``one_se``, the smoothest whose
+            excess prediction error over the best is within one standard
+            error, or ``minimum``, the best.
         noise: Correction of the band for the balance's correlated noise:
             ``psd_band`` (residual PSD just above the spline's passband, the
             default), ``batch_means`` or ``none``.
@@ -377,9 +389,20 @@ class SmoothRecipe(_Part):
     noise_batch_s: float = 10.0
     grid: Literal["interpolate_samples", "evaluate_spline"] = "interpolate_samples"
     axis: Literal["epoch_microseconds", "exposure_seconds"] = "epoch_microseconds"
+    lambda_method: Literal["v_curve", "blocked_cv", "fixed"] = "v_curve"
+    lambda_value: float | None = Field(default=None, gt=0)
     lambda_bounds: tuple[float, float] = (1.0, 1e12)
     lambda_points: int = 81
+    cv_block_s: float = Field(default=10.0, gt=0)
+    cv_folds: int = Field(default=10, ge=2)
+    cv_rule: Literal["one_se", "minimum"] = "one_se"
     bayes: BayesRecipe = Field(default_factory=BayesRecipe)
+
+    @model_validator(mode="after")
+    def _fixed_needs_a_value(self) -> SmoothRecipe:
+        if self.lambda_method == "fixed" and self.lambda_value is None:
+            raise ValueError('mass.smooth.lambda_method = "fixed" needs mass.smooth.lambda_value')
+        return self
 
     @property
     def smoother(self) -> str:
@@ -398,6 +421,13 @@ class MassRecipe(_Part):
         closure_limit_g: QA limit on ``|∫MLR·A − drop|``, g.
         edge_s: Negative mass loss rate in this many final seconds is flagged, s.
         heater_step_limit_g: Heater steps larger than this are reported, g.
+        heater_step_on: How the heater-on step is measured: ``mean_5_15_s``
+            (the mean 5 to 15 s after contact minus the tare; production's) or
+            ``extrapolated`` (a line through the readings 0.5 to 5 s after
+            contact, taken at contact, minus the tare). The mean counts mass
+            already lost as a fall in the step, so it reads low, even negative,
+            for a specimen losing mass from the start, such as gypsum. Reported
+            only; the record is never changed.
     """
 
     despike: DespikeRecipe = Field(default_factory=DespikeRecipe)
@@ -407,6 +437,7 @@ class MassRecipe(_Part):
     closure_limit_g: float = 0.001
     edge_s: float = 30.0
     heater_step_limit_g: float = 0.15
+    heater_step_on: Literal["mean_5_15_s", "extrapolated"] = "mean_5_15_s"
 
 
 class OutputRecipe(_Part):

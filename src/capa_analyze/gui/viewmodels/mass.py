@@ -36,6 +36,29 @@ SOURCES = {
 
 SMOOTHERS = {"pspline_analytic": "P-spline", "pspline_bayes": "P-spline (Bayesian)"}
 """The mass fit's name on screen."""
+LAMBDA_METHODS = {
+    "v_curve": "V-curve",
+    "blocked_cv": "cross-validation",
+    "fixed": "set by hand",
+}
+"""How the fit's λ was chosen, on screen."""
+
+
+def _fit_line(fit: dict[str, Any]) -> str:
+    """``P-spline, λ 708 by cross-validation, ED 25.0``. A P-spline fit that does not
+    name its ``lambda_method`` chose λ by the V-curve."""
+    smoother = str(fit.get("smoother"))
+    text = str(SMOOTHERS.get(smoother, smoother))
+    lam = fit.get("lambda")
+    text += f", λ {'—' if lam is None else format(lam, '.3g')}"
+    if smoother == "pspline_analytic":
+        method = str(fit.get("lambda_method", "v_curve"))
+        text += f" by {LAMBDA_METHODS.get(method, method)}"
+        if fit.get("lambda_at_bound"):
+            text += " (at the end of its search range)"
+    if fit.get("effective_dimension") is not None:
+        text += f", ED {fit['effective_dimension']:.1f}"
+    return text + (", reused" if fit.get("reused") else "")
 
 
 def _source(value: Any) -> str:
@@ -138,12 +161,7 @@ class MassView:
 
         lines = [
             ("Processed", when_processed(self.rev_id)),
-            (
-                "Fit",
-                f"{SMOOTHERS.get(str(fit.get('smoother')), fit.get('smoother'))} "
-                f"(smoothing λ {num(fit.get('lambda'), '.3g')})"
-                + (", reused" if fit.get("reused") else ""),
-            ),
+            ("Fit", _fit_line(fit)),
             (
                 "Peak MLR",
                 f"{num(s.get('peak_mlr_kg_m2_s'), '.5f', ' kg/m²/s')} at "
@@ -161,7 +179,13 @@ class MassView:
             ("Tare", f"{num(s.get('tare_g'), '.4f', ' g')} ({_tare(s.get('tare_source'))})"),
             (
                 "Heater steps",
-                f"on {num(s.get('heater_step_on_g'), '+.4f')} g, "
+                f"on {num(s.get('heater_step_on_g'), '+.4f')} g"
+                + (
+                    " (line back to contact)"
+                    if s.get("heater_step_on_rule") == "extrapolated"
+                    else ""
+                )
+                + ", "
                 f"off {num(s.get('heater_step_off_g'), '+.4f')} g (force, not removed)",
             ),
             (

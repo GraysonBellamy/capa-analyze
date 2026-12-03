@@ -192,6 +192,7 @@ def exposure_stage(run: Run, recipe: Recipe, manual_note: str | None = None) -> 
         "switch_off_s": _s(window.switch_off_us, anchor),
         "wall_removal_s": _s(window.removal_us, anchor),
         "trimmed_to_wall_removal": window.trimmed_to_removal,
+        "wall_arrival_s": _s(window.arrival_us, anchor),
     }
     if closure is not None and contact is not None:
         facts["contact_on_s"] = round(int(contact.t_ns[closure[0]]) / NS_PER_S, 6)
@@ -238,6 +239,28 @@ def _cross_checks(
                         f"{'before' if gap < 0 else 'after'} the contact switch opened.{trimmed} "
                         "Check the window on the Mass & MLR plot.",
                         value=round(gap, 3),
+                        limit=e.cross_check_tolerance_s,
+                        stage=STAGE_EXPOSURE,
+                    )
+                )
+        # No sharp rise (a low heater setting warms the wall slowly) leaves the start
+        # unchecked: unlike a missing removal, it is no sign of a fault.
+        if window.arrival_us is not None:
+            lag = (window.arrival_us - window.on_us) / US
+            facts["wall_arrival_lag_s"] = round(lag, 3)
+            if abs(lag) > e.cross_check_tolerance_s:
+                start_s = (window.arrival_us - anchor) / US + e.start_buffer_s
+                early = lag > 0
+                qa.append(
+                    QaItem(
+                        QaCode.EXPOSURE_SOURCES_DISAGREE,
+                        Severity.WARNING,
+                        f"The wall temperature shows the heater arrived {abs(lag):.1f} s "
+                        f"{'after' if early else 'before'} the contact switch closed, so the "
+                        f"window starts {'before the heater was in place' if early else 'late'}"
+                        f". If the wall is right, set the start to about {start_s:.1f} s on "
+                        "the Mass & MLR plot.",
+                        value=round(lag, 3),
                         limit=e.cross_check_tolerance_s,
                         stage=STAGE_EXPOSURE,
                     )
@@ -409,7 +432,7 @@ def mass_stage(
     off_s = exposure.off_ns / NS_PER_S
     tare, tare_qa = _tare(run, recipe, t_s, grams, on_s)
     qa += tare_qa
-    steps = tr.heater_steps(t_s, grams, on_s, off_s, tare.value_g)
+    steps = tr.heater_steps(t_s, grams, on_s, off_s, tare.value_g, m.heater_step_on)
     for name, value in (("on", steps.on_g), ("off", steps.off_g)):
         if value is not None and abs(value) > m.heater_step_limit_g:
             qa.append(
@@ -452,18 +475,23 @@ def mass_stage(
             "for the balance's correlated noise (mass.smooth.noise)."
         )
     spline_settings = PsplineSettings(
-        s.segments,
-        s.degree,
-        s.penalty_order,
-        s.lambda_bounds,
-        s.lambda_points,
-        s.noise,
-        s.noise_band_hz,
-        s.noise_batch_s,
+        segments=s.segments,
+        degree=s.degree,
+        penalty_order=s.penalty_order,
+        lambda_bounds=s.lambda_bounds,
+        lambda_points=s.lambda_points,
+        noise=s.noise,
+        noise_band_hz=s.noise_band_hz,
+        noise_batch_s=s.noise_batch_s,
+        lambda_method=s.lambda_method,
+        lambda_value=s.lambda_value,
+        cv_block_s=s.cv_block_s,
+        cv_folds=s.cv_folds,
+        cv_rule=s.cv_rule,
     )
     smoother = SMOOTHERS[s.smoother]
     libraries = MASS_FIT_LIBRARIES
-    inputs = {
+    inputs: dict[str, Any] = {
         "run": run.identity.to_dict(),
         "samples_sha256": array_digest(t_us, referenced),
         "samples": int(t_us.size),
@@ -490,6 +518,17 @@ def mass_stage(
         else {"name": axis.name},
         "libraries": library_versions(libraries),
     }
+    # Only a way of choosing λ other than the default enters the key, so V-curve
+    # fits keep the keys they are stored under.
+    if s.lambda_method == "blocked_cv":
+        inputs["spline"]["lambda_method"] = {
+            "name": "blocked_cv",
+            "block_s": s.cv_block_s,
+            "folds": s.cv_folds,
+            "rule": s.cv_rule,
+        }
+    elif s.lambda_method == "fixed":
+        inputs["spline"]["lambda_method"] = {"name": "fixed", "lambda": s.lambda_value}
     key = product_key(MASS_FIT, inputs)
     spline = products.get_mass_fit(key) if products is not None else None
     reused = spline is not None
@@ -623,6 +662,7 @@ def mass_stage(
         "tare_samples": tare.samples,
         "pre_contact_g": tare.pre_contact_g,
         "heater_step_on_g": steps.on_g,
+        "heater_step_on_rule": m.heater_step_on,
         "heater_step_off_g": steps.off_g,
         "assembly_after_heater_g": steps.after_heater_g,
         "dry_mass_g": specimen.dry_mass_g,

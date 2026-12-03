@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -11,6 +12,8 @@ import pytest
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.core.geometry import EllipseRoi
+from capa_analyze.core.quality import QaCode, Severity
+from capa_analyze.pipeline.mass import _cross_checks, exposure_stage
 from capa_analyze.pipeline.process import (
     PRODUCT,
     PRODUCT_1S,
@@ -90,6 +93,66 @@ def test_same_inputs_reuse_the_mass_fit(bundle: Path, tmp_path: Path) -> None:
     )
     assert changed.manifest["products"]["mass_fit"] != first.manifest["products"]["mass_fit"]
     assert len(products.keys(MASS_FIT)) == 2
+
+
+def test_ways_to_choose_the_smoothing_weight(bundle: Path, tmp_path: Path) -> None:
+    v_curve, products = _process(bundle, tmp_path / "a")
+    cv, _ = _process(
+        bundle, tmp_path / "a", resolve(run_settings={"mass.smooth.lambda_method": "blocked_cv"})
+    )
+    fixed, _ = _process(
+        bundle,
+        tmp_path / "a",
+        resolve(
+            run_settings={"mass.smooth.lambda_method": "fixed", "mass.smooth.lambda_value": 1234.0}
+        ),
+    )
+    keys = {r.manifest["products"]["mass_fit"] for r in (v_curve, cv, fixed)}
+    assert len(keys) == 3 and keys == set(products.keys(MASS_FIT))
+    # The default adds nothing to the fit's key, so fits already stored are still found.
+    spline_inputs = v_curve.json("provenance.json")["inputs"]["mass_fit_inputs"]["spline"]
+    assert "lambda_method" not in spline_inputs
+    fit = cv.json("summary.json")["fit"]
+    assert fit["lambda_method"] == "blocked_cv" and fit["cv_folds"] >= 2
+    assert fit["lambda"] >= fit["cv_lambda_min"]
+    assert v_curve.json("summary.json")["fit"]["lambda_method"] == "v_curve"
+    assert fixed.json("summary.json")["fit"]["lambda"] == 1234.0
+    for revision in (cv, fixed):
+        assert abs(revision.json("summary.json")["closure_error_g"]) < 0.001
+
+
+def test_the_wall_checks_when_the_switch_closed(bundle: Path, tmp_path: Path) -> None:
+    revision, _ = _process(bundle, tmp_path / "a")
+    exposure = revision.json("summary.json")["exposure"]
+    assert exposure["wall_arrival_s"] is not None and abs(exposure["wall_arrival_lag_s"]) < 1.0
+    assert "EXPOSURE_SOURCES_DISAGREE" not in _codes(revision)
+    # A switch that closed 3.5 s before the heater arrived.
+    run, recipe = Run.open(bundle), resolve()
+    found = exposure_stage(run, recipe)
+    late = replace(found.window, arrival_us=found.window.on_us + 3_500_000)
+    facts: dict[str, object] = {}
+    qa = _cross_checks(run, recipe, late, found.anchor_us, True, facts)
+    (item,) = [q for q in qa if q.code is QaCode.EXPOSURE_SOURCES_DISAGREE]
+    assert item.severity is Severity.WARNING and item.value == 3.5 and item.limit == 2.0
+    assert "arrived 3.5 s after the contact switch closed" in item.message
+    start_s = (late.arrival_us - found.anchor_us) / 1e6 + 0.2  # type: ignore[operator]
+    assert f"set the start to about {start_s:.1f} s" in item.message
+    assert facts["wall_arrival_lag_s"] == 3.5
+    within = replace(found.window, arrival_us=found.window.on_us - 1_500_000)
+    assert _cross_checks(run, recipe, within, found.anchor_us, True, {}) == []
+
+
+def test_heater_on_step_rule(bundle: Path, tmp_path: Path) -> None:
+    mean, _ = _process(bundle, tmp_path / "a")
+    line, _ = _process(
+        bundle, tmp_path / "a", resolve(run_settings={"mass.heater_step_on": "extrapolated"})
+    )
+    a, b = mean.json("summary.json"), line.json("summary.json")
+    assert a["heater_step_on_rule"] == "mean_5_15_s" and b["heater_step_on_rule"] == "extrapolated"
+    assert b["heater_step_on_g"] > a["heater_step_on_g"]
+    # Only the reported step changes: the mass fit is the same one.
+    assert line.manifest["products"]["mass_fit"] == mean.manifest["products"]["mass_fit"]
+    assert line.table(PRODUCT_1S)["mlr"].equals(mean.table(PRODUCT_1S)["mlr"])
 
 
 def test_dead_contact_switch_uses_the_wall(bundle_factory: BundleFactory, tmp_path: Path) -> None:
