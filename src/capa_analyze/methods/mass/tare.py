@@ -18,6 +18,13 @@ removal) and reported, never removed from the record.
 These are the production rules of ``capa_bundle.load_mass`` in the research
 repo, with the same inclusive bounds and sample-count limits. Times are run
 seconds; masses grams.
+
+The 5 to 15 s mean counts the mass lost by then as a fall in the step. A
+specimen that loses mass from the first second shows it: on USG gypsum at
+35 kW/m² the balance jumps about +0.15 g at contact, but by 5 to 15 s about
+0.2 g has gone, and the step reads −0.04 g. The ``extrapolated`` rule fits a
+line to the readings 0.5 to 5 s after contact (after the jolt of landing) and
+takes its value at contact, so a steady loss in those seconds does not count.
 """
 
 from __future__ import annotations
@@ -32,6 +39,12 @@ TARE_MIN_SAMPLES = 100
 
 STEP_MIN_SAMPLES = 50
 """A heater-step mean needs more than this many samples."""
+
+STEP_ON_RULES = ("mean_5_15_s", "extrapolated")
+"""How the heater-on step is measured."""
+
+EXTRAPOLATED_FROM_S = (0.5, 5.0)
+"""Seconds after contact the ``extrapolated`` rule fits its line to."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,7 +84,9 @@ class HeaterSteps:
     """Apparent balance steps when the heater slides on and off (force, not mass).
 
     Attributes:
-        on_g: Mean 5 to 15 s after contact minus the tare, or None.
+        on_g: The level just after contact minus the tare, or None: the mean 5 to
+            15 s after contact, or with the ``extrapolated`` rule the line through
+            0.5 to 5 s after contact, at contact.
         off_g: Mean 5 to 30 s after removal minus the mean of the last 10 s
             under the heater, or None.
         under_heater_g: Mean of the last 10 s under the heater, or None.
@@ -97,6 +112,24 @@ def window_mean(
     if count <= more_than:
         return None, count
     return float(grams[inside].mean()), count
+
+
+def line_at(
+    t_s: NDArray[np.float64],
+    grams: NDArray[np.float64],
+    lo: float,
+    hi: float,
+    at_s: float,
+    more_than: int,
+) -> float | None:
+    """Value at ``at_s`` of the least-squares line through the samples with
+    ``lo <= t <= hi``, when there are more than ``more_than``; else None."""
+    inside = (t_s >= lo) & (t_s <= hi)
+    if int(inside.sum()) <= more_than:
+        return None
+    t = t_s[inside] - at_s
+    _, intercept = np.polyfit(t, grams[inside], 1)
+    return float(intercept)
 
 
 def tare(
@@ -139,6 +172,7 @@ def heater_steps(
     on_s: float,
     off_s: float,
     tare_g: float | None,
+    on_rule: str = "mean_5_15_s",
 ) -> HeaterSteps:
     """Measure the apparent balance steps when the heater slides on and off.
 
@@ -148,8 +182,18 @@ def heater_steps(
         on_s: Heater-on time, run seconds.
         off_s: Heater-off time, run seconds.
         tare_g: The tare, g, or None.
+        on_rule: ``mean_5_15_s`` or ``extrapolated`` (see the module).
+
+    Raises:
+        ValueError: ``on_rule`` is not one of :data:`STEP_ON_RULES`.
     """
-    on_mean, _ = window_mean(t_s, grams, on_s + 5, on_s + 15, STEP_MIN_SAMPLES)
+    if on_rule == "mean_5_15_s":
+        on_mean, _ = window_mean(t_s, grams, on_s + 5, on_s + 15, STEP_MIN_SAMPLES)
+    elif on_rule == "extrapolated":
+        lo, hi = EXTRAPOLATED_FROM_S
+        on_mean = line_at(t_s, grams, on_s + lo, on_s + hi, on_s, STEP_MIN_SAMPLES)
+    else:
+        raise ValueError(f"unknown heater-on step rule {on_rule!r}; one of {STEP_ON_RULES}")
     under, _ = window_mean(t_s, grams, off_s - 10, off_s - 0.5, STEP_MIN_SAMPLES)
     after, _ = window_mean(t_s, grams, off_s + 5, off_s + 30, STEP_MIN_SAMPLES)
     step_on = None if on_mean is None or tare_g is None else on_mean - tare_g

@@ -54,7 +54,38 @@ def test_defaults_are_production_values() -> None:
         1.35,
     )
     assert m.smooth.grid == "interpolate_samples" and m.smooth.axis == "epoch_microseconds"
+    assert m.smooth.lambda_method == "v_curve" and m.smooth.lambda_value is None
+    assert m.heater_step_on == "mean_5_15_s"
     assert m.closure_limit_g == 0.001 and r.output.grid_s == 1.0
+
+
+def test_ways_to_choose_the_smoothing_weight() -> None:
+    r = Recipe()
+    cv = r.with_settings({"mass.smooth.lambda_method": "blocked_cv", "mass.smooth.cv_block_s": 5})
+    s = cv.mass.smooth
+    assert (s.lambda_method, s.cv_block_s, s.cv_folds, s.cv_rule) == (
+        "blocked_cv",
+        5.0,
+        10,
+        "one_se",
+    )
+    assert 'lambda_method = "blocked_cv"' in cv.to_toml() and cv.digest() != r.digest()
+    fixed = r.with_settings({"mass.smooth.lambda_method": "fixed", "mass.smooth.lambda_value": 500})
+    assert fixed.mass.smooth.lambda_value == 500.0
+    step = r.with_settings({"mass.heater_step_on": "extrapolated"})
+    assert step.mass.heater_step_on == "extrapolated"
+    with pytest.raises(CapaAnalyzeError, match="lambda_value"):
+        r.with_settings({"mass.smooth.lambda_method": "fixed"})
+    for bad in (
+        {"mass.smooth.lambda_value": 0},
+        {"mass.smooth.cv_folds": 1},
+        {"mass.smooth.cv_block_s": 0},
+        {"mass.smooth.cv_rule": "median"},
+        {"mass.smooth.lambda_method": "gcv"},
+        {"mass.heater_step_on": "median"},
+    ):
+        with pytest.raises(CapaAnalyzeError):
+            r.with_settings(bad)
 
 
 def test_layers_and_no_presets() -> None:

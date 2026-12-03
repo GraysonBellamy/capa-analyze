@@ -13,7 +13,10 @@ Three sources, tried in the order the recipe gives:
 
 Cross-checks, never sources: the heater removal seen in the outer-wall
 temperature (production trims the window end to it when it comes before the
-switch opens, which catches a switch stuck closed), and the method's
+switch opens, which catches a switch stuck closed), the heater arrival seen
+there (the first sustained rise within 30 s of the switch closing; a switch
+that closes before the heater is in place starts the window early, and the
+caller reports it), and the method's
 ``move_on``/``active``/``move_off`` steps, which the operator acknowledges late
 (RO-70: contact at 178.9 s, ``active`` entered at 181.5 s).
 
@@ -31,6 +34,8 @@ import numpy as np
 from numpy.typing import NDArray
 
 US_PER_S = 1_000_000
+ARRIVAL_SEARCH_S = 30.0
+"""How far either side of the switch closing the wall's heater arrival is looked for, s."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +78,8 @@ class ExposureWindow:
         removal_us: Heater removal seen in the outer wall, or None.
         trimmed_to_removal: The end was moved to the wall removal because it came
             before the switch opened.
+        arrival_us: Heater arrival seen in the outer wall near the switch closing,
+            or None (no wall channel, or the wall warmed too slowly to show one).
     """
 
     source: str
@@ -83,6 +90,7 @@ class ExposureWindow:
     switch_off_us: int | None = None
     removal_us: int | None = None
     trimmed_to_removal: bool = False
+    arrival_us: int | None = None
 
 
 def _us(seconds: float) -> int:
@@ -167,6 +175,27 @@ def heater_removal(
     return None if index is None else int(t_us[index])
 
 
+def heater_arrival(
+    t_us: NDArray[np.int64],
+    rate: NDArray[np.float64],
+    near_us: int,
+    settings: ExposureSettings,
+) -> int | None:
+    """Time of the first sustained wall heating within :data:`ARRIVAL_SEARCH_S` of
+    ``near_us``, or None.
+
+    The rise is the one :func:`from_wall` takes as heater on: faster than
+    ``rise_rate_k_per_s`` for ``sustain_s``. On bundles whose switch was right
+    it falls 1.0 s before to 0.7 s after the switch closing. A low heater
+    setting can warm the wall too slowly to show one.
+    """
+    t = np.asarray(t_us, dtype=np.int64)
+    span = _us(ARRIVAL_SEARCH_S)
+    mask = (t > near_us - span) & (t < near_us + span) & (rate > settings.rise_rate_k_per_s)
+    index = first_sustained(mask, min_samples(t_us, settings.sustain_s))
+    return None if index is None else int(t_us[index])
+
+
 def from_contact(
     t_us: NDArray[np.int64],
     volts: NDArray[np.float64],
@@ -192,10 +221,11 @@ def from_contact(
         return None
     on_us, switch_off_us = int(t_us[closure[0]]), int(t_us[closure[1]])
     off_us = switch_off_us
-    removal_us = None
+    removal_us = arrival_us = None
     if wall_t_us is not None and wall_temperature is not None and wall_t_us.size > 1:
         rate = wall_rate(wall_t_us, wall_temperature, settings.smooth_samples)
         removal_us = heater_removal(wall_t_us, rate, on_us, settings)
+        arrival_us = heater_arrival(wall_t_us, rate, on_us, settings)
     trimmed = removal_us is not None and removal_us < switch_off_us
     if trimmed:
         assert removal_us is not None
@@ -209,6 +239,7 @@ def from_contact(
         switch_off_us=switch_off_us,
         removal_us=removal_us,
         trimmed_to_removal=trimmed,
+        arrival_us=arrival_us,
     )
 
 

@@ -8,8 +8,12 @@ the plots (the same menu is on right-click) adds the optional marks: the balance
 way, spikes included), the contact closure, the method steps, the mass band
 and a finite-difference comparison of the rate.
 
-Right: the smoothing controls (segments, and in Advanced the output
-grid and the spline axis), the exposure window, Export (to the Export tab) and the readout
+Right: the smoothing controls (segments; how the smoothing weight λ is chosen,
+from the data by the V-curve or by cross-validation on blocks, or set by hand,
+with the cross-validation's block, folds and rule when it is chosen; and in
+Advanced the output grid, the spline axis and how the heater-on step is
+measured), the exposure window, Export (to
+the Export tab) and the readout
 (closure, peak, total loss, sources), and how many findings the result has,
 with a link to the list on Review.
 
@@ -26,7 +30,7 @@ from typing import Any
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QValidator
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
@@ -66,6 +70,43 @@ _STEP_PEN = pg.mkPen("#9a9a9a", width=1, style=Qt.PenStyle.DashLine)
 
 def _source(value: str) -> str:
     return SOURCES.get(value, value)
+
+
+LAMBDA_BY_HAND = 1000.0
+"""λ offered when Set by hand is chosen before any fit has given one."""
+
+
+class LambdaBox(QDoubleSpinBox):
+    """A positive number in four significant figures (``4.217e+05``), typed in any
+    float form, whose arrows step by a tenth of a decade. Zero shows as a dash."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setDecimals(6)
+        self.setRange(0.0, 1e15)
+        self.setSpecialValueText("—")
+        self.setKeyboardTracking(False)
+
+    def textFromValue(self, value: float) -> str:
+        return f"{value:.4g}"
+
+    def valueFromText(self, text: str) -> float:
+        try:
+            return float(text)
+        except ValueError:
+            return self.value()
+
+    def validate(self, text: str, pos: int) -> tuple[QValidator.State, str, int]:
+        try:
+            value = float(text)
+        except ValueError:
+            return QValidator.State.Intermediate, text, pos  # "1e" on the way to "1e5"
+        ok = value >= self.minimum()
+        return (QValidator.State.Acceptable if ok else QValidator.State.Intermediate), text, pos
+
+    def stepBy(self, steps: int) -> None:
+        start = self.value() if self.value() > 0 else 1.0
+        self.setValue(start * 10 ** (steps / 10))
 
 
 @dataclass(frozen=True)
@@ -254,6 +295,63 @@ class MassWorkspace(QWidget):
         )
         self.segments_box.valueChanged.connect(self._setting_changed)
         form.addRow("Segments", self.segments_box)
+        # A label beside a long dropdown is squeezed to nothing; such a row puts it above.
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        self.lambda_method_box = QComboBox()
+        self.lambda_method_box.addItem("V-curve (default)", "v_curve")
+        self.lambda_method_box.addItem("Cross-validation on blocks", "blocked_cv")
+        self.lambda_method_box.addItem("Set by hand", "fixed")
+        self.lambda_method_box.setToolTip(
+            "How smooth the curve is made. The V-curve (the default) picks it from how the "
+            "fit and the curve's roughness trade off; on a noisy record with real bends, such "
+            "as gypsum, it can pick a curve far too stiff to follow them. Cross-validation "
+            "leaves out short blocks of the record in turn and picks the smoothest curve that "
+            "predicts them about as well as the best; the balance's noise does not fool it. "
+            "Set by hand uses the λ typed below."
+        )
+        self.lambda_method_box.currentIndexChanged.connect(self._lambda_method_changed)
+        form.addRow("Smoothness chosen by", self.lambda_method_box)
+        self.lambda_box = LambdaBox()
+        self.lambda_box.setToolTip(
+            "The smoothing weight λ: larger is smoother. It shows the λ the last fit used; "
+            "choose Set by hand above to type one (such as 500 or 3e5). The arrows step by "
+            "about 26 %. The readout's ED, the curve's effective number of free parameters, "
+            "says how flexible the fit is."
+        )
+        self.lambda_box.valueChanged.connect(self._setting_changed)
+        form.addRow("Smoothing λ", self.lambda_box)
+        self.cv_block_box = QDoubleSpinBox()
+        self.cv_block_box.setRange(0.1, 3600.0)
+        self.cv_block_box.setDecimals(2)
+        self.cv_block_box.setSuffix(" s")
+        self.cv_block_box.setToolTip(
+            "Length of the pieces of record left out together. Longer than the balance "
+            "noise's memory (under a second) and shorter than the gaps between the curve's "
+            "knots works best. The default is 10 s."
+        )
+        self.cv_block_box.valueChanged.connect(self._setting_changed)
+        form.addRow("Block", self.cv_block_box)
+        self.cv_folds_box = QSpinBox()
+        self.cv_folds_box.setRange(2, 100)
+        self.cv_folds_box.setToolTip(
+            "How many interleaved sets of blocks are left out in turn: block 1 goes in set 1, "
+            "block 2 in set 2, and so on. The default is 10."
+        )
+        self.cv_folds_box.valueChanged.connect(self._setting_changed)
+        form.addRow("Folds", self.cv_folds_box)
+        self.cv_rule_box = QComboBox()
+        self.cv_rule_box.addItem("Smoothest near the best (default)", "one_se")
+        self.cv_rule_box.addItem("Best prediction", "minimum")
+        self.cv_rule_box.setToolTip(
+            "Which curve the cross-validation takes: the smoothest whose prediction error is "
+            "within one standard error of the best (the default, a steadier mass loss rate), "
+            "or the best (follows the record more closely, and can wobble where the balance "
+            "is noisy)"
+        )
+        self.cv_rule_box.currentIndexChanged.connect(self._setting_changed)
+        form.addRow("Cross-validation takes", self.cv_rule_box)
+        self._cv_rows = (self.cv_block_box, self.cv_folds_box, self.cv_rule_box)
+        self._smoothing_form = form
         self.cost_label = QLabel("")
         self.cost_label.setWordWrap(True)
         form.addRow(self.cost_label)
@@ -283,6 +381,19 @@ class MassWorkspace(QWidget):
         )
         self.axis_box.currentIndexChanged.connect(self._setting_changed)
         advanced.addRow("Time scale of the fit", self.axis_box)
+        self.step_on_box = QComboBox()
+        self.step_on_box.addItem("Mean 5 to 15 s after contact (default)", "mean_5_15_s")
+        self.step_on_box.addItem("Line back to contact", "extrapolated")
+        self.step_on_box.setToolTip(
+            "How the readout's heater-on step (the balance's jump when the heater lands, "
+            "force, not mass) is measured. The default, the mean 5 to 15 s after contact, "
+            "counts mass already lost by then as a fall, so it reads low, even negative, for "
+            "a specimen losing mass from the start, such as gypsum. Line back to contact fits "
+            "the first 5 s and takes its value at contact. Only the reported step changes; the "
+            "mass and mass loss rate do not."
+        )
+        self.step_on_box.currentIndexChanged.connect(self._setting_changed)
+        advanced.addRow("Heater-on step", self.step_on_box)
         form.addRow(self.advanced)
 
         window = QGroupBox("Exposure window (run time)")
@@ -352,21 +463,68 @@ class MassWorkspace(QWidget):
         smooth = recipe.mass.smooth
         return {
             "mass.smooth.segments": smooth.segments,
+            "mass.smooth.lambda_method": smooth.lambda_method,
+            "mass.smooth.lambda_value": smooth.lambda_value,
+            "mass.smooth.cv_block_s": smooth.cv_block_s,
+            "mass.smooth.cv_folds": smooth.cv_folds,
+            "mass.smooth.cv_rule": smooth.cv_rule,
             "mass.smooth.grid": smooth.grid,
             "mass.smooth.axis": smooth.axis,
+            "mass.heater_step_on": recipe.mass.heater_step_on,
         }
 
-    def _chosen(self) -> dict[str, Any]:
+    def _chosen(self, base: dict[str, Any]) -> dict[str, Any]:
+        method = self.lambda_method_box.currentData()
+        by_hand = method == "fixed" and self.lambda_box.value() > 0
         return {
             "mass.smooth.segments": self.segments_box.value(),
+            "mass.smooth.lambda_method": method,
+            # λ is the run's own only when set by hand; otherwise the box shows the fit's.
+            "mass.smooth.lambda_value": (
+                float(self.lambda_box.value()) if by_hand else base.get("mass.smooth.lambda_value")
+            ),
+            "mass.smooth.cv_block_s": float(self.cv_block_box.value()),
+            "mass.smooth.cv_folds": self.cv_folds_box.value(),
+            "mass.smooth.cv_rule": self.cv_rule_box.currentData(),
             "mass.smooth.grid": self.grid_box.currentData(),
             "mass.smooth.axis": self.axis_box.currentData(),
+            "mass.heater_step_on": self.step_on_box.currentData(),
         }
 
     def changed_settings(self) -> dict[str, Any]:
         """Settings the user changed from the recipe the run would use now."""
         base = self._recipe_values()
-        return {k: v for k, v in self._chosen().items() if base.get(k) != v}
+        return {k: v for k, v in self._chosen(base).items() if base.get(k) != v}
+
+    def _fitted_lambda(self) -> float | None:
+        """λ of the accepted result's fit, or None."""
+        if self.view is None:
+            return None
+        value = self.view.summary.get("fit", {}).get("lambda")
+        return None if value is None else float(value)
+
+    def _lambda_method_changed(self) -> None:
+        if not self._loading:
+            self.lambda_box.blockSignals(True)
+            if self.lambda_method_box.currentData() == "fixed":
+                # Start from the λ the last fit used, rounded as shown.
+                fitted = self._fitted_lambda()
+                start = self.lambda_box.value() or fitted or LAMBDA_BY_HAND
+                self.lambda_box.setValue(float(f"{start:.4g}"))
+            else:
+                self.lambda_box.setValue(self._fitted_lambda() or 0.0)
+            self.lambda_box.blockSignals(False)
+        self._show_smoothing_rows()
+        self._setting_changed()
+
+    def _show_smoothing_rows(self) -> None:
+        """λ can be typed only when set by hand; the cross-validation's rows show only
+        when it chooses λ."""
+        method = self.lambda_method_box.currentData()
+        self.lambda_box.setEnabled(method == "fixed")
+        self.lambda_box.setMinimum(1e-6 if method == "fixed" else 0.0)
+        for box in self._cv_rows:
+            self._smoothing_form.setRowVisible(box, method == "blocked_cv")
 
     def base_window(self) -> tuple[float, float] | None:
         """The window without changes: the accepted result's, else the one processing
@@ -404,7 +562,7 @@ class MassWorkspace(QWidget):
         base = self._recipe_values()
 
         def change() -> None:
-            for path, value in self._chosen().items():
+            for path, value in self._chosen(base).items():
                 self.model.set_setting(path, None if base.get(path) == value else value)
 
         self._push(change)
@@ -450,11 +608,28 @@ class MassWorkspace(QWidget):
             pending = self.model.changes
             values.update(pending.settings)
             self.segments_box.setValue(int(values.get("mass.smooth.segments", 70)))
+            method = values.get("mass.smooth.lambda_method", "v_curve")
+            self.lambda_method_box.setCurrentIndex(max(self.lambda_method_box.findData(method), 0))
+            self._show_smoothing_rows()
+            shown = (
+                values.get("mass.smooth.lambda_value")
+                if method == "fixed"
+                else self._fitted_lambda()
+            )
+            self.lambda_box.setValue(float(shown or 0.0))
+            self.cv_block_box.setValue(float(values.get("mass.smooth.cv_block_s", 10.0)))
+            self.cv_folds_box.setValue(int(values.get("mass.smooth.cv_folds", 10)))
+            self.cv_rule_box.setCurrentIndex(
+                max(self.cv_rule_box.findData(values.get("mass.smooth.cv_rule")), 0)
+            )
             self.grid_box.setCurrentIndex(
                 max(self.grid_box.findData(values.get("mass.smooth.grid")), 0)
             )
             self.axis_box.setCurrentIndex(
                 max(self.axis_box.findData(values.get("mass.smooth.axis")), 0)
+            )
+            self.step_on_box.setCurrentIndex(
+                max(self.step_on_box.findData(values.get("mass.heater_step_on")), 0)
             )
             window = pending.window or self.base_window()
             if window is not None:

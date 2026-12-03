@@ -65,8 +65,14 @@ def default_roi(shape: tuple[int, int]) -> EllipseRoi:
 
 SETTING_LABELS = {
     "mass.smooth.segments": "smoothing segments",
+    "mass.smooth.lambda_method": "smoothness chosen by:",
+    "mass.smooth.lambda_value": "smoothing λ",
+    "mass.smooth.cv_block_s": "cross-validation block (s):",
+    "mass.smooth.cv_folds": "cross-validation folds:",
+    "mass.smooth.cv_rule": "cross-validation takes:",
     "mass.smooth.grid": "values on whole seconds:",
     "mass.smooth.axis": "time scale of the fit:",
+    "mass.heater_step_on": "heater-on step:",
 }
 """Short names of the settings the workspaces change, for the list of changes."""
 SETTING_VALUES = {
@@ -74,6 +80,13 @@ SETTING_VALUES = {
     "evaluate_spline": "from the curve at each second",
     "epoch_microseconds": "microseconds since 1970",
     "exposure_seconds": "seconds from the exposure start",
+    "v_curve": "V-curve",
+    "blocked_cv": "cross-validation on blocks",
+    "fixed": "set by hand",
+    "one_se": "smoothest within one standard error",
+    "minimum": "best prediction",
+    "mean_5_15_s": "mean 5 to 15 s after contact",
+    "extrapolated": "line back to contact",
 }
 """Plain words for setting values that are names in the recipe."""
 

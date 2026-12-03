@@ -180,9 +180,9 @@ The contact switch never closed, so the exposure window comes from the next sour
 
 **Severity:** warning · **Step:** exposure
 
-The heater removal seen in the outer-wall temperature is more than 2 s from the switch opening (on all 15 bundles so far it is 0.3 to 1.3 s after), the wall shows no removal at all, or the switch times fall outside the method's `move_on` and `move_off` steps. When the wall removal comes first (a switch stuck closed) the window ends there.
+The heater arrival or removal seen in the outer-wall temperature is more than 2 s from the switch closing or opening, the wall shows no removal at all, or the switch times fall outside the method's `move_on` and `move_off` steps. The arrival is the wall's first sharp rise within 30 s of the switch closing: on bundles whose switch was right it falls 1.0 s before to 0.7 s after, and on USG-UL-2 it came 3.3 s after, a switch closed before the heater was in place. A wall that warms too slowly to show a sharp rise (a low heater setting) leaves the start unchecked. The removal is 0.3 to 1.3 s after the switch opens on all 15 bundles checked; when it comes first (a switch stuck closed) the window ends there.
 
-**What to do:** Look at the window on the Mass & MLR plot; set it by hand if needed.
+**What to do:** Look at the window on the Mass & MLR plot. When the heater arrived after the switch closed, set the start to the time the message gives (the wall's arrival plus the 0.2 s start buffer).
 
 ### EXPOSURE_MANUAL {#exposure_manual}
 
@@ -224,7 +224,7 @@ The method's `baseline` window is missing or holds 100 balance samples or fewer,
 
 **Severity:** info · **Step:** mass
 
-The balance stepped more than 0.15 g when the heater slid on or off (0.06 to 0.08 g is usual). The step is force on the balance, not mass; it is reported and never removed.
+The balance stepped more than 0.15 g when the heater slid on or off (0.06 to 0.08 g is usual). The step is force on the balance, not mass; it is reported and never removed. The heater-on step is the mean 5 to 15 s after contact minus the tare, which counts mass already lost as a fall; for a specimen that loses mass from the start, `mass.heater_step_on = "extrapolated"` measures it at contact instead (USG gypsum: about +0.15 g, where the mean gives −0.04 to 0.00 g).
 
 **What to do:** Look at the mass plot around contact and removal.
 

@@ -208,9 +208,9 @@ a result made before keeps its own values.
 | `closure_error_g` | `mlr_integral_g − total_mass_loss_g` (QA limit 0.001 g). |
 | `residue_fraction` | Last `mass_g` over the dry mass. |
 | `tare_g`, `tare_source` | Balance level before exposure and how it was taken. |
-| `heater_step_on_g`, `heater_step_off_g` | Apparent balance steps when the heater slid on and off (force, not mass; not removed). |
+| `heater_step_on_g`, `heater_step_off_g` | Apparent balance steps when the heater slid on and off (force, not mass; not removed). `heater_step_on_rule` says how the on step was measured (`mass.heater_step_on`). |
 | `dry_mass_g`, `diameter_mm` and their `_source` | The values used and where they came from. |
-| `fit` | Smoother, penalty weight, whether the stored fit was reused, its key, the noise correction (`noise_correction`, `noise_variance_factor`, `noise_se_factor`, `noise_psd_ratio`, `noise_band_hz`, `noise_batch_ratio`, `residual_lag1`), and for a stored Bayesian fit R-hat, effective sample size and divergences. |
+| `fit` | Smoother, penalty weight (`lambda`) and how it was chosen (`lambda_method`; for `blocked_cv` also `cv_rule`, `cv_block_s`, `cv_folds`, `cv_lambda_min`, the weight of the best prediction, and `lambda_at_bound`), the fit's effective dimension (`effective_dimension`), whether the stored fit was reused, its key, the noise correction (`noise_correction`, `noise_variance_factor`, `noise_se_factor`, `noise_psd_ratio`, `noise_band_hz`, `noise_batch_ratio`, `residual_lag1`), and for a stored Bayesian fit R-hat, effective sample size and divergences. |
 | `peak_back_temperature_k`, `peak_back_temperature_time_s` | Largest `tc_back_1_k` on the grid and its exposure time. |
 | `median_tc_sigma_k` | Median of `tc_back_1_sigma_k`. |
 | `region` | The region used: its geometry, pixel count, native pixel count (`native_pixels`) and source (`ellipse_variance`, `blob_fallback` or `drawn`). |

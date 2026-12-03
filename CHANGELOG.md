@@ -27,7 +27,12 @@ The first version.
   (the wall temperature when the switch is dead), despike, tare, the
   reference shift to the dry mass, and an analytic P-spline whose band is
   widened for the balance's correlated noise; the mass loss rate with its band
-  on a 1 s grid.
+  on a 1 s grid. The smoothing weight λ comes from the V-curve, from
+  cross-validation on blocks of the record, or is set by hand, on the Mass &
+  MLR tab or in the recipe. The switch closing is checked against the heater
+  arrival seen in the outer-wall temperature, as its opening is against the
+  removal: a switch that closed more than 2 s before the heater was in place
+  (USG-UL-2: 3.3 s) is reported with the start to set by hand.
 - **Back-face temperature.** A dated instrument registry (camera response,
   mirror reflectance, paint emissivity, thermocouple corrections, the rig),
   shipped with the UMD CAPA snapshot. The region is detected or drawn by
@@ -130,3 +135,16 @@ The defaults reproduce production's numbers except for the following.
 - Options that change numbers when switched on: `mass.smooth.grid =
   "evaluate_spline"`, `mass.smooth.axis = "exposure_seconds"` (about 1e-9
   relative on RO-70) and `ir.frames.precision = "float64"`.
+- `mass.smooth.lambda_method = "blocked_cv"` chooses the smoothing weight by
+  cross-validation on 10 s blocks (`cv_block_s`, `cv_folds`, `cv_rule`)
+  instead of the V-curve; `"fixed"` takes `mass.smooth.lambda_value`. On
+  three USG gypsum runs at 35 kW/m² the V-curve's fit had an effective
+  dimension of 6 to 10, and after the first 30 s its residuals (5 s means)
+  reached 32 to 76 mg (rms 10 to 22 mg); cross-validation's had 25 to 38,
+  residuals up to 13 to 37 mg (rms 4 to 7 mg) and a sharper end of
+  dehydration in the mass loss rate.
+- `mass.heater_step_on = "extrapolated"` measures the reported heater-on step
+  at contact, from a line through the readings 0.5 to 5 s after it, instead of
+  the mean 5 to 15 s after, which counts mass already lost as a fall. On USG
+  gypsum it gives +0.15 g where the mean gives −0.04 to 0.00 g. The mass and
+  mass loss rate do not change.
