@@ -28,7 +28,7 @@ from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.gui.viewmodels.ir import IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.methods.filters import FilterResult, FilterSpec, Scene, run_filter
-from capa_analyze.pipeline.ir import PIXEL_BLOCK, PixelCube, filter_scene
+from capa_analyze.pipeline.ir import PIXEL_BLOCK, PixelCube, face_scale, filter_scene
 from capa_analyze.pipeline.products import IR_PIXELS
 from capa_analyze.pipeline.recipe import Recipe
 from capa_analyze.pipeline.region_filter import (
@@ -291,7 +291,11 @@ class FilterModel(QObject):
         judge = off if spec.judge_at == "heater_off" else float(spec.judge_at)
         key = ("scene", judge)
         if key not in self._cache:
-            self._cache[key] = filter_scene(cube, circle, roi, off, judge, ins)
+            run = self.review.session.run
+            if run is None:
+                return None
+            mm_per_px, _ = face_scale(run, ins.rig.image_scale)
+            self._cache[key] = filter_scene(cube, circle, roi, off, judge, ins, mm_per_px)
         scene: tuple[Scene, tuple[int, int]] = self._cache[key]
         return scene
 

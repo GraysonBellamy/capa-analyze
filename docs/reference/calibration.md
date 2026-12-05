@@ -140,7 +140,8 @@ capa-analyze calibrate emissivity \
   must match the calibration's.
 - **Region.** The slug's face is found as a run's region is, on the variance
   image of every 30th frame. The region is the pixels within 5 mm
-  (`--radius-mm`) of the thermocouple tip, by default the face's centre
+  (`--radius-mm`, in the image's scale at the slug's painted face, its
+  thickness below the cup's top) of the thermocouple tip, by default the face's centre
   (`--tip X,Y` in pixels). Any pixel whose rise from the cold baseline to the
   hottest hold in the table differs by more than 1 % from the face's median
   rise is left out, with every pixel within 3 row and column steps of it.

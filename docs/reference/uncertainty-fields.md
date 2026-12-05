@@ -215,7 +215,7 @@ a result made before keeps its own values.
 | `median_tc_sigma_k` | Median of `tc_back_1_sigma_k`. |
 | `region` | The region used: its geometry, pixel count, native pixel count (`native_pixels`) and source (`ellipse_variance`, `blob_fallback` or `drawn`). |
 | `back_temperature_quantity` | `mean_pixel_temperature` or `temperature_of_mean_signal`: what `tc_back_1_k` is. |
-| `filter` | The run's filter ([Filters](filters.md)): its `name`, `title`, `sha256` and number of `steps`; with steps, `heater_off_s` and `judged_at_s` (exposure seconds), `kept_share` (of the region before filtering), `removed_share` per step, `skipped` (step and why) and `switched_off`. |
+| `filter` | The run's filter ([Filters](filters.md)): its `name`, `title`, `sha256` and number of `steps`; with steps, `heater_off_s` and `judged_at_s` (exposure seconds), `kept_share` (of the region before filtering), `removed_share` per step, `skipped` (step and why), `switched_off`, and `image_scale`: the pixel size on the painted face (`mm_per_px`), the face's depth below the cup's top (`face_depth_mm`), and the sample thickness it came from (`thickness_mm`, `thickness_source`: `bundle_profile`, `manifest`, `manifest_nominal` or `none`). |
 
 ## Per frame (`product_frames.parquet`)
 

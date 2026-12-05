@@ -232,16 +232,42 @@ class FractionTable(_Model):
 class ImageScale(_Model):
     """The size of the IR image's pixels on the back face.
 
+    The camera looks up at the painted face, and a sample's top sits flush with
+    the cup's top, so the face's height, and with it the scale, follows the
+    sample's thickness: a thinner sample puts the face farther from the camera,
+    where a pixel covers more.
+
     Attributes:
-        mm_per_px: Size of a displayed (320 × 240) pixel on the foil, mm.
-        source: Where the value comes from.
+        mm_per_px: Size of a displayed (320 × 240) pixel, mm, on a face
+            ``reference_depth_mm`` below the cup's top.
+        reference_depth_mm: Depth below the cup's top where ``mm_per_px`` was
+            measured, mm.
+        camera_distance_mm: Distance from the camera's projection point to that
+            face along the optical path, mm.
+        back_layer_mm: Adhesive and foil between a sample and its painted face, mm.
+        source: Where the values come from.
     """
 
-    mm_per_px: float = Field(default=0.485, gt=0)
+    mm_per_px: float = Field(default=0.4912, gt=0)
+    reference_depth_mm: float = Field(default=12.0, ge=0)
+    camera_distance_mm: float = Field(default=397.0, gt=0)
+    back_layer_mm: float = Field(default=0.25, ge=0)
     source: str = (
-        "research repo capa_ir_enclosure_v2.py: 32.5 mm lower-ring bore over the fitted "
-        "aperture radius; median of 47 fits (0.470 to 0.499 mm)"
+        "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, 31.95 mm by "
+        "photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; camera "
+        "distance from the holder's 87.2 mm outer edge (95.6 px, 28.4 mm below the face); "
+        "back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, and the foil"
     )
+
+    def at_depth(self, depth_mm: float | None) -> float:
+        """mm per displayed pixel on a face ``depth_mm`` below the cup's top.
+
+        None gives the reference face's scale.
+        """
+        if depth_mm is None:
+            return self.mm_per_px
+        rise = self.reference_depth_mm - depth_mm
+        return self.mm_per_px * (1.0 + rise / self.camera_distance_mm)
 
 
 class FoilFacts(_Model):

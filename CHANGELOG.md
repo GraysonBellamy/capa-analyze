@@ -148,3 +148,11 @@ The defaults reproduce production's numbers except for the following.
   the mean 5 to 15 s after, which counts mass already lost as a fall. On USG
   gypsum it gives +0.15 g where the mean gives −0.04 to 0.00 g. The mass and
   mass loss rate do not change.
+- The IR image's pixel size on the painted face follows the sample's
+  thickness (the rig entry's `[image_scale]`): 0.4912 mm on a face 12 mm below
+  the cup's top, measured on a painted-bar target, and 0.26 % larger per mm
+  higher (0.497 mm under a 7 mm coupon with its adhesive and foil). It was
+  0.485 mm for every run. It sets the millimetre lengths of a filter's steps
+  (the default `whole_circle` has none) and the slug calibration's 5 mm
+  region: 10.18 px on SLUG_r1's 12 mm slug, where it was 10.31 px. The
+  thickness is the bundle's; the filter's facts record it and its source.

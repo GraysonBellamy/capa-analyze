@@ -435,7 +435,7 @@ def rows_from_bundle(
         cold = _mean_image(source, _image_frames(frames, t_ns, cold_end, settings.image_s))
         hot = _mean_image(source, _image_frames(frames, t_ns, hottest[3], settings.image_s))
         say(2, 2, "Region images")
-        mm_per_px = float(instruments.rig.image_scale.mm_per_px)
+        mm_per_px, _ = ir_mod.face_scale(run, instruments.rig.image_scale, back_layer=False)
         tip = settings.tip_px if settings.tip_px is not None else (face.cx, face.cy)
         radius_px = settings.radius_mm / mm_per_px
         mask, excluded = tip_region_mask(

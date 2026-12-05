@@ -127,7 +127,12 @@ defaults for humidity and air temperature), `[segmentation_imager]` (the
 direct FLIR model of the variance image the region is detected on) and
 `[fraction_table]` (extension fractions against sample temperature and the
 view factors of the fraction-table background), `[image_scale]` (`mm_per_px`:
-a displayed pixel on the foil, 0.485 mm from fits of the aperture) and `[foil]` (the copper under the coupons: `thickness_um`,
+a displayed pixel, mm, on a face `reference_depth_mm` below the cup's top;
+`camera_distance_mm` from the camera to that face; `back_layer_mm` of adhesive
+and foil under a coupon. A sample's top is flush with the cup's top, so its
+painted face sits its thickness and the back layer down, and the pixel there is
+`mm_per_px × (1 + (reference_depth_mm − depth) / camera_distance_mm)`: 0.4912 mm
+at 12 mm, measured on a painted-bar target, and 0.497 mm under a 7 mm coupon) and `[foil]` (the copper under the coupons: `thickness_um`,
 `density_kg_m3`, `cp_j_kgk`, `k_293_w_mk`), which the [filters](filters.md)
 read. An older rig file without the last two takes the UMD CAPA values.
 

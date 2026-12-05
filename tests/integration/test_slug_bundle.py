@@ -48,7 +48,8 @@ def test_the_region_is_around_the_tip_and_leaves_the_plate_out(
     cx, cy, _ = slug_face(SPEC)
     region = found.region
     assert region.tip == pytest.approx((cx, cy), abs=0.75)
-    assert region.radius_px == pytest.approx(5.0 / 0.485)
+    # The bundle's 7 mm slug puts its face 5 mm above the registry's reference face.
+    assert region.radius_px == pytest.approx(5.0 / (0.4912 * (1 + (12.0 - 7.0) / 397.0)))
     plate = slug_plate_mask(SPEC)
     assert not (region.mask & plate).any()
     facts = region.facts()

@@ -71,8 +71,11 @@ receiver = "3 mm emitter at the disc centre (pre-2026-07-23 geometry)"
 "Open end" = 0.2769644
 
 [image_scale]
-mm_per_px = 0.485
-source = "research repo capa_ir_enclosure_v2.py: 32.5 mm lower-ring bore over the fitted aperture radius; median of 47 fits (0.470 to 0.499 mm)"
+mm_per_px = 0.4912
+reference_depth_mm = 12.0
+camera_distance_mm = 397.0
+back_layer_mm = 0.25
+source = "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, 31.95 mm by photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; camera distance from the holder's 87.2 mm outer edge (95.6 px, 28.4 mm below the face); back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, and the foil"
 
 [foil]
 material = "C11000 copper, annealed (110-ANN)"

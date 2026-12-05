@@ -57,6 +57,7 @@ from capa_analyze.core.errors import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.core.quality import QaCode, QaItem, Severity
 from capa_analyze.instrument import CameraEntry, Instruments, Registry
+from capa_analyze.instrument.models import ImageScale
 from capa_analyze.ir.sources import FrameSource
 from capa_analyze.methods.filters import FilterResult, Foil, Scene, run_filter
 from capa_analyze.methods.radiometry import atmosphere
@@ -613,8 +614,9 @@ def _run_with_source(
     }
     if spec.steps:
         assert cube is not None
+        mm_per_px, scale_facts = face_scale(run, instruments.rig.image_scale)
         scene, origin = filter_scene(
-            cube, circle_native, roi, heater_off_s, judge_at_s, instruments
+            cube, circle_native, roi, heater_off_s, judge_at_s, instruments, mm_per_px
         )
         filtered = run_filter(scene, spec)
         native = _place(filtered.region, origin, circle_native.shape)
@@ -632,6 +634,7 @@ def _run_with_source(
                     if r.outcome is not None and r.outcome.skipped
                 },
                 "switched_off": [r.spec.id for r in filtered.steps if r.outcome is None],
+                "image_scale": scale_facts,
             }
         )
         for step_id, note in filter_facts["skipped"].items():
@@ -1473,6 +1476,46 @@ FILTER_PAD = 16
 smoothing see the region's edge."""
 
 
+# A painted face deeper than the cup itself is a typing error, not a sample.
+CUP_DEPTH_MM = 25.0
+
+
+def face_scale(
+    run: Run, scale: ImageScale, *, back_layer: bool = True
+) -> tuple[float, dict[str, Any]]:
+    """mm per displayed pixel on a run's painted face, and how it was found.
+
+    The sample's top is flush with the cup's top, so the face sits the sample's
+    thickness and, under a coupon, the back layer (adhesive and foil) below it;
+    a slug is painted directly (``back_layer=False``). The thickness is the
+    bundle's measured one (specimen profile, then manifest), else the manifest's
+    nominal one; without a plausible one, the registry's reference face stands in.
+    """
+    layer = scale.back_layer_mm if back_layer else 0.0
+    profile = run.specimen_profile
+    sample = run.manifest.sample
+    nominal = sample.extra.get("nominal_thickness_mm") if sample is not None else None
+    candidates = (
+        (profile.thickness_mm if profile is not None else None, "bundle_profile"),
+        (sample.thickness_mm if sample is not None else None, "manifest"),
+        (nominal if isinstance(nominal, (int, float)) else None, "manifest_nominal"),
+    )
+    thickness, source = None, "none"
+    for value, where in candidates:
+        if value is not None and 0.0 < float(value) + layer < CUP_DEPTH_MM:
+            thickness, source = float(value), where
+            break
+    depth = None if thickness is None else thickness + layer
+    mm_per_px = scale.at_depth(depth)
+    facts = {
+        "mm_per_px": mm_per_px,
+        "face_depth_mm": depth,
+        "thickness_mm": thickness,
+        "thickness_source": source,
+    }
+    return mm_per_px, facts
+
+
 def filter_scene(
     cube: PixelCube,
     native: NDArray[np.bool_],
@@ -1480,8 +1523,12 @@ def filter_scene(
     heater_off_s: float,
     judge_at_s: float,
     instruments: Instruments,
+    mm_per_px: float,
 ) -> tuple[Scene, tuple[int, int]]:
-    """A filter's scene: the cube's images over the region's box, and the box's origin."""
+    """A filter's scene: the cube's images over the region's box, and the box's origin.
+
+    ``mm_per_px`` is a displayed pixel's size on the painted face (:func:`face_scale`).
+    """
     rows, cols = np.nonzero(native)
     y0, x0 = max(int(rows.min()) - FILTER_PAD, 0), max(int(cols.min()) - FILTER_PAD, 0)
     y1 = min(int(rows.max()) + FILTER_PAD + 1, native.shape[0])
@@ -1501,7 +1548,7 @@ def filter_scene(
         images,
         native[y0:y1, x0:x1].copy(),
         (roi.cy / PIXEL_BLOCK - y0, roi.cx / PIXEL_BLOCK - x0),
-        PIXEL_BLOCK * rig.image_scale.mm_per_px,
+        PIXEL_BLOCK * mm_per_px,
         heater_off_s,
         judge_at_s,
         foil,
