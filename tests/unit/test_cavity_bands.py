@@ -22,6 +22,7 @@ from capa_analyze.pipeline.cavity import (
     covered_rows,
     level_column,
     region_view,
+    scan_gap,
 )
 from capa_analyze.pipeline.inputs import band_table_arrays, read_band_table
 from capa_analyze.pipeline.ir import radiosity_converter
@@ -169,15 +170,35 @@ def test_counts_to_radiosity_and_back() -> None:
     assert to_k(np.asarray(counts)) == pytest.approx(t, abs=1e-6)
 
 
-def test_coverage_needs_frames_and_usual_spread() -> None:
-    frames = np.array([30, 30, 10, 30, 30, 30])
-    cols: dict[str, object] = {"frames": frames}
-    spread = np.array([1.0, 1.0, 1.0, 10.0, 1.0, 1.0])
+def _heating(rise: Any, uneven: Any) -> dict[str, object]:
+    """A run's series: each surface ``rise`` counts above its cold level, its sectors
+    ``uneven`` of the rise apart round the circle."""
+    cols: dict[str, object] = {"frames": np.full(len(rise), 30)}
     for s in range(8):
-        cols[level_column("one_level", ("bore", s, "c"))] = 100.0 + spread * (s % 2)
-        cols[level_column("top_bottom", ("holderbore", s, "a"))] = np.full(frames.size, 50.0)
+        shape = np.cos(2.0 * np.pi * s / 8.0)
+        cols[level_column("one_level", ("bore", s, "c"))] = 9000.0 + rise * (1 + uneven * shape)
+        cols[level_column("top_bottom", ("holderbore", s, "a"))] = 9000.0 + 0.4 * rise * (
+            1 + 0.12 * shape
+        )
+    return cols
+
+
+def test_coverage_needs_frames_and_a_usual_range_for_the_level() -> None:
+    rise = np.r_[np.linspace(0.0, 800.0, 30), np.full(10, 8000.0)]
+    uneven = np.full(rise.size, 0.15)
+    uneven[12] = 1.5  # something in view: the wall far more uneven than its level makes usual
+    cols = _heating(rise, uneven)
+    frames = np.asarray(cols["frames"]).copy()
+    frames[5] = 10  # a bin with a third of its frames
+    cols["frames"] = frames
     covered = covered_rows(pl.DataFrame(cols), "one_level")
-    assert covered.tolist() == [True, True, False, False, True, True]
+    assert np.flatnonzero(~covered).tolist() == [5, 12]
+    # The hot stretch's range is many times the run's typical one, but usual for its rise.
+    spread = np.ptp(
+        [np.asarray(cols[level_column("one_level", ("bore", s, "c"))]) for s in range(8)], axis=0
+    )
+    assert spread[-1] > 3.0 * np.median(spread)
+    assert covered[30:].all()
 
 
 def test_a_stored_check_reads_back_as_written() -> None:
@@ -228,3 +249,44 @@ def test_region_view_and_band_table_match_traced_weights_and_track_bore_and_scal
     bore_idx = [i for i, n in enumerate(names) if n.startswith("bore_")]
     assert w_wider[bore_idx].sum() < weights[bore_idx].sum()
     assert w_scaled[bore_idx].sum() < weights[bore_idx].sum()
+
+
+def test_a_fit_within_a_count_of_the_scans_lowest_has_reached_its_minimum() -> None:
+    # RO-67's stored scan: the lowest about 0.1 px inside the fit, where the fit sits
+    # 0.3 counts higher, held in a dip a few hundredths of a count deep on the valley's side.
+    r0 = 65.66923
+    rs = r0 + np.arange(-0.2, 0.2001, 0.05)
+    rms = np.array([494.828, 494.112, 493.87, 494.103, 494.171, 494.629, 495.032, 495.665, 496.466])
+    assert scan_gap(rs, rms, r0) == pytest.approx(0.30, abs=0.01)
+    # A fit stopped on the valley's side, 3 counts up, has not.
+    steep = 494.0 + 300.0 * (rs - (r0 - 0.1)) ** 2
+    assert scan_gap(rs, steep, r0) == pytest.approx(3.0, abs=1e-6)
+
+
+def test_a_steady_surface_still_shows_a_sector_disturbance() -> None:
+    uneven = np.zeros(40)
+    uneven[15] = 5.0
+    rows = pl.DataFrame(_heating(np.full(40, 100.0), uneven))
+    assert np.flatnonzero(~covered_rows(rows, "one_level")).tolist() == [15]
+
+
+def test_an_open_ended_scan_reports_the_lowest_measured_point() -> None:
+    r = np.arange(5.0)
+    values = (r + 20.0) ** 2
+    assert scan_gap(r, values, 2.0) == pytest.approx(values[2] - values[0])
+
+
+def test_the_opening_fit_starts_from_the_punched_bore() -> None:
+    from capa_analyze.methods.cavity.edges import Circle
+    from capa_analyze.pipeline.cavity import _start_geometry
+
+    s = setup()
+    geo = _start_geometry(
+        s,
+        (150.0, 128.0),
+        Circle(150.0, 129.5, s.holder_edge_px, 0.1, 40, np.zeros((0, 2))),
+        7.25 * MM,
+        "held",
+        True,
+    )
+    assert 2.0 * geo.bore_radius == pytest.approx(s.dims.ring_bore_nominal, rel=1e-12)

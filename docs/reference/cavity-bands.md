@@ -61,8 +61,9 @@ the reflected background is taken from it
    anchor ring's edge is held at its measured radius, placed at its lower
    corner's depth (the copper ring's inner wall, seen end-on about 85° from
    face-on, mirrors the face just above it, so the face reaches the lower corner), and the face has its own term for a foil cooler toward its
-   edge. The fit starts from the region's centre and a bore 0.5 mm wider than
-   the punched one (fired rings' bores fit 0.2 to 1.1 mm wider than punched), and is run again on
+   edge. The fit starts from the region's centre and the punched bore (65.0 mm;
+   the fifteen wood runs of 2026-11 fit 64.7 to 66.0 mm with median 65.0 mm),
+   and is run again on
    the pixels drawn about its first result, as the series draws its pixels
    about the final one. The residual against the opening's radius, the rest
    held, checks where it stopped. Two more fits can check it, the wall as one
@@ -73,7 +74,9 @@ the reflected background is taken from it
    multiplied by the model's pseudo-inverse at the fitted geometry, for the
    wall one level and the wall top and bottom. A bin with fewer than half its
    usual frames, or whose wall or holder bore varies round the circle more than
-   three times as much as usual, is not covered.
+   three times as much as usual for its rise above the run's coldest level, is not
+   covered. (The range grows with the rise: judged against the run's typical range
+   alone, a slug's hottest hold would read three times usual.)
 
 The first processing of a run adds about 3 to 10 minutes with 4 threads (the
 two fits, the scan, and one more read of the IR file, which is the larger part
@@ -86,11 +89,11 @@ the recipe's limits.
 | Check | Limit | When it fails |
 |---|---|---|
 | The holder's outer edge against the radius the registry predicts (95.60 px) | the registry's `holder_edge_tolerance_px` (1 px, about 1 %: the camera's moves between sessions are a quarter of that) | [`CAVITY_HOLDER_EDGE`](qa-codes.md#cavity_holder_edge): the run was probably on another setup |
-| The residual's minimum against the fitted opening (not judged when the residual is flat, below) | `ir.cavity.checks.r0_scan_px` (0.02 px) | [`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished) |
+| The residual's minimum against the fitted opening (not judged when the residual is flat, below, or when the residual at the fitted opening sits within `r0_scan_counts` of the lowest: openings the image cannot tell apart) | `ir.cavity.checks.r0_scan_px` (0.02 px), `r0_scan_counts` (1 count) | [`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished) |
 | The residual over ±0.2 px of the opening changes by at least 1 count | — | [`CAVITY_OPENING_LOOSE`](qa-codes.md#cavity_opening_loose), information: the image places the opening only loosely (wood runs) |
 | With the check fits: the one-level fit's opening against the top-and-bottom fit's, and its residual | `wall_split_px` (0.15 px), `wall_residual_ratio` (1.2) | [`CAVITY_WALL_STEEP`](qa-codes.md#cavity_wall_steep): the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry) |
 | With the check fits: the slant fitted free (wall one level) against the camera's, where each puts the bore's bottom edge against the opening | `slant_px` (0.3 px) | [`CAVITY_SLANT`](qa-codes.md#cavity_slant) |
-| The residual's rms against the face's signal above the holder's surroundings | `residual_ratio` | [`CAVITY_RESIDUAL`](qa-codes.md#cavity_residual) |
+| The residual's rms against the face's signal above the holder's surroundings | `residual_ratio` (0.045) | [`CAVITY_RESIDUAL`](qa-codes.md#cavity_residual) |
 
 A check fit that did not move from the main fit's result, or did not converge
 within 150 evaluations, cannot judge its check: the check is then not judged

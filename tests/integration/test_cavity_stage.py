@@ -234,7 +234,11 @@ def test_changed_check_limits_take_effect_on_a_stored_fit(
     processed: tuple[Revision, ProductStore, Path], bundle: Path
 ) -> None:
     _, _, project = processed
-    strict = {"ir.cavity.checks.r0_scan_px": 0.0, "ir.cavity.checks.residual_ratio": 1e-6}
+    strict = {
+        "ir.cavity.checks.r0_scan_px": 0.0,
+        "ir.cavity.checks.r0_scan_counts": 0.0,
+        "ir.cavity.checks.residual_ratio": 1e-6,
+    }
     again, _ = _process_in_project(bundle, project, resolve().with_settings({**FAST, **strict}))
     assert again.json("provenance.json")["inputs"]["ir"]["cavity"]["reused"]["cavity_fit"]
     codes = _codes(again)
@@ -300,3 +304,26 @@ def test_a_camera_a_little_nearer_is_measured_not_refused(
     # scale it would read 0.4 % (0.26 mm) wider.
     level = cavity_report(processed[0]).geometry["bore_mm"]
     assert report.geometry["bore_mm"] == pytest.approx(level, abs=0.05)
+
+
+def test_a_sloped_synthetic_wall_keeps_its_top_above_its_bottom(tmp_path: Path) -> None:
+    from capa_analyze.testing import BundleSpec, make_bundle
+
+    scene = CavityScene(wall_c=(310.0, 190.0))
+    path = make_bundle(tmp_path / "run", BundleSpec(**{**CAVITY, "cavity": scene}))
+    recipe = resolve().with_settings({**FAST, "ir.cavity.wall": "top_bottom"})
+    revision, _ = _process(path, tmp_path / "project", recipe)
+    report = cavity_report(revision)
+    assert report.ran and report.series is not None
+    rows = report.series.filter((pl.col("time_s") > 1.0) & pl.col("covered"))
+    top = float(np.median(rows["wall_top_k"].to_numpy()))
+    bottom = float(np.median(rows["wall_bottom_k"].to_numpy()))
+    one = float(np.median(rows["wall_one_level_k"].to_numpy()))
+    assert top == pytest.approx(310.0 + 273.15, abs=8.0)
+    assert bottom == pytest.approx(190.0 + 273.15, abs=12.0)
+    assert top > one > bottom
+    table = read_band_table(revision.path / CAMERA_BAND_TABLE)
+    hot = table.covered & (table.t_s > 1.0)
+    bore_top = float(np.median(table.t_band_k[hot, table.band_names.index("bore_0")]))
+    bore_bot = float(np.median(table.t_band_k[hot, table.band_names.index("bore_19")]))
+    assert bore_top > bore_bot + 80.0

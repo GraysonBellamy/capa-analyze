@@ -140,6 +140,10 @@ The first version.
   and −2.24 / −0.28 K (wall top / bottom), and DF-72 by −0.062 px and +3.83 / +0.79 K.
 - Each tie keeps the same residual component throughout a geometry fit, including when a term disappears.
   The tied opening scan reports the fitted mean-square objective in counts and its measured endpoint on a descending scan.
+- A steady cavity now flags an unusual sector spread even when its median rise is zero.
+  The opening check uses the sampled endpoint when a scan is still descending.
+- The opening fit now starts from the punched 65.0 mm bore instead of 65.5 mm
+  (the median fitted bore across the fifteen November wood runs is 65.0 mm).
 
 The defaults reproduce production's numbers except for the following.
 

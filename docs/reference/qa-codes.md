@@ -424,7 +424,7 @@ The holder's outer edge sits farther from the radius the registry predicts (95.6
 
 **Severity:** warning · **Step:** ir
 
-The residual against the opening's radius, with the rest of the geometry held, is lowest away from the fitted radius: the fit stopped before its minimum. A residual too flat to place its minimum ([`CAVITY_OPENING_LOOSE`](#cavity_opening_loose)) is not held against the fit. With the camera-band background, processing stops with this message.
+The residual against the opening's radius, with the rest of the geometry held, is lowest away from the fitted radius, and higher at the fit by more than a count (`ir.cavity.checks.r0_scan_counts`): the fit stopped before its minimum. A residual too flat to place its minimum ([`CAVITY_OPENING_LOOSE`](#cavity_opening_loose)), or a fit within a count of the lowest, is not held against the fit. With the camera-band background, processing stops with this message.
 
 **What to do:** Look at the residual against the opening's radius on the IR tab's Cavity page; try another fit stretch (`ir.cavity.fit_window`), or choose another background for this run.
 

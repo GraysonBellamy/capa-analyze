@@ -267,7 +267,9 @@ def cavity(research: Path) -> tuple[dict[str, object], str]:
         "(TARGETA_r1), 0.831 of the outer edge's radius, at the holder's underside; "
         "the corner is rounded by about 0.3 mm (holder photographs)"
     )
-    sources["ring_bore_nominal_mm"] += "; punched, fitted on every run (65.2 to 65.8 mm)"
+    sources["ring_bore_nominal_mm"] += (
+        "; punched, fitted on every run (64.7 to 66.0 mm on the fifteen wood runs of 2026-11, their median 65.0; SLUG_r1 65.6)"
+    )
     values["sources"] = sources
     return values, hashlib.sha256(raw).hexdigest()
 

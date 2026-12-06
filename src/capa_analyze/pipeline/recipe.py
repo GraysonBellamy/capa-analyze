@@ -215,11 +215,12 @@ class FilterRecipe(_Part):
     definition: dict[str, Any] | None = None
 
 
-RESIDUAL_RATIO_LIMIT = 0.037
+RESIDUAL_RATIO_LIMIT = 0.045
 """The cavity fit's residual rms against the face's signal (its edge level minus
 beyond the holder, counts): 1.5 times the largest of three reference runs'
-ratios (SLUG_r1 hold 5 0.0147, DF-72 0.0142, RO-63 0.0246, the last with its
-anchor ring uneven round the circle)."""
+ratios (SLUG_r1 hold 5 0.0155, DF-72 0.0174, RO-63 0.0303, the last with its
+anchor ring uneven round the circle). The fifteen runs of 2026-11 read 0.017 to
+0.030."""
 
 
 class CavityChecks(_Part):
@@ -228,7 +229,10 @@ class CavityChecks(_Part):
 
     Attributes:
         r0_scan_px: The residual's minimum against ``r0`` may sit this far from
-            the fitted ``r0``, px.
+            the fitted ``r0``, px...
+        r0_scan_counts: ...or further, when the residual at the fitted ``r0``
+            sits less than this above the lowest (counts): openings the image
+            cannot tell apart.
         wall_split_px: The one-level fit's ``r0`` may sit this far from the
             top-and-bottom fit's, px.
         wall_residual_ratio: ...and its residual this many times larger.
@@ -239,6 +243,7 @@ class CavityChecks(_Part):
     """
 
     r0_scan_px: float = 0.02
+    r0_scan_counts: float = 1.0
     wall_split_px: float = 0.15
     wall_residual_ratio: float = 1.2
     slant_px: float = 0.3

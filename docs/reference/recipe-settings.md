@@ -238,11 +238,12 @@ Limits of the cavity fit's checks (`docs/reference/cavity-bands.md`). The holder
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ir.cavity.checks.r0_scan_px` | `0.02` | The residual's minimum against `r0` may sit this far from the fitted `r0`, px. |
+| `ir.cavity.checks.r0_scan_px` | `0.02` | The residual's minimum against `r0` may sit this far from the fitted `r0`, px... |
+| `ir.cavity.checks.r0_scan_counts` | `1.0` | ...or further, when the residual at the fitted `r0` sits less than this above the lowest (counts): openings the image cannot tell apart. |
 | `ir.cavity.checks.wall_split_px` | `0.15` | The one-level fit's `r0` may sit this far from the top-and-bottom fit's, px. |
 | `ir.cavity.checks.wall_residual_ratio` | `1.2` | ...and its residual this many times larger. |
 | `ir.cavity.checks.slant_px` | `0.3` | The slant fitted free (wall one level) may move the bore's bottom edge against the opening this far from where the camera's puts it, px. |
-| `ir.cavity.checks.residual_ratio` | `0.037` | The fit's residual rms against the face's signal above the holder's surroundings. |
+| `ir.cavity.checks.residual_ratio` | `0.045` | The fit's residual rms against the face's signal above the holder's surroundings. |
 
 ## output
 

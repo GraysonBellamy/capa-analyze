@@ -93,7 +93,7 @@ from capa_analyze.pipeline.products import (
 from capa_analyze.pipeline.recipe import CavityRecipe
 
 STAGE = "ir"
-CAVITY_VERSION = 7
+CAVITY_VERSION = 9
 """Code version in the cavity keys; raise it when a change moves any cavity number."""
 MM = 1e-3
 NS = 1_000_000_000
@@ -115,11 +115,6 @@ CORNER_SEARCH_PX = 2.5
 """Span searched each side of where the run's scale puts the holder bore's corner, px."""
 SATURATION_MARGIN_PX = 6
 """Frames with a pixel at the raw limits this close round the window are left out."""
-FIRED_GROWTH = 0.5 * MM
-"""The fit starts from a bore this much wider than the punched one: fired rings'
-bores fit 0.2 to 1.1 mm wider than the punched 65.0 mm. On a wood run the residual
-changes by only a few counts over half a pixel of the opening's radius, so the
-image places the opening loosely there; the start is fixed, not searched."""
 CLEAN_OVERLAP_DEG = 15.0
 """A sector counts for the holder's underside and beyond when at least this much
 of it lies in the mirror's clean sectors; elsewhere they are barely seen."""
@@ -247,9 +242,9 @@ class Check:
     code: str
     unit: str = ""
     not_judged: str = ""
-    """Why the check could not be judged (it then passes): ``flat`` (the residual
-    against the opening's radius), ``did not move`` or ``did not converge`` (its check
-    fit); empty when judged."""
+    """Why the check could not be judged (it then passes): for the residual against
+    the opening's radius, ``flat`` or the fit's residual within a count of the lowest;
+    for a check fit, ``did not move`` or ``did not converge``; empty when judged."""
 
     def __post_init__(self) -> None:
         # Plain types, so the record reads back as it was written (a numpy bool
@@ -885,7 +880,8 @@ def _start_geometry(
         slant=cam.slant_px_per_m,
         r_anchor=r_anchor,
     )
-    bore = setup.dims.ring_bore_nominal + FIRED_GROWTH
+    # Start from the punched bore (the median of the fitted wood bores is 65.0 mm).
+    bore = setup.dims.ring_bore_nominal
     return dataclasses.replace(geo, r0=cam.image_radius(0.5 * bore, geo.z_bore_top))
 
 
@@ -1053,6 +1049,20 @@ def _not_judged(fit: dict[str, Any], main: dict[str, Any], slant_depth: float = 
     return ""
 
 
+def scan_gap(r0_px: Array, rms: Array, r0: float) -> float:
+    """How far the residual at the fitted opening ``r0`` sits above the scan's lowest,
+    counts: the lowest of the parabola through the scan's three lowest points (or its
+    lowest point), against the scan's point at the fit."""
+    at = float(rms[int(np.argmin(np.abs(r0_px - r0)))])
+    i = int(np.argmin(rms))
+    if i == 0 or i == len(rms) - 1:
+        return at - float(rms[i])
+    a, b, c = (float(x) for x in rms[i - 1 : i + 2])
+    den = a - 2.0 * b + c
+    low = b - (a - c) ** 2 / (8.0 * den) if den > 0 else float(np.min(rms))
+    return at - min(low, float(np.min(rms)))
+
+
 def _checks(result: CavityResult, cav: CavityRecipe) -> list[Check]:
     assert result.setup is not None and result.geometry is not None
     lim = cav.checks
@@ -1065,19 +1075,27 @@ def _checks(result: CavityResult, cav: CavityRecipe) -> list[Check]:
     out.append(Check("holder_edge", off, tol, off <= tol, QaCode.CAVITY_HOLDER_EDGE, "px"))
     scan = result.r0_scan
     off = abs(scan["minimum_px"] - geo.r0)
-    span = float(np.max(scan["rms"]) - np.min(scan["rms"]))
-    # A flat scan cannot place its minimum (CAVITY_OPENING_LOOSE), so its place is
-    # not held against the fit.
-    flat = "flat" if span < FLAT_SCAN_COUNTS else ""
+    rms = np.asarray(scan["rms"], dtype=float)
+    span = float(np.max(rms) - np.min(rms))
+    above = scan_gap(np.asarray(scan["r0_px"], dtype=float), rms, geo.r0)
+    # A flat scan cannot place its minimum (CAVITY_OPENING_LOOSE), and openings whose
+    # residual differs by less than the recipe's counts the image cannot tell apart (on
+    # wood the residual can hold a fit in a dip a few hundredths of a count deep on the
+    # side of a shallow valley): either way the minimum's place is not held against the fit.
+    why = ""
+    if span < FLAT_SCAN_COUNTS:
+        why = "flat"
+    elif off > lim.r0_scan_px and above < lim.r0_scan_counts:
+        why = f"the fit's residual is {above:.2f} counts above the lowest"
     out.append(
         Check(
             "r0_scan",
             off,
             lim.r0_scan_px,
-            off <= lim.r0_scan_px or bool(flat),
+            off <= lim.r0_scan_px or bool(why),
             QaCode.CAVITY_FIT_UNFINISHED,
             "px",
-            flat,
+            why,
         )
     )
     out.append(
@@ -1423,8 +1441,11 @@ geometry's)."""
 COVER_FRAMES_SHARE = 0.5
 """A bin with fewer than this share of its usual frames is not covered."""
 COVER_RANGE_RATIO = 3.0
-"""A bin whose wall or holder-bore sector range exceeds this many times its run
-median is not covered."""
+"""A bin whose wall or holder-bore sector range, over its own rise above the run's
+coldest level, exceeds this many times the run's median of that ratio is not covered."""
+COVER_RISE_FLOOR = 0.1
+"""The rise a range is judged against is at least this share of the run's largest, so
+bins near the coldest level are not judged against a rise of a few counts."""
 
 
 def _sector_block(
@@ -1439,7 +1460,14 @@ def _sector_block(
 
 
 def covered_rows(series: pl.DataFrame, wall: str) -> NDArray[np.bool_]:
-    """Rows with enough frames whose wall and holder-bore sector ranges are usual."""
+    """Rows with enough frames whose wall and holder-bore sector ranges are usual for
+    their level.
+
+    A surface's range round the circle grows with its rise above the cold cavity (in
+    counts the camera's slope steepens with temperature, and an uneven heating grows
+    with the heating), so each bin's range is judged against its own rise: on SLUG_r1
+    the holder bore's range stays 0.24 to 0.25 of its rise from the second hold to the
+    last, while against the run's median range its last hold reads 3.5 times usual."""
     frames = series["frames"].to_numpy()
     usual = float(np.median(frames[frames > 0])) if (frames > 0).any() else 0.0
     ok = frames >= COVER_FRAMES_SHARE * usual
@@ -1447,12 +1475,16 @@ def covered_rows(series: pl.DataFrame, wall: str) -> NDArray[np.bool_]:
     blocks = [_sector_block(series, wall, "bore", t) for t in wall_terms]
     blocks.append(_sector_block(series, "top_bottom", "holderbore", "a"))
     for block in blocks:
-        if block.shape[1] < 2:
+        if block.shape[1] < 2 or not ok.any():
             continue
+        level = np.median(block, axis=1)
+        rise = level - float(np.nanpercentile(level[ok], 1))
+        floor = COVER_RISE_FLOOR * float(np.nanpercentile(rise[ok], 99))
         spread = np.ptp(block, axis=1)
-        typical = float(np.nanmedian(spread[ok])) if ok.any() else math.nan
-        if typical > 0:
-            ok &= spread <= COVER_RANGE_RATIO * typical
+        # With a steady level, compare the absolute sector ranges directly.
+        ratio = spread / np.maximum(rise, floor) if floor > 0 else spread
+        typical = float(np.nanmedian(ratio[ok]))
+        ok &= ratio <= COVER_RANGE_RATIO * typical
     return np.asarray(ok & (frames > 0), dtype=np.bool_)
 
 
