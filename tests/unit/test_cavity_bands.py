@@ -128,6 +128,11 @@ def test_the_table_reads_back_in_the_band_table_format(tmp_path: object) -> None
     assert back.band_names == table.band_names
     assert np.allclose(back.t_band_k, table.t_band_k, atol=1e-3)
     assert back.meta["run"] == "x"
+    assert np.array_equal(back.on(table.t_s)[2], table.covered)
+    old = band_table_arrays(dataclasses.replace(table, meta={"source": "camera bands"}))
+    del old["per_row"]
+    np.savez_compressed(path, **old)  # type: ignore[arg-type]
+    assert np.array_equal(read_band_table(path).on(table.t_s)[2], table.covered)
 
 
 def test_the_background_is_the_band_blend_by_hand() -> None:

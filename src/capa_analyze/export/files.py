@@ -77,6 +77,7 @@ def prepare(run: Run | None, revision: Revision, folder: Path) -> dict[str, Any]
         "revision": revision.rev_id,
         "revision_kind": revision.manifest.get("kind"),
         "run": revision.run.to_dict(),
+        "background_provider": revision.background.get("provider"),
         "bundle_path_hint": None if run is None else str(run.path),
         "exported_utc": datetime.now(UTC).isoformat(),
         "code": install_facts(),

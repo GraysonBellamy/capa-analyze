@@ -16,9 +16,11 @@ values the research repo's production chain used, copied bit for bit:
   parameter ledger (``scripts/capa_thermal/parameters.toml``, ``[geometry]``).
 
 The SLUG_r1 entries are not written here and are left as they are:
-``emissivity/paint_slug_r1`` (``capa-analyze calibrate emissivity
---from-bundle``) and ``emissivity/paint_slug_r1_bands`` (the same rows with a
-band table's background; runs from 2026-11-09).
+``emissivity/paint_slug_r1`` and ``emissivity/paint_slug_r1_camera``
+(``capa-analyze calibrate emissivity --from-bundle``, the second with the
+run's own camera bands as its background; runs from 2026-11-09) and
+``emissivity/paint_slug_r1_bands`` (the first's rows with a band table's
+background).
 
 Run it from the repository root with the research repo and capa-tools beside
 this checkout::

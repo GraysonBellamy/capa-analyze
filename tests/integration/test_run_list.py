@@ -147,7 +147,7 @@ def test_status_says_what_is_out_of_date_and_why(project: Project, tmp_path: Pat
     assert data["runs"][0]["group"] == RO and data["runs"][0]["state"] == "current"
 
 
-def test_an_imported_band_table_makes_the_result_out_of_date(
+def test_an_imported_band_table_is_used_when_the_recipe_names_it(
     project: Project, tmp_path: Path
 ) -> None:
     bundle = _bundle(tmp_path / "bundles", 1)
@@ -155,28 +155,30 @@ def test_an_imported_band_table_makes_the_result_out_of_date(
     scan.add(project, scan.scan(project, bundle).to_add)
     _process(project, bundle)
     recipe, _ = processing.run_recipe(project, run_id)
-    assert recipe.ir.radiometry.background.provider == "fraction_table"
+    background = recipe.ir.radiometry.background
+    assert (background.provider, background.refused) == ("camera_bands", "fraction_table")
     assert project_status(project).runs[run_id].state == "current"
 
+    # The default does not use an imported table, so importing one changes nothing.
     first = inputs.import_band_table(
         project, run_id, write_band_table(tmp_path / "p1.npz", run_id, 30.0)
     )
+    assert project_status(project).runs[run_id].state == "current"
+
+    project.write_recipe(MASS_ONLY + '[ir.radiometry.background]\nprovider = "band_table"\n')
     run = project_status(project).runs[run_id]
-    assert (run.state, run.why) == ("stale", "a band table was imported for it since")
-    recipe, _ = processing.run_recipe(project, run_id)
-    background = recipe.ir.radiometry.background
-    assert (background.provider, background.table) == ("band_table", first.ref)
+    assert (run.state, run.why) == ("stale", "its background is now its imported band table")
     _process(project, bundle)
     assert project_status(project).runs[run_id].state == "current"
 
-    # Another generation of the table: the latest imported is used.
-    second = inputs.import_band_table(
+    # Named by its digest, another table imported after it changes nothing.
+    named = f'[ir.radiometry.background]\nprovider = "band_table"\ntable = "{first.ref}"\n'
+    project.write_recipe(MASS_ONLY + named)
+    _process(project, bundle)
+    inputs.import_band_table(
         project, run_id, write_band_table(tmp_path / "p2.npz", run_id, 30.0, wall_k=300.0)
     )
-    run = project_status(project).runs[run_id]
-    assert run.why == "another band table was imported for it since"
-    recipe, _ = processing.run_recipe(project, run_id)
-    assert recipe.ir.radiometry.background.table == second.ref
+    assert project_status(project).runs[run_id].state == "current"
 
 
 def test_an_override_file_with_a_preset_still_opens(project: Project, tmp_path: Path) -> None:

@@ -85,9 +85,9 @@ def run_recipe(
 ) -> tuple[Recipe, Decisions]:
     """The recipe a run is processed with, and who made its manual decisions.
 
-    An ``auto`` background is made definite for the run: its latest imported
-    band table, else the fraction table. Importing a band table so
-    changes the run's recipe, and its result is then out of date.
+    An ``auto`` background is made definite for the run: its camera bands, with
+    the fraction table where they cannot be used. An imported band table is used
+    only when the recipe names it.
 
     Args:
         project: The project (its recipe, the run's override file and imported

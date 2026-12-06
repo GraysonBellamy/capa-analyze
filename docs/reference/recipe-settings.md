@@ -195,8 +195,9 @@ The reflected background.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ir.radiometry.background.provider` | `"auto"` | `auto` (the run's imported band table when it has one, else the fraction table; the default), `band_table`, `camera_bands` (the run's own band table from its cavity bands, `ir.cavity`), `fraction_table`, `channel` (the inner wall) or `constant`. |
+| `ir.radiometry.background.provider` | `"auto"` | `auto` (the default: the run's camera bands, and the fraction table where they cannot be used), `camera_bands` (the run's own band table from its cavity bands, `ir.cavity`), `band_table` (an imported per-run table, used only when named), `fraction_table`, `channel` (the inner wall) or `constant`. |
 | `ir.radiometry.background.table` | not set | `sha256:<digest>` of the imported band table, or not set for the run's only imported table. |
+| `ir.radiometry.background.refused` | `"stop"` | What a run gets when its camera bands cannot be used (the cavity stage did not run, or its holder edge or fit checks refuse them): `stop` (processing stops and says why; the default when camera bands are named) or `fraction_table` (the fraction table, with a warning; what `auto` settles to). |
 | `ir.radiometry.background.outside_coverage` | `"fraction_table"` | Background of frames the band table does not cover. |
 | `ir.radiometry.background.constant_k` | not set | Temperature for `constant`, K. |
 | `ir.radiometry.background.sigma_band_k` | `15.0` | 1 sigma common offset of the camera-read bands, K. |

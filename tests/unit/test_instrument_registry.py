@@ -32,13 +32,14 @@ def test_builtin_resolves_consistently() -> None:
     assert ins.camera.covariance_matrix().shape == (3, 3)
     assert ins.mirror.rho == 0.9783
     assert ins.emissivity.calibration == ins.camera.id
-    # Runs from 2026-11-09 take the SLUG_r1 curve; the day before, MDH_5's. Two
-    # SLUG_r1 entries share that date: the band-table background's id sorts later.
-    assert ins.emissivity.id == "emissivity/paint_slug_r1_bands"
-    assert len(ins.paint_rows) == ins.emissivity.rows == 21931
-    pinned = reg.resolve(RUN_DAY, pins={"emissivity": "emissivity/paint_slug_r1"})
-    assert pinned.problems() == []
-    assert len(pinned.paint_rows) == pinned.emissivity.rows == 22333
+    # Runs from 2026-11-09 take the SLUG_r1 curve; the day before, MDH_5's. Three
+    # SLUG_r1 entries share that date: the camera bands' background's id sorts last.
+    assert ins.emissivity.id == "emissivity/paint_slug_r1_camera"
+    assert len(ins.paint_rows) == ins.emissivity.rows == 21867
+    for pin, rows in (("paint_slug_r1", 22333), ("paint_slug_r1_bands", 21931)):
+        pinned = reg.resolve(RUN_DAY, pins={"emissivity": f"emissivity/{pin}"})
+        assert pinned.problems() == []
+        assert len(pinned.paint_rows) == pinned.emissivity.rows == rows
     before = reg.resolve(RUN_DAY - timedelta(days=1), camera_serial="49033158")
     assert before.problems() == []
     assert before.emissivity.id == "emissivity/paint_mdh5"

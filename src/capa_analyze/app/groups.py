@@ -271,9 +271,9 @@ def _recipe_change(rev: Revision, recipe: Recipe) -> str:
     before, now = old.ir.radiometry.background, recipe.ir.radiometry.background
     if (before.provider, before.table) != (now.provider, now.table):
         if now.provider == "band_table" and before.provider != "band_table":
-            return "a band table was imported for it since"
+            return "its background is now its imported band table"
         if now.provider == "band_table":
-            return "another band table was imported for it since"
+            return "its background is now another imported band table"
         return f"its background is now from the {now.provider.replace('_', ' ')}"
     paths = [path for path, _, _ in diff(old, recipe)]
     if not paths:

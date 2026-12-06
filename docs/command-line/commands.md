@@ -923,7 +923,7 @@ capa-analyze inputs import-band-table [OPTIONS] RUN TABLE
 
 Import the band tables in a folder, each for the project's run it names.
 
-Each imported table becomes its run's background, so the run's result is out of date until it is processed again.
+A run uses its imported table when its recipe names it (`ir.radiometry.background.provider = "band_table"`).
 
 Example:
 
@@ -1024,5 +1024,6 @@ capa-analyze calibrate emissivity [OPTIONS]
 | `--radius-mm` | Radius of the region around the tip, mm (default 5). |
 | `--tc-lag` | Take this lag of the slug thermocouple off its readings, s: each reading becomes T + lag · dT/dt (default 0). |
 | `--exclude` | Leave the rows in these spans out of the table, START-END in seconds of the run's clock (the rows' t_s), comma-separated. |
+| `--background` | A bundle's reflected background: fraction_table (the default), or camera_bands (the run's own cavity bands, seen from the region; minutes more). Default: `fraction_table`. |
 | `--write` | Add the curve to --registry as a new entry. |
 | `--json` | Print the result as JSON for scripts. |

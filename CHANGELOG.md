@@ -83,13 +83,15 @@ The first version.
   slug thermocouple's lag off its readings, so the approaches can go in the
   table; `--exclude` leaves spans of the run out of it.
 - **Paint emissivity from SLUG_r1 for runs from 2026-11-09.** The snapshot's
-  new entry `emissivity/paint_slug_r1_bands` (holds and approaches of the
+  new entry `emissivity/paint_slug_r1_camera` (holds and approaches of the
   2026-11-27 slug run, the thermocouple's 1.6 s lag taken off, a five-minute
-  excursion near 285 °C left out, the reflected background from the cavity
-  bands of the run's IR frames) replaces `paint_mdh5` from that date. Its
-  curve is 0.001 to 0.009 higher, so back faces read 0.3 to 2.1 K lower.
-  `paint_slug_r1`, the same rows with the fraction-table background, is used
-  only when pinned.
+  excursion near 285 °C left out, the reflected background from the run's own
+  camera bands) replaces `paint_mdh5` from that date. Its curve is 0.001 to
+  0.009 higher, so back faces read 0.3 to 2.1 K lower. `paint_slug_r1_bands`
+  (the same rows with the research cavity field's background) and
+  `paint_slug_r1` (with the fraction table's) are used only when pinned.
+  `calibrate emissivity --from-bundle --background camera_bands` runs the
+  cavity bands stage on the slug's frames for it.
 - **Additions after the run.** Photos, masses and notes go into the bundle in
   their own sealed folder (`capa-analyze add`).
 - **CAPA Analyzer**, the desktop application: a run list with one processing
@@ -119,8 +121,9 @@ The first version.
   (`tests/recovery`) checks it at full size on made-up images.
 - **Cavity bands.** Processing a run with IR fits the cavity under the face
   once with the image model, reads each surface's radiance through the run,
-  and checks itself (`ir.cavity`, on by default; it changes no number unless
-  the background uses it, and a failure inside it is then a warning). Each
+  and checks itself (`ir.cavity`, on by default). Its bands are the reflected
+  background by default (below); a failure inside it, or a check that refuses
+  them, then leaves the run on the fraction table with a warning. Each
   run takes its own image scale from the holder's outer edge, since the
   camera moves and is refocused a little between sessions. IR scale target
   runs (tagged `ir-scale` or `target-…`) are a run kind of their own and are
@@ -144,6 +147,11 @@ The first version.
   The opening check uses the sampled endpoint when a scan is still descending.
 - The opening fit now starts from the punched 65.0 mm bore instead of 65.5 mm
   (the median fitted bore across the fifteen November wood runs is 65.0 mm).
+- A camera-band table imported from an export retains its per-row gaps.
+  Research tables retain their recorded coverage convention. Re-running the
+  `emissivity/paint_slug_r1_camera` extraction under the updated +0.0456 px/mm
+  slant keeps all 21,867 valid rows and moves `T_amb_eff_K` by −0.017 K median
+  and emissivity by at most +8.1e-6 (median +3.5e-6).
 
 The defaults reproduce production's numbers except for the following.
 
@@ -196,8 +204,19 @@ The defaults reproduce production's numbers except for the following.
   0.49713 mm/px. The rig entry gains `[cavity]` (the cavity's measured
   dimensions) and `[camera_view]` (the camera's blur, slant and clean
   sectors), each value with its source.
-- `ir.radiometry.background.provider = "camera_bands"` takes the reflected
-  background from the run's own cavity bands, in the band-table format, with
-  the band offset of an imported table as its uncertainty; off by default.
-  The first processing of a run adds about 3 to 10 minutes (4 threads) for
-  the cavity fit and one more read of the IR file.
+- **The reflected background is the run's own camera bands**
+  (`ir.radiometry.background.provider = "auto"`, the default): the cavity
+  bands stage's band table, seen from the run's region. Where they cannot be
+  used (the stage did not run, its holder edge is off, or its fit stopped
+  short) the run takes the fraction table, with
+  `CAMERA_BANDS_REFUSED` and the background in use named in the cavity
+  report. An imported band table is
+  used only when named (`"band_table"`); a project processed when `auto`
+  meant its imported tables shows its results as out of date until processed
+  again. On the fifteen wood runs of 2026-11 the back face (`TC back 1`, run
+  medians) reads −0.03 to +0.89 K (median +0.47 K) against their imported
+  research tables, and −1.1 to −2.6 K (median −2.0 K) against the fraction
+  table, the default without an imported table. `"fraction_table"` or
+  `"band_table"` gives the old numbers. The first processing of a run adds
+  about 3 to 10 minutes (4 threads) for the cavity fit and one more read of
+  the IR file.

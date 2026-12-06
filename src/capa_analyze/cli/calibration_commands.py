@@ -6,7 +6,7 @@ import json
 import time
 from datetime import date
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 
@@ -173,6 +173,14 @@ def _spans(text: str | None) -> tuple[tuple[float, float], ...] | None:
     return tuple(spans)
 
 
+def _background(value: str) -> Literal["fraction_table", "camera_bands"]:
+    if value == "fraction_table":
+        return "fraction_table"
+    if value == "camera_bands":
+        return "camera_bands"
+    raise _fail(CapaAnalyzeError(f"--background is fraction_table or camera_bands, not {value!r}"))
+
+
 @calibrate_app.command("emissivity")
 def emissivity(
     bundle: Annotated[
@@ -261,6 +269,14 @@ def emissivity(
             "run's clock (the rows' t_s), comma-separated.",
         ),
     ] = None,
+    background: Annotated[
+        str,
+        typer.Option(
+            "--background",
+            help="A bundle's reflected background: fraction_table (the default), or "
+            "camera_bands (the run's own cavity bands, seen from the region; minutes more).",
+        ),
+    ] = "fraction_table",
     write: Annotated[
         bool,
         typer.Option("--write", help="Add the curve to --registry as a new entry.", metavar=""),
@@ -313,6 +329,7 @@ def emissivity(
             radius_mm=radius_mm,
             tc_lag_s=tc_lag,
             exclude_s=_spans(exclude),
+            background=_background(background),
             cache_dir=settings.cache_dir / "ir-index",
             threads=settings.ir_threads(),
             progress=progress,

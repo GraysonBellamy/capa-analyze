@@ -97,12 +97,17 @@ class CavityReport:
         """The reflected background the result used (``camera_bands``, ``band_table``, ...)."""
         return str(self._revision_background().get("provider", ""))
 
+    @property
+    def background_in_use(self) -> str:
+        """Which reflected background the result used, in words, and why when its
+        camera bands could not be used."""
+        facts = self._revision_background()
+        provider = str(facts.get("provider", "")).replace("_", " ")
+        refused = facts.get("camera_bands_refused")
+        return f"{provider} (camera bands not used: {refused})" if refused else provider
+
     def _revision_background(self) -> dict[str, Any]:
-        try:
-            prov = self._revision.json("provenance.json")
-        except (OSError, ValueError):
-            return {}
-        return dict(prov.get("inputs", {}).get("ir", {}).get("background", {}))
+        return self._revision.background
 
     @property
     def checks(self) -> list[dict[str, Any]]:
@@ -185,6 +190,8 @@ class CavityReport:
             out.append(f"  slant ({s[0] * 1e-3:+.4f}, {s[1] * 1e-3:+.4f}) px per mm of depth")
         if g.get("r_anchor_px") is not None:
             out.append(f"  anchor ring's edge {g['r_anchor_px']:.3f} px")
+        if self.background_in_use:
+            out.append(f"  background in use: {self.background_in_use}")
         out.append("  checks:")
         for c in self.checks:
             label = CHECK_LABELS.get(c["name"], c["name"])

@@ -3,8 +3,8 @@
 One row per ``.npz`` file: the run it is for and what importing it would do.
 A new table for one of the project's runs is ticked; a table imported already,
 one for a run the project does not have, and a file that is not a band table
-cannot be ticked. Each table imported becomes its run's background, so the
-run's result is out of date until it is processed again.
+cannot be ticked. A run uses its imported table when its recipe names it
+(``ir.radiometry.background.provider = "band_table"``).
 """
 
 from __future__ import annotations
@@ -38,8 +38,9 @@ class BandTablesDialog(QDialog):
         tables = sum(1 for f in found if f.run_id is not None)
         self.heading = QLabel(
             f"{folder}: {len(found)} file{'s' if len(found) != 1 else ''}, {tables} for runs of "
-            "this project. A table imported becomes its run's background; the run's result is "
-            "then out of date until it is processed again."
+            "this project. A run uses its imported table when its recipe names it "
+            '(ir.radiometry.background.provider = "band_table"); by default the background '
+            "is the run's own camera bands."
         )
         self.heading.setWordWrap(True)
         self.table = QTreeWidget()

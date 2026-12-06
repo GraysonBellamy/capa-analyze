@@ -19,9 +19,10 @@ face in the image:
 
 The **cavity bands** stage fits where these rings sit once per run, then reads
 each surface's in-band radiance through the run. Processing a run with IR runs
-it (`ir.cavity.run`); it changes no number of the back-face temperature unless
-the reflected background is taken from it
-(`ir.radiometry.background.provider = "camera_bands"`).
+it (`ir.cavity.run`), and by default the reflected background comes from it
+(`ir.radiometry.background.provider = "auto"`, which settles to camera bands);
+a run whose camera bands cannot be used gets the fraction table, with
+[`CAMERA_BANDS_REFUSED`](qa-codes.md#camera_bands_refused) saying why.
 
 ## What it does
 
@@ -114,9 +115,12 @@ processing instead.
 
 ## The camera-band background
 
-`ir.radiometry.background.provider = "camera_bands"` takes the reflected
-background from the run's own bands, as a [band table](band-table.md) in the
-research's format with its 43 bands:
+The default background (`auto`), and `ir.radiometry.background.provider =
+"camera_bands"` when named, take the reflected background from the run's own
+bands, as a [band table](band-table.md) in the research's format with its 43
+bands. Named, a run whose camera bands cannot be used stops with the reason
+(`ir.radiometry.background.refused = "stop"`); under `auto` it falls back to
+the fraction table (`refused = "fraction_table"`):
 
 | Bands | Temperature | Weight |
 |---|---|---|

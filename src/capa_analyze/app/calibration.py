@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -691,6 +691,7 @@ def emissivity(
     radius_mm: float | None = None,
     tc_lag_s: float | None = None,
     exclude_s: tuple[tuple[float, float], ...] | None = None,
+    background: Literal["fraction_table", "camera_bands"] = "fraction_table",
     cache_dir: Path | None = None,
     threads: int = 1,
     progress: Progress | None = None,
@@ -726,6 +727,9 @@ def emissivity(
         radius_mm: Radius of a bundle's region around the tip, mm.
         tc_lag_s: A bundle's slug thermocouple lag to take off, s.
         exclude_s: Spans of a bundle's run clock, s, whose rows stay out of the table.
+        background: A bundle's reflected background: ``fraction_table``, or
+            ``camera_bands`` (the run's own cavity bands, seen from the region;
+            the rows then carry the cavity surfaces' term).
         cache_dir: Folder for a bundle's frame index cache.
         threads: Threads of a bundle's frame pass.
         progress: Called as a bundle's frames are read.
@@ -759,6 +763,7 @@ def emissivity(
                 radius_mm=radius_mm if radius_mm is not None else defaults.radius_mm,
                 tc_lag_s=float(tc_lag_s or 0.0),
                 exclude_s=tuple(exclude_s or ()),
+                background=background,
             ),
             pins=pins or None,
             cache_dir=cache_dir,
@@ -786,6 +791,17 @@ def emissivity(
             source["thermocouple_lag_s"] = f"{tc_lag_s:g}"
         if exclude_s:
             source["excluded_s"] = ",".join(f"{a:g}-{b:g}" for a, b in exclude_s)
+        bg_facts = found.facts.get("background", {})
+        if bg_facts.get("provider") == "camera_bands":
+            cav = bg_facts["cavity"]
+            source["background"] = (
+                "the run's own camera bands (the cavity bands stage on its IR frames, opening "
+                f"{cav['geometry']['r0_px']:.3f} px, image scale {cav['holder']['scale']:.5f}), "
+                f"seen from the region, on {bg_facts['rows_covered']} rows; the fraction table "
+                "on the rest"
+            )
+            source["band_table_sha256"] = bg_facts["band_table_sha256"]
+            source["surfaces_sigma"] = bg_facts["surfaces_sigma"]
         day = measured_on or run.clock.started_utc.date()
         notes.extend(found.notes)
     elif production is not None:
@@ -886,6 +902,8 @@ def emissivity(
         taken += f", the slug thermocouple's {source['thermocouple_lag_s']} s lag taken off"
     if source.get("excluded_s"):
         taken += f", rows in {source['excluded_s']} s left out"
+    if source.get("band_table_sha256"):
+        taken += ", the reflected background from the run's own camera bands"
     data = slug_mod.entry_data(
         x,
         entry_id=new_id,

@@ -50,13 +50,23 @@ def prepare_group(revision: Revision, members: Sequence[Revision], folder: Path)
         raise CapaAnalyzeError(
             f"The runs given are not the members of group revision {revision.rev_id}."
         )
+    by_id = {m.run.run_id: m for m in members}
+    records = []
+    for record in revision.manifest["group"]["members"]:
+        member = by_id.get(record["run_id"])
+        entry = (
+            {**record, "background_provider": member.background.get("provider")}
+            if "background_provider" not in record and member is not None
+            else record
+        )
+        records.append(entry)
     refuse_inside_bundle(folder, "An export")
     folder.mkdir(parents=True, exist_ok=True)
     return {
         "revision": revision.rev_id,
         "revision_kind": KIND_GROUP,
         "group": revision.group_id,
-        "members": revision.manifest["group"]["members"],
+        "members": records,
         "exported_utc": datetime.now(UTC).isoformat(),
         "code": install_facts(),
     }
@@ -130,9 +140,19 @@ def write_group_workbook(
     add_table(book, AVERAGE.title, average)
 
     listing = book.create_sheet("Members")
-    listing.append(("Run", "Revision", "Seal digest", "1 s product SHA-256"))
-    for m in group["members"]:
-        listing.append((m["run_id"], m["rev_id"], m["seal_digest"], m["product_sha256"]))
+    listing.append(
+        ("Run", "Revision", "Seal digest", "1 s product SHA-256", "Reflected background")
+    )
+    for m in provenance["members"]:
+        listing.append(
+            (
+                m["run_id"],
+                m["rev_id"],
+                m["seal_digest"],
+                m["product_sha256"],
+                m.get("background_provider"),
+            )
+        )
 
     decisions = book.create_sheet("Decisions")
     decisions.append(("Decision", "Run or setting", "Value", "Author", "Date", "Reason"))

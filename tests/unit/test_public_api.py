@@ -81,7 +81,9 @@ def test_process_and_read_the_result(bundle: Path, tmp_path: Path) -> None:
     ]
     assert result.mass.to_frame()["time_s"][0] == 0.0
     assert result.qa.worst == "warning"  # dry mass and diameter come from the bundle
-    assert result.recipe.ir.radiometry.background.provider == "fraction_table"  # no table
+    # The default: the run's camera bands, the fraction table where they cannot be used.
+    background = result.recipe.ir.radiometry.background
+    assert (background.provider, background.refused) == ("camera_bands", "fraction_table")
     assert result.recipe.ir.uncertainty.method == "montecarlo"
     temperature = result.back_temperature
     assert temperature.to_frame().columns[:3] == ["time_s", "tc_back_1_k", "tc_back_1_sigma_k"]

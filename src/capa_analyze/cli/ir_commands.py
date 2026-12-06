@@ -195,8 +195,8 @@ def import_band_tables(
 ) -> None:
     """Import the band tables in a folder, each for the project's run it names.
 
-    Each imported table becomes its run's background, so the run's result is
-    out of date until it is processed again.
+    A run uses its imported table when its recipe names it
+    (``ir.radiometry.background.provider = "band_table"``).
 
     Example:
 

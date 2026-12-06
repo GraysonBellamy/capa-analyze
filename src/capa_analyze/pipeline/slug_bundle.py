@@ -32,10 +32,15 @@ its tip under the centre of the face, is the reference. Every step is tagged
    taken off when ``tc_lag_s`` is given. The air and the mirror at the room
    sensor's temperature, per row, as a run takes them; the humidity, the
    median of the room sensor over the rows of the table's windows.
-7. The effective background: the fraction-table model a run uses without a
-   band table (``methods.radiometry.background``), at the slug's
-   temperature, the inner wall, and the mirror temperature through the open
-   end. The cavity surfaces' 1 sigma term is not modelled (``None``).
+7. The effective background, as ``background`` says. ``fraction_table``: the
+   fraction-table model a run uses without a band table
+   (``methods.radiometry.background``), at the slug's temperature, the inner
+   wall, and the mirror temperature through the open end; the cavity
+   surfaces' 1 sigma term is not modelled (``None``). ``camera_bands``: the
+   run's own camera bands (the cavity bands stage, ``pipeline.cavity``, run on
+   the slug's frames), seen from the region around the tip, the fraction
+   table on rows they do not cover; the surfaces' term is half the spread of
+   each row's emissivity with the camera-read bands 15 K low and high.
 8. Each row labelled with its method window and that window's number, and
    marked excluded when it falls in one of ``exclude_s`` (left out of the
    table, kept in the outputs).
@@ -45,7 +50,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import polars as pl
@@ -59,12 +64,27 @@ from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.core.series import Series
 from capa_analyze.instrument import Instruments, Registry
 from capa_analyze.ir.sources import FrameSource
+from capa_analyze.methods.calibration import emissivity as em
+from capa_analyze.methods.cavity.fit import Ties
 from capa_analyze.methods.radiometry import background as bg
 from capa_analyze.methods.roi import detect as roi_detect
 from capa_analyze.methods.roi.ellipse import ellipse_mask
 from capa_analyze.methods.stats.frame_pass import PassContext
+from capa_analyze.methods.uncertainty.montecarlo import Atmosphere
 from capa_analyze.pipeline import ir as ir_mod
 from capa_analyze.pipeline import thermocouples as tcs
+from capa_analyze.pipeline.cavity import (
+    FaceFacts,
+    camera_band_table,
+    clean_sectors,
+    counts_per_k,
+    region_view,
+    run_cavity,
+    temperature_table,
+)
+from capa_analyze.pipeline.inputs import band_table_arrays
+from capa_analyze.pipeline.products import array_digest
+from capa_analyze.pipeline.recipe import resolve
 from capa_analyze.pipeline.slug import SlugRows
 from capa_analyze.pipeline.sources import open_ir
 
@@ -94,6 +114,7 @@ class BundleSettings:
         tc_lag_s: The slug thermocouple's lag, taken off its readings, s (0 for none).
         exclude_s: Spans of the run's clock, ``(start, end)`` in s as the rows' ``t_s``,
             whose rows stay out of the table.
+        background: ``fraction_table`` or ``camera_bands`` (step 7 above).
     """
 
     camera: str = "ir_cam0"
@@ -106,6 +127,7 @@ class BundleSettings:
     min_frames: int = 2
     tc_lag_s: float = 0.0
     exclude_s: tuple[tuple[float, float], ...] = ()
+    background: Literal["fraction_table", "camera_bands"] = "fraction_table"
 
 
 @dataclass(frozen=True, eq=False)
@@ -472,6 +494,11 @@ def rows_from_bundle(
             source, frames, ctx, threads=threads, say=say, cancelled=cancelled
         )
         n_physical = source.index.n_physical
+        cavity = (
+            _cavity(run, instruments, source, frames, t_ns, face, threads, say, cancelled)
+            if settings.background == "camera_bands"
+            else None
+        )
     mean_roi = np.asarray(stats["mean_roi"], dtype=np.float64)
     saturated = np.asarray(stats["saturated"], dtype=np.int64)
 
@@ -529,7 +556,31 @@ def rows_from_bundle(
     model = bg.FractionTableBackground(
         ft.t_sample_c, ft.insulation, ft.sample_holder, ft.view_factors, int(t_rows.size)
     )
-    t_amb = np.asarray(model(t_tc, t_wall, dict(camera.response), t_room), dtype=np.float64)
+    response = dict(camera.response)
+    t_amb = np.asarray(model(t_tc, t_wall, response, t_room), dtype=np.float64)
+    sigma_surfaces: FloatArray | None = None
+    background_facts: dict[str, Any] = {"provider": "fraction_table"}
+    if cavity is not None:
+        t_amb, sigma_surfaces, background_facts = _camera_background(
+            run,
+            instruments,
+            cavity,
+            region,
+            model,
+            t_rows,
+            t_tc,
+            t_wall,
+            t_room,
+            s_tot,
+            rh,
+            inner,
+            mode,
+        )
+        notes.append(
+            "The background is the run's own camera bands, seen from the region around the "
+            f"tip, on {background_facts['rows_covered']} of {t_rows.size} rows (the fraction "
+            "table on the rest)."
+        )
 
     rows = SlugRows(
         t_s=t_rows.astype(np.float64) / NS,
@@ -539,7 +590,7 @@ def rows_from_bundle(
         t_amb_eff_k=t_amb,
         t_atm_k=np.asarray(t_room, dtype=np.float64),
         t_mirror_k=np.asarray(t_room, dtype=np.float64),
-        sigma_surfaces=None,
+        sigma_surfaces=sigma_surfaces,
         source=run.run_id,
         window=label,
         window_n=number,
@@ -581,7 +632,7 @@ def rows_from_bundle(
         "thermocouple_timing_mode": mode,
         "room_temperature": room_source,
         "humidity": rh_source,
-        "background": "fraction_table",
+        "background": background_facts,
         "instruments": instruments.to_dict(),
     }
     return BundleRows(
@@ -608,3 +659,129 @@ __all__ = [
     "tip_region_mask",
     "window_labels",
 ]
+
+
+SURFACES_SHIFT_K = 15.0
+"""The camera-read bands are moved this much low and high for the surfaces' term."""
+
+
+def _cavity(
+    run: Run,
+    instruments: Instruments,
+    source: FrameSource,
+    frames: NDArray[np.int64],
+    t_ns: NDArray[np.int64],
+    face: EllipseRoi,
+    threads: int,
+    say: Progress,
+    cancelled: Callable[[], bool] | None,
+) -> Any:
+    """The cavity bands stage on the slug's frames, with the recipe's defaults."""
+
+    _, facts = ir_mod.face_scale(run, instruments.rig.image_scale, back_layer=False)
+    depth = facts.get("face_depth_mm")
+    anchor = run.clock.started_utc_ns // 1000
+    duration = run.duration_ns or int(t_ns[-1])
+    span = (anchor, anchor + duration // 1000)
+    ts = np.asarray(t_ns, dtype=np.float64) / NS
+    cavity = run_cavity(
+        run,
+        resolve().ir.cavity,
+        instruments.rig,
+        instruments.digests().get("rig", {}).get("sha256", ""),
+        source,
+        frames,
+        ts,
+        span,
+        anchor,
+        face,
+        FaceFacts(None if depth is None else depth * 1e-3, facts),
+        {"run": run.identity.to_dict(), "camera": "slug", "frames_sha256": ""},
+        None,
+        threads=threads,
+        say=say,
+        cancelled=cancelled,
+        ties=Ties(
+            counts_per_k=counts_per_k(dict(instruments.camera.response), instruments.mirror.rho)
+        ),
+    )
+    if not cavity.ran or cavity.series is None:
+        raise CapaAnalyzeError(f"the slug's cavity bands could not be made: {cavity.why_not}")
+    if cavity.blocking:
+        raise CapaAnalyzeError(ir_mod.camera_bands_refusal(cavity))
+    return cavity
+
+
+def _camera_background(
+    run: Run,
+    instruments: Instruments,
+    cavity: Any,
+    region: TipRegion,
+    fallback: bg.FractionTableBackground,
+    t_rows: NDArray[np.int64],
+    t_tc: FloatArray,
+    t_wall: FloatArray,
+    t_room: FloatArray,
+    s_tot: FloatArray,
+    rh: float,
+    inner: Series,
+    mode: str | None,
+) -> tuple[FloatArray, FloatArray, dict[str, Any]]:
+    """Each row's background from the run's camera bands (the fraction table where
+    they do not cover it), the surfaces' term of the emissivity's 1 sigma, and the
+    facts."""
+
+    response = dict(instruments.camera.response)
+    room = float(np.median(t_room))
+    atmo = Atmosphere(room, room, rh)
+    to_k = ir_mod.radiosity_converter(instruments, atmo)
+    temps = temperature_table(cavity.series, "one_level", to_k, clean_sectors(cavity.setup))
+    weights, names, view = region_view(cavity, region.mask, region.mm_per_px)
+    t_cav = temps["time_s"].to_numpy().astype(np.float64)
+    wall = tcs.correct(
+        np.interp(t_cav * NS, inner.t_ns, tcs.to_kelvin(inner)),
+        "inner_wall",
+        mode,
+        instruments.thermocouples,
+    )
+    table = camera_band_table(
+        temps,
+        names,
+        weights,
+        "one_level",
+        wall,
+        room,
+        {"run": run.run_id, "source": "camera bands"},
+    )
+    rows_s = t_rows.astype(np.float64) / NS
+    provider = bg.BandTableBackground(table, rows_s, fallback)
+    t_amb = np.asarray(provider(t_tc, t_wall, response, room), dtype=np.float64)
+    rho = instruments.mirror.rho
+    distance = float(instruments.rig.optical_path.distance_m)
+    eps = []
+    for shift in (-SURFACES_SHIFT_K, SURFACES_SHIFT_K):
+        t_b = np.asarray(provider(t_tc, t_wall, response, room, d_band_k=shift), dtype=np.float64)
+        e, _ = em.per_sample(
+            s_tot,
+            response,
+            t_obj_k=t_tc,
+            t_amb_k=t_b,
+            t_atm_k=t_room,
+            t_mirr_k=t_room,
+            rho=rho,
+            rh_percent=rh,
+            distance_m=distance,
+        )
+        eps.append(np.asarray(e, dtype=np.float64))
+    sigma = np.where(provider.covered, 0.5 * np.abs(eps[1] - eps[0]), np.nan)
+    arrays = band_table_arrays(table)
+    facts = {
+        "provider": "camera_bands",
+        "band_table_sha256": array_digest(*(np.asarray(v) for v in arrays.values())),
+        "rows_covered": int(provider.covered.sum()),
+        "receiver": view,
+        "cavity": cavity.facts(),
+        "surfaces_sigma": f"half the spread of eps with the camera-read bands "
+        f"{SURFACES_SHIFT_K:g} K low and high",
+    }
+    return t_amb, sigma, facts

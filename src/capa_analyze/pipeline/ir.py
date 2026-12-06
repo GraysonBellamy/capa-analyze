@@ -107,7 +107,7 @@ from capa_analyze.pipeline.products import (
     array_digest,
     product_key,
 )
-from capa_analyze.pipeline.recipe import IrRecipe, Recipe, settle_background
+from capa_analyze.pipeline.recipe import BackgroundRecipe, IrRecipe, Recipe, settle_background
 from capa_analyze.pipeline.region_filter import effective_filter
 from capa_analyze.pipeline.sources import open_ir
 
@@ -631,7 +631,7 @@ def _run_with_source(
         raise
     except Exception as e:
         # The stage only reports unless the background uses its bands.
-        cavity = _cavity_failed(ir.radiometry.background.provider, "the cavity fit", e)
+        cavity = _cavity_failed(ir.radiometry.background, "the cavity fit", e)
     result.cavity = cavity
     result.qa.extend(cavity.qa)
     result.keys.update(cavity.keys)
@@ -1043,6 +1043,13 @@ class Retrieval:
             "instruments": self.instruments.digests(),
             "atmosphere": {"source": self.atmo_source, **dataclasses.asdict(self.atmo)},
             "wall_sha256": array_digest(self.wall.t_s, self.wall.inner_k),
+            **(
+                {"per_row_coverage": True}
+                if self.background.provider == "band_table"
+                and self.table is not None
+                and self.table.per_row
+                else {}
+            ),
             "timing_mode": self.wall.mode,
             "span_us": list(mass.span_us),
             "anchor_us": mass.anchor_us,
@@ -1093,11 +1100,12 @@ class Retrieval:
         return t.reshape(m, n)
 
 
-def _cavity_failed(provider: str, part: str, error: Exception) -> CavityResult:
+def _cavity_failed(background: BackgroundRecipe, part: str, error: Exception) -> CavityResult:
     """A failure inside the cavity bands stage: it stops processing when the background
-    is camera bands, and is a warning otherwise (the stage then only reports)."""
+    is camera bands named to stop on refusal, and is a warning otherwise (the stage
+    then only reports, and ``auto`` falls back to the fraction table)."""
     why = f"{part} failed ({type(error).__name__}: {error})"
-    if provider == "camera_bands":
+    if background.provider == "camera_bands" and background.refused == "stop":
         raise CapaAnalyzeError(
             f"The background is camera bands, but {why}. Choose another background for "
             "this run (ir.radiometry.background.provider), or fix what that names."
@@ -1239,7 +1247,7 @@ def retrieval(
             )
         except Exception as e:
             # As for the fit: a failure stops only a camera-band background.
-            failed = _cavity_failed(rad.background.provider, "the camera-band table", e)
+            failed = _cavity_failed(rad.background, "the camera-band table", e)
             qa.extend(failed.qa)
             cavity_table, camera_table, camera_facts = None, None, {}
 
@@ -1249,6 +1257,24 @@ def retrieval(
         refs = [] if inputs is None else [i.ref for i in inputs.list()]
         b = settle_background(recipe, refs).ir.radiometry.background
     table_facts: dict[str, Any] = {"provider": b.provider}
+    if b.provider == "camera_bands" and (camera_table is None or cavity is None or cavity.blocking):
+        if b.refused == "stop":
+            raise CapaAnalyzeError(camera_bands_refusal(cavity))
+        why, remedy = camera_bands_reason(cavity)
+        broke = cavity is not None and (
+            cavity.ran or any(q.severity == Severity.WARNING for q in cavity.qa)
+        )
+        qa.append(
+            _qa(
+                QaCode.CAMERA_BANDS_REFUSED,
+                Severity.WARNING if broke else Severity.INFO,
+                f"The camera bands cannot give this run's background ({why}), so the fraction "
+                "table does. To use camera bands, " + remedy + "; to keep the fraction table, "
+                'set ir.radiometry.background.provider = "fraction_table".',
+            )
+        )
+        table_facts.update({"provider": "fraction_table", "camera_bands_refused": why})
+        b = b.model_copy(update={"provider": "fraction_table"})
     table: bg.BandTable | None = None
     sigma_band = 0.0
     if b.provider == "band_table":
@@ -1288,8 +1314,7 @@ def retrieval(
                 )
             )
     elif b.provider == "camera_bands":
-        if camera_table is None or cavity is None or cavity.blocking:
-            raise CapaAnalyzeError(camera_bands_refusal(cavity))
+        assert camera_table is not None and cavity is not None
         table = camera_table
         sigma_band = b.sigma_band_k
         table_facts.update(
@@ -1361,27 +1386,38 @@ def radiosity_converter(instruments: Instruments, atmo: mc.Atmosphere) -> Callab
     return to_k
 
 
-def camera_bands_refusal(cavity: CavityResult | None) -> str:
-    """Why the camera-band background cannot be used for a run, with the remedy."""
-    other = "Choose another background for this run (ir.radiometry.background.provider), or "
+def camera_bands_reason(cavity: CavityResult | None) -> tuple[str, str]:
+    """Why a run's camera bands cannot be used, and what would let them be."""
     if cavity is None or not cavity.ran:
         why = (cavity.why_not if cavity is not None else None) or "The cavity stage did not run."
-        return f"The background is camera bands, but: {why} " + other + "fix what that names."
+        return f"the cavity stage did not run: {why.rstrip('.')}", "fix what that names"
+    if not cavity.blocking:
+        return (
+            "its camera-band table could not be made (see the cavity stage's warning)",
+            "fix what that names",
+        )
     failed = cavity.blocking[0]
     if failed.name == "holder_edge":
         h = cavity.holder
         return (
-            f"The background is camera bands, but the holder edge reads {h['radius_px']:.2f} px "
-            f"against the rig entry's {h['expected_px']:.2f} ± {failed.limit:.2f}, further off "
-            "than the camera's small moves between sessions: the run was probably on another "
-            "setup. Re-measure the camera facts on a target run, or choose another background "
-            "for this run (ir.radiometry.background.provider)."
+            f"the holder edge reads {h['radius_px']:.2f} px against the rig entry's "
+            f"{h['expected_px']:.2f} ± {failed.limit:.2f}, further off than the camera's small "
+            "moves between sessions: the run was probably on another setup",
+            "re-measure the camera facts on a target run",
         )
     return (
-        "The background is camera bands, but the cavity fit did not run to its end (the "
-        f"residual's minimum is {failed.value:.3f} px from the fitted opening). "
-        + other
-        + "fit another stretch (ir.cavity.fit_window)."
+        "the cavity fit did not run to its end (the residual's minimum is "
+        f"{failed.value:.3f} px from the fitted opening)",
+        "fit another stretch (ir.cavity.fit_window)",
+    )
+
+
+def camera_bands_refusal(cavity: CavityResult | None) -> str:
+    """Why the camera-band background cannot be used for a run, with the remedy."""
+    why, remedy = camera_bands_reason(cavity)
+    return (
+        f"The background is camera bands, but {why}. Choose another background for this run "
+        f"(ir.radiometry.background.provider), or {remedy}."
     )
 
 

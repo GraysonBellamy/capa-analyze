@@ -178,15 +178,16 @@ def test_band_table_background(disc: Path, tmp_path: Path) -> None:
     facts = revision.json("provenance.json")["inputs"]["ir"]["background"]
     assert facts["table"] == stored.ref
 
-    # The default background takes the run's band table when it has one.
+    # The default background is the run's camera bands, an imported table only when
+    # named; a run without a cavity in its image falls back to the fraction table.
     auto = resolve(run_settings={"ir.uncertainty.method": "none"})
     assert auto.ir.radiometry.background.provider == "auto"
     with_table, _ = _process(disc, tmp_path / "b", auto, inputs=inputs)
     written = Recipe.from_toml(with_table.text("recipe.resolved.toml")).ir.radiometry.background
-    assert (written.provider, written.table) == ("band_table", stored.ref)
-    without, _ = _process(disc, tmp_path / "c", auto)
-    written = Recipe.from_toml(without.text("recipe.resolved.toml")).ir.radiometry.background
-    assert written.provider == "fraction_table"
+    assert (written.provider, written.refused) == ("camera_bands", "fraction_table")
+    facts = with_table.json("provenance.json")["inputs"]["ir"]["background"]
+    assert facts["provider"] == "fraction_table" and "camera_bands_refused" in facts
+    assert _codes(with_table)["CAMERA_BANDS_REFUSED"] == "info"
 
 
 def test_range_mismatch_gives_no_temperature(bundle_factory: BundleFactory, tmp_path: Path) -> None:

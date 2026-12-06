@@ -112,6 +112,15 @@ class Revision:
         """A JSON file of the revision."""
         return json.loads((self.path / name).read_text(encoding="utf-8"))
 
+    @property
+    def background(self) -> dict[str, Any]:
+        """The reflected background actually used, from the run's processing record."""
+        if "provenance.json" not in self.manifest.get("files", {}):
+            return {}
+        return dict(
+            self.json("provenance.json").get("inputs", {}).get("ir", {}).get("background", {})
+        )
+
     def text(self, name: str) -> str:
         """A text file of the revision."""
         return (self.path / name).read_text(encoding="utf-8")

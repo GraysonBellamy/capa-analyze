@@ -327,3 +327,22 @@ def test_a_sloped_synthetic_wall_keeps_its_top_above_its_bottom(tmp_path: Path) 
     bore_top = float(np.median(table.t_band_k[hot, table.band_names.index("bore_0")]))
     bore_bot = float(np.median(table.t_band_k[hot, table.band_names.index("bore_19")]))
     assert bore_top > bore_bot + 80.0
+
+
+def test_a_failed_gate_stops_named_camera_bands_and_the_default_falls_back(tmp_path: Path) -> None:
+    from capa_analyze.testing import BundleSpec, make_bundle
+
+    # A camera 2 % nearer than the rig entry: its holder edge reads 1.9 px out, more than
+    # the camera's small moves between sessions, so the gate refuses the camera bands.
+    scene = CavityScene(image_scale=1.02)
+    path = make_bundle(tmp_path / "run", BundleSpec(**{**CAVITY, "cavity": scene}))
+    named = resolve().with_settings({**FAST, "ir.radiometry.background.provider": "camera_bands"})
+    with pytest.raises(CapaAnalyzeError, match="another setup"):
+        _process(path, tmp_path / "named", named)
+    revision, _ = _process(path, tmp_path / "auto", resolve().with_settings(FAST))
+    codes = _codes(revision)
+    assert codes["CAVITY_HOLDER_EDGE"] == "warning"
+    assert codes["CAMERA_BANDS_REFUSED"] == "warning"
+    facts = revision.json("provenance.json")["inputs"]["ir"]["background"]
+    assert facts["provider"] == "fraction_table" and "holder edge" in facts["camera_bands_refused"]
+    assert "fraction table (camera bands not used" in cavity_report(revision).background_in_use

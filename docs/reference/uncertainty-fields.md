@@ -65,7 +65,7 @@ posterior percentiles.
 | `tc_sigma_naive_k` | K | What independent quadrature of the published σ_ε with the other terms would claim. For comparison only; never for fitting. |
 | `tc_sigma_camera_k` | K | The camera-state term: half the temperature change for a ±2 % scale on the emissivity transfer. |
 | `tc_beyond_eps_lookup` | 0 or 1 | 1 where the temperature is outside the emissivity lookup's range (the end value was used; σ not inflated). |
-| `tc_ambient_unmeasured` | 0 or 1 | 1 where the reflected background came from the fraction table (no band table, or outside its coverage; for the camera bands, outside their covered rows). |
+| `tc_ambient_unmeasured` | 0 or 1 | 1 where the reflected background came from the fraction table (no band table, camera bands refused, or outside their coverage; for the camera bands, outside their covered rows). |
 | `tc_back_1_spread_k` | K | Standard deviation of the region's pixel temperatures (`ddof = 0`): how uneven the foil is, not how well its mean is known (that is `tc_sigma_spatial_k`). NaN with `temperature_of_mean_signal`. |
 
 With the default output grid (`interpolate_samples`) every column is evaluated

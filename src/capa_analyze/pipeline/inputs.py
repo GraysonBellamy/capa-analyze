@@ -89,6 +89,8 @@ def read_band_table(path: Path) -> BandTable:
             problems.append(f"{key} has shape {np.asarray(arrays[key]).shape}, not ({t.size},)")
     if t.size and np.any(np.diff(t) <= 0):
         problems.append("t is not increasing")
+    if "per_row" in arrays and (arrays["per_row"].shape != () or arrays["per_row"].dtype != bool):
+        problems.append("per_row must be a single boolean coverage flag")
     if not w.sum() > 0:
         problems.append("the view factors do not sum to a positive number")
     if problems:
@@ -109,6 +111,7 @@ def read_band_table(path: Path) -> BandTable:
         t_wall_nominal_k=np.asarray(arrays["T_wall_nominal"], dtype=float),
         covered=np.asarray(arrays["covered"], dtype=bool),
         meta=meta,
+        per_row=bool(arrays.get("per_row", meta.get("source") == "camera bands")),
     )
 
 
@@ -125,6 +128,7 @@ def band_table_arrays(table: BandTable) -> dict[str, np.ndarray[Any, Any]]:
         "aperture_mask": np.array([n == "aperture" for n in table.band_names]),
         "T_wall_nominal": np.asarray(table.t_wall_nominal_k, dtype=float),
         "covered": np.asarray(table.covered, dtype=bool),
+        "per_row": np.array(table.per_row),
         "meta": np.array(json.dumps(dict(table.meta), default=str)),
     }
 

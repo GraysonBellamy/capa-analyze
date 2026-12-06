@@ -9,11 +9,12 @@ camera. A band table holds that background as measured for one run.
 
 ## Do you need one?
 
-Not to get a result. A run processed without a band table takes its
-background from the fraction table, a fixed rule, and shows the finding
-[`BACKGROUND_UNMEASURED`](qa-codes.md#background_unmeasured). With the run's
-band table, the background is the one measured in that run, as the lab's
-standard results use.
+No. By default a run's background comes from its own **camera bands**, the
+band table capa-analyze makes from the run's IR frames. A run whose camera bands
+cannot be used takes its background from the fraction table, a fixed rule, and
+shows the findings [`CAMERA_BANDS_REFUSED`](qa-codes.md#camera_bands_refused)
+and [`BACKGROUND_UNMEASURED`](qa-codes.md#background_unmeasured). An imported
+table is used only when you name it.
 
 A table comes from one of two places. The **imported** kind is made outside
 capa-analyze, by the lab's cavity model (the script
@@ -21,12 +22,11 @@ capa-analyze, by the lab's cavity model (the script
 table per run. The **camera bands** are made by capa-analyze itself, from the
 run's own IR frames: the [cavity bands](cavity-bands.md) stage reads each
 surface of the cavity under the face through the run, and every revision it
-ran in holds the run's table (`band_table_camera.npz`). The camera bands are
-used only when named: `ir.radiometry.background.provider = "camera_bands"`.
-Imported tables: Ask whoever looks after CAPA Analyzer in the lab for your
-runs' tables, import them as below, and process the runs again. capa-analyze
-uses a table as it is for the frames it covers; the fraction table serves the
-rest.
+ran in holds the run's table (`band_table_camera.npz`). The camera bands are the
+default (`ir.radiometry.background.provider = "auto"`). An imported table is
+used only when named: `ir.radiometry.background.provider = "band_table"`
+(the run's only imported table, or the one `table` names). capa-analyze uses a
+table as it is for the frames it covers; the fraction table serves the rest.
 
 ## Importing
 
@@ -44,10 +44,11 @@ A table is matched to the run it names (`meta.run`), else to its file name.
 Files in the folder that are not band tables, and tables for runs the project
 does not have, are listed and left out; subfolders are not searched.
 
-A run with an imported band table is processed with it: the default background
-(`ir.radiometry.background.provider = "auto"`) is the run's latest
-imported table, else the fraction table. Importing a table so makes the run's
-result out of date until it is processed again.
+A run with an imported band table is processed with it only when the recipe
+names it (`ir.radiometry.background.provider = "band_table"`); the default is
+the run's camera bands. Projects processed when the default was the imported
+table show their results as out of date until processed again, and then move
+to camera bands; to keep the imported table, name it for the run or the project.
 
 The file is stored by its SHA-256 under `inputs/<run_id>/band_table/` with a
 record of who imported it, when and from where. A table whose `meta.run`
@@ -93,3 +94,8 @@ last use the fraction table and are marked ambient unmeasured
 
 The view factors were traced for the detected region. A run processed with a
 drawn region is warned (`BACKGROUND_RECEIVER_DIFFERS`).
+
+Camera exports store the scalar boolean `per_row`. A true value means each frame
+takes its nearest row’s coverage. Earlier camera exports identify this convention
+with `source = "camera bands"` in their metadata. Legacy research tables use the
+span of their covered rows.

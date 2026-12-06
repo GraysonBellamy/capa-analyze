@@ -76,7 +76,7 @@ def test_rows_carry_their_windows_and_the_room(found: slug_bundle.BundleRows) ->
     # At 8 Hz and 2 Hz samples, a row averages about four frames.
     hold = rows.window == "hold"
     assert np.median(found.row_frames[hold]) == 4
-    assert found.facts["background"] == "fraction_table"
+    assert found.facts["background"] == {"provider": "fraction_table"}
 
 
 def test_the_holds_give_back_the_paint_emissivity(found: slug_bundle.BundleRows) -> None:

@@ -280,7 +280,7 @@ class MainWindow(QMainWindow):
         file_menu.addAction(self.add_runs_action)
         self.band_tables_action = QAction("Import &band tables…", self)
         self.band_tables_action.setToolTip(
-            "Import the cavity model's band tables from a folder; each becomes its run's background"
+            "Import the cavity model's band tables from a folder, for runs whose recipe names them"
         )
         self.band_tables_action.triggered.connect(self.import_band_tables)
         file_menu.addAction(self.band_tables_action)
@@ -738,8 +738,8 @@ class MainWindow(QMainWindow):
         self.model.resultChanged.emit()
         n = len(stored)
         self.say(
-            f"Imported {n} band table{'s' if n != 1 else ''}; "
-            f"{'their runs are' if n != 1 else 'its run is'} out of date until processed again.",
+            f"Imported {n} band table{'s' if n != 1 else ''}; a run uses its table when its "
+            'recipe names it (ir.radiometry.background.provider = "band_table").',
             15000,
         )
 

@@ -114,13 +114,18 @@ class BackgroundRecipe(_Part):
     """The reflected background (``methods.radiometry.background``).
 
     Attributes:
-        provider: ``auto`` (the run's imported band table when it has one, else
-            the fraction table; the default), ``band_table`` (an imported
-            per-run table, production), ``camera_bands`` (the run's own band
-            table from its cavity bands, ``ir.cavity``), ``fraction_table``,
-            ``channel`` (the inner wall) or ``constant``.
+        provider: ``auto`` (the default: the run's camera bands, and the
+            fraction table where they cannot be used), ``camera_bands`` (the
+            run's own band table from its cavity bands, ``ir.cavity``),
+            ``band_table`` (an imported per-run table, used only when named),
+            ``fraction_table``, ``channel`` (the inner wall) or ``constant``.
         table: ``sha256:<digest>`` of the imported band table, or None for the
             run's only imported table.
+        refused: What a run gets when its camera bands cannot be used (the
+            cavity stage did not run, or its holder edge or fit checks refuse
+            them): ``stop`` (processing stops and says why; the default when
+            camera bands are named) or ``fraction_table`` (the fraction table,
+            with a warning; what ``auto`` settles to).
         outside_coverage: Background of frames the band table does not cover.
         constant_k: Temperature for ``constant``, K.
         sigma_band_k: 1 sigma common offset of the camera-read bands, K.
@@ -130,6 +135,7 @@ class BackgroundRecipe(_Part):
         "auto", "band_table", "camera_bands", "fraction_table", "channel", "constant"
     ] = "auto"
     table: str | None = None
+    refused: Literal["stop", "fraction_table"] = "stop"
     outside_coverage: Literal["fraction_table"] = "fraction_table"
     constant_k: float | None = None
     sigma_band_k: float = 15.0
@@ -729,9 +735,10 @@ def resolve(
 def settle_background(recipe: Recipe, band_tables: Sequence[str]) -> Recipe:
     """The recipe with an ``auto`` background made definite for one run.
 
-    ``auto`` becomes the run's latest imported band table (named by its
-    ``sha256:`` reference, so importing another table changes the recipe) when
-    it has any, else the fraction table. Any other provider is left as it is.
+    ``auto`` becomes the run's camera bands, with the fraction table for a run
+    whose camera bands cannot be used (``refused = "fraction_table"``). An
+    imported band table is used only when named (``band_table``). Any other
+    provider is left as it is.
 
     Args:
         recipe: The recipe.
@@ -740,10 +747,10 @@ def settle_background(recipe: Recipe, band_tables: Sequence[str]) -> Recipe:
     background = recipe.ir.radiometry.background
     if background.provider != "auto":
         return recipe
-    if band_tables:
-        settled = background.model_copy(update={"provider": "band_table", "table": band_tables[-1]})
-    else:
-        settled = background.model_copy(update={"provider": "fraction_table", "table": None})
+    del band_tables  # imported tables are used only when named
+    settled = background.model_copy(
+        update={"provider": "camera_bands", "table": None, "refused": "fraction_table"}
+    )
     radiometry = recipe.ir.radiometry.model_copy(update={"background": settled})
     return recipe.model_copy(update={"ir": recipe.ir.model_copy(update={"radiometry": radiometry})})
 

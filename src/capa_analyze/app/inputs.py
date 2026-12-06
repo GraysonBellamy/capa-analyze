@@ -1,8 +1,8 @@
 """Imported inputs and the instrument registry, for the command line, GUI and API.
 
 A run's band table (the research repo's cavity model writes one ``.npz`` per
-run) is imported into the project; the run's latest imported table is the
-background it is processed with. :func:`find_band_tables` matches
+run) is imported into the project, and a run uses it when its recipe names
+it (``ir.radiometry.background.provider = "band_table"``). :func:`find_band_tables` matches
 the tables in a folder to the project's runs, by the run each table names, and
 says what importing each would do; :func:`import_band_tables` imports the ones
 chosen.
@@ -126,7 +126,7 @@ def find_band_tables(project: Project, folder: Path) -> list[FoundTable]:
 def import_band_tables(
     project: Project, chosen: Iterable[FoundTable], *, reason: str = "", by: str | None = None
 ) -> list[StoredInput]:
-    """Import the chosen tables; each becomes its run's table, so its result goes out of date.
+    """Import the chosen tables, each for the run it names.
 
     Raises:
         CapaAnalyzeError: A chosen table cannot be imported.

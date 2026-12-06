@@ -183,16 +183,24 @@ def test_the_background_is_settled_per_run() -> None:
     r = resolve()
     assert r.mass.smooth.noise == "psd_band"
     without = settle_background(r, [])
-    assert without.ir.radiometry.background.provider == "fraction_table"
-    assert without.ir.radiometry.background.table is None
+    settled = without.ir.radiometry.background
+    assert (settled.provider, settled.refused, settled.table) == (
+        "camera_bands",
+        "fraction_table",
+        None,
+    )
+    # Imported tables are used only when named: importing one does not change the recipe.
     tables = ["sha256:" + "a" * 64, "sha256:" + "b" * 64]
-    latest = settle_background(r, tables).ir.radiometry.background
-    assert (latest.provider, latest.table) == ("band_table", tables[-1])
-    assert settle_background(r, tables[:1]).digest() != settle_background(r, tables).digest()
-    chosen = r.with_settings({"ir.radiometry.background.provider": "fraction_table"})
-    assert settle_background(chosen, tables) == chosen  # a provider set by hand stays
-    # Every other IR setting is the same whichever background a run gets.
-    assert without.ir.frames == settle_background(r, tables).ir.frames
+    assert settle_background(r, tables) == without
+    for provider in ("fraction_table", "band_table", "camera_bands"):
+        chosen = r.with_settings({"ir.radiometry.background.provider": provider})
+        assert settle_background(chosen, tables) == chosen  # a provider set by hand stays
+    assert (
+        r.with_settings(
+            {"ir.radiometry.background.provider": "camera_bands"}
+        ).ir.radiometry.background.refused
+        == "stop"
+    )
 
 
 def test_ir_settings_by_dotted_path() -> None:

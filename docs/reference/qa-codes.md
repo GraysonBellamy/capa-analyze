@@ -396,6 +396,14 @@ The band table's view factors were traced for another region than the one used (
 
 **What to do:** Regenerate the band table for this region, or use the detected region.
 
+### CAMERA_BANDS_REFUSED {#camera_bands_refused}
+
+**Severity:** warning, or info for a run the cavity stage does not apply to · **Step:** ir
+
+The default background is the run's camera bands, and they could not be used: the cavity stage did not run, failed, or refused them (a holder edge further off than the camera's small moves, a fit that did not run to its end). The fraction table gives the background instead, as without camera bands; its temperatures differ from the camera bands' by a kelvin or two, so a series of runs may now mix the two. The message says why.
+
+**What to do:** Follow the message to make the camera bands usable, or set `ir.radiometry.background.provider = "fraction_table"` for the run to keep the fraction table without the finding.
+
 ### CAVITY_SKIPPED {#cavity_skipped}
 
 **Severity:** info, or warning for a failure · **Step:** ir

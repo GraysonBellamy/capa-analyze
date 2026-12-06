@@ -94,7 +94,9 @@ class CompareModel(QObject):
             key: product[col].to_numpy().astype(float) * scale
             for key, _, col, _, scale in QUANTITIES
         }
-        return Curve(run_id, product["time_s"].to_numpy(), values)
+        provider = result.revision.background.get("provider")
+        label = f"{run_id} ({provider.replace('_', ' ')})" if provider else run_id
+        return Curve(label, product["time_s"].to_numpy(), values)
 
     def group_curve(self, group_id: str) -> Curve | None:
         """A group's accepted mean with its band (``replicates.band`` standard errors)."""

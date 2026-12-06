@@ -51,6 +51,9 @@ def test_averaged_csv_starts_with_its_old_columns(
     prov = json.loads(files[1].read_text())
     assert prov["revision"] == revision.rev_id and prov["group"] == GROUP
     assert [m["run_id"] for m in prov["members"]] == [m.run.run_id for m in members]
+    assert [m["background_provider"] for m in prov["members"]] == [
+        member.background.get("provider") for member in members
+    ]
 
 
 def test_group_workbook(group: tuple[Project, Revision, list[Revision]], tmp_path: Path) -> None:

@@ -230,7 +230,8 @@ would give it is left out, as the Monte Carlo's re-extraction does.
 | Entry | Runs | From |
 |---|---|---|
 | `emissivity/paint_mdh5` | before 2026-11-09 | MDH_5 (2026-08-19): every valid row, the cavity-field background |
-| `emissivity/paint_slug_r1_bands` | from 2026-11-09 | SLUG_r1 (2026-11-27): the holds and approaches, the thermocouple's 1.6 s lag taken off, 7380-7905 s left out; the cavity-field background from the run's own bands |
+| `emissivity/paint_slug_r1_camera` | from 2026-11-09 | SLUG_r1 (2026-11-27): the holds and approaches, the thermocouple's 1.6 s lag taken off, 7380-7905 s left out; the background from the run's own camera bands |
+| `emissivity/paint_slug_r1_bands` | only when pinned | the same rows with the research cavity field's background from the run's bands |
 | `emissivity/paint_slug_r1` | only when pinned | the same rows with the fraction-table background |
 
 All were extracted with `E40_49033158/2026-10_blackbody` and
@@ -241,21 +242,26 @@ lower (about 1 K at 200 to 400 °C), inside the 2 % emissivity term of the
 uncertainty.
 
 The holder bore and underside were painted for SLUG_r1, the insulation not,
-which the fraction table does not allow for. `paint_slug_r1_bands` therefore
-takes its background from a [band table](band-table.md) of the
-research cavity field, built from the run's IR frames and seen from the
-region around the thermocouple. Its 1 sigma has the cavity surfaces' term, as
-MDH_5's does: half the spread of ε with the camera bands 15 K low and high.
-The entry's `[source]` holds the band table's SHA-256.
-
-`--from-bundle` uses the fraction table. It wrote `paint_slug_r1`, whose rows
-gave `paint_slug_r1_bands` once their background was replaced:
+which the fraction table does not allow for. `paint_slug_r1_camera` therefore
+takes its background from the run's own [camera bands](cavity-bands.md): the
+cavity bands stage run on the slug's frames, its band table seen from the
+region around the thermocouple, the fraction table on the rows it does not
+cover (127 of 34,028; such rows leave the table). Its 1 sigma has the cavity
+surfaces' term, as MDH_5's does: half the spread of ε with the camera-read
+bands 15 K low and high. The entry's `[source]` holds the band table's SHA-256.
+It was written with:
 
 ```sh
 capa-analyze calibrate emissivity --from-bundle runs/slug_holds/2026-11-27_213632_SLUG_r1 \
-    --windows hold,approach --tc-lag 1.6 --exclude 7380-7905 \
-    --registry <copy of the snapshot> --write --applies-from 2026-11-09 --id emissivity/paint_slug_r1
+    --windows hold,approach --tc-lag 1.6 --exclude 7380-7905 --background camera_bands \
+    --registry <copy of the snapshot> --write --applies-from 2026-11-09 --id emissivity/paint_slug_r1_camera
 ```
 
-Runs from 2026-11-09 that were processed with `paint_mdh5` or `paint_slug_r1`
-get new product keys and new temperatures when they are processed again.
+Its background is 0.2 to 2.3 K warmer at the holds (104 to 504 °C) than
+`paint_slug_r1_bands`'s, which took the research cavity field from the run's
+bands, so its curve is 0.0002 to 0.0003 lower; against the fraction table
+(`--background fraction_table`, the default, which wrote `paint_slug_r1`) it is
+0.0013 (504 °C) to 0.0049 (104 °C) lower.
+
+Runs from 2026-11-09 that were processed with another curve get new product
+keys and new temperatures when they are processed again.

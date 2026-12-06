@@ -1,0 +1,24 @@
+# Paint emissivity extraction. Written by capa-analyze calibrate emissivity.
+
+id = "emissivity/paint_slug_r1_camera"
+kind = "emissivity"
+measured_on = "2026-11-27"
+applies_from = "2026-11-09"
+description = "Paint emissivity extracted with E40_49033158/2026-10_blackbody and mirror/2026-10-12 (rho 0.9783) from 2026-11-27_213632_SLUG_r1, the hold, approach windows, the slug thermocouple's 1.6 s lag taken off, rows in 7380-7905 s left out, the reflected background from the run's own camera bands; 21867 valid rows. Written by capa-analyze 0.0.1.dev133."
+table = "paint_slug_r1_camera.csv"
+calibration = "E40_49033158/2026-10_blackbody"
+rho = 0.9783
+rh_percent = 24.883275656547767
+distance_m = 0.3
+rows = 21867
+
+[source]
+bundle = "2026-11-27_213632_SLUG_r1"
+seal_digest = "80d0186ffed0a411dc2b0fba9e662595fff10f2ae84d6f804425e4591058cdf8"
+windows = "hold,approach"
+region = "5.0 mm around the thermocouple tip at (149.86, 129.75) px, 254 px"
+thermocouple_lag_s = "1.6"
+excluded_s = "7380-7905"
+background = "the run's own camera bands (the cavity bands stage on its IR frames, opening 66.840 px, image scale 1.00053), seen from the region, on 33901 rows; the fraction table on the rest"
+band_table_sha256 = "ad255b6ea0c270f7c0a1f2a8e283afb72d59cc7474ce118b9f3f8829f8a4b71f"
+surfaces_sigma = "half the spread of eps with the camera-read bands 15 K low and high"

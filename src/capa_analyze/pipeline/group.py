@@ -135,6 +135,7 @@ def member_record(rev: Revision) -> dict[str, Any]:
     return {
         "run_id": rev.run.run_id,
         "seal_digest": rev.run.seal_digest,
+        "background_provider": rev.background.get("provider"),
         "rev_id": rev.rev_id,
         "product_sha256": rev.manifest["files"][PRODUCT_1S]["sha256"],
     }
