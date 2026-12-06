@@ -27,6 +27,7 @@ from capa_analyze.pipeline.process import (
     CAVITY_FIT_FILE,
     CAVITY_JSON,
     PRODUCT_CAVITY,
+    PRODUCT_TSURR,
 )
 from capa_analyze.pipeline.revision import Revision
 
@@ -75,6 +76,7 @@ class CavityReport:
         series: ``product_cavity.parquet``, or None.
         has_images: Whether the revision holds the fit's images.
         has_band_table: Whether it holds the camera-band table.
+        tsurr: ``product_tsurr.parquet`` (the back boundary's T_surr, coupon runs), or None.
     """
 
     run_id: str
@@ -86,6 +88,7 @@ class CavityReport:
     has_images: bool
     has_band_table: bool
     _revision: Revision = field(repr=False, compare=False)
+    tsurr: pl.DataFrame | None = None
 
     @property
     def geometry(self) -> dict[str, Any]:
@@ -235,6 +238,7 @@ def cavity_report(revision: Revision) -> CavityReport:
         series=series,
         has_images=CAVITY_FIT_FILE in files,
         has_band_table=CAMERA_BAND_TABLE in files,
+        tsurr=revision.table(PRODUCT_TSURR) if PRODUCT_TSURR in files else None,
         _revision=revision,
     )
 

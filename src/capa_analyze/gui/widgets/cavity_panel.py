@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QSplitter,
     QTableWidget,
@@ -74,11 +73,13 @@ class CavityPanel(QWidget):
         self.bands.getPlotItem().addLegend(offset=(5, 5), labelTextSize="8pt")
         self.scan = pg.PlotWidget()
         style_plot(self.scan.getPlotItem(), "Residual rms (counts)", "Opening's radius r0 (px)")
+        self.tsurr = pg.PlotWidget()
+        style_plot(self.tsurr.getPlotItem(), "T_surr (K)", "Exposure time (s)")
+        self.tsurr.getPlotItem().addLegend(offset=(5, 5), labelTextSize="8pt")
         self.checks = QTableWidget(0, 4)
         self.checks.setHorizontalHeaderLabels(["Check", "Value", "Limit", "Outcome"])
         self.checks.verticalHeader().setVisible(False)
         self.checks.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.checks.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         self._circles: list[pg.PlotCurveItem] = []
 
         top = QWidget()
@@ -92,9 +93,11 @@ class CavityPanel(QWidget):
         top_layout.addWidget(self.summary)
         lower = QSplitter(Qt.Orientation.Horizontal)
         lower.addWidget(self.scan)
+        lower.addWidget(self.tsurr)
         lower.addWidget(self.checks)
         lower.setStretchFactor(0, 1)
-        lower.setStretchFactor(1, 2)
+        lower.setStretchFactor(1, 1)
+        lower.setStretchFactor(2, 2)
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(top)
         split.addWidget(self.bands)
@@ -124,6 +127,7 @@ class CavityPanel(QWidget):
         self._draw_image()
         self._draw_bands()
         self._draw_scan()
+        self._draw_tsurr()
         self._fill_checks()
 
     def _draw_image(self) -> None:
@@ -191,6 +195,35 @@ class CavityPanel(QWidget):
                 name=label,
             )
 
+    def _draw_tsurr(self) -> None:
+        """The back boundary's T_surr with its provisional range (coupon runs)."""
+        plot = self.tsurr.getPlotItem()
+        plot.clear()
+        data = self.model.tsurr()
+        self.tsurr.setVisible(data is not None)
+        if data is None:
+            return
+        plot.setLabel("left", f"T_surr ({TEMPERATURE.symbol})")
+        t = data["time_s"]
+        low = pg.PlotDataItem(t, TEMPERATURE.show(data["low"]), connect="finite")
+        high = pg.PlotDataItem(t, TEMPERATURE.show(data["high"]), connect="finite")
+        band = pg.FillBetweenItem(low, high, brush=pg.mkBrush(colours.series(colours.BLUE) + "40"))
+        plot.addItem(band)
+        plot.plot(
+            t,
+            TEMPERATURE.show(data["t_surr"]),
+            pen=pg.mkPen(colours.series(colours.BLUE), width=2),
+            connect="finite",
+            name="T_surr, the back face's region (range provisional)",
+        )
+        plot.plot(
+            t,
+            TEMPERATURE.show(data["bore_disc"]),
+            pen=pg.mkPen(colours.series(colours.GREEN), width=1.5, style=Qt.PenStyle.DashLine),
+            connect="finite",
+            name="T_surr, the whole bore disc",
+        )
+
     def _draw_scan(self) -> None:
         plot = self.scan.getPlotItem()
         plot.clear()
@@ -230,7 +263,6 @@ class CavityPanel(QWidget):
                     item.setForeground(pg.mkColor(colours.series(colours.RED)))
                 self.checks.setItem(i, j, item)
         self.checks.resizeColumnsToContents()
-        self.checks.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
 
 
 __all__ = ["CavityPanel"]

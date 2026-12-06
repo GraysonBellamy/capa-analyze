@@ -7,8 +7,8 @@ An export is three choices:
 - **formats** of the data: ``excel`` (one workbook, a sheet per table), ``csv``
   and ``parquet`` (a file per table). Every format holds the same columns.
 - **also**: items with their own formats. A run has ``plots`` (PDF, PNG),
-  ``report`` (HTML, PDF), ``ir_maps`` (PNG, CSV), ``video`` (MP4) and
-  ``band_table`` (NPZ); a group has ``plots`` and ``report``.
+  ``report`` (HTML, PDF), ``ir_maps`` (PNG, CSV), ``video`` (MP4),
+  ``band_table`` (NPZ) and ``tsurr`` (CSV); a group has ``plots`` and ``report``.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ DATA = {"run": ("results", "balance", "ir_frames", "cavity_bands"), "group": ("a
 """Data tables of a run and of a group, in the order they are offered."""
 
 ALSO = {
-    "run": ("plots", "report", "ir_maps", "video", "band_table"),
+    "run": ("plots", "report", "ir_maps", "video", "band_table", "tsurr"),
     "group": ("plots", "report"),
 }
 """Other items of a run and of a group, in the order they are offered."""

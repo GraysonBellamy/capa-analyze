@@ -22,6 +22,7 @@ from capa_analyze.export.group import file_stem
 from capa_analyze.export.items import ALSO, DATA, NEEDS_BUNDLE
 from capa_analyze.export.plan import PlannedFile, plan_group, plan_run
 from capa_analyze.export.tables import GROUP_TABLES, RUN_TABLES, has
+from capa_analyze.export.tsurr import has_tsurr
 from capa_analyze.pipeline.revision import Revision
 from capa_analyze.project import Project
 
@@ -66,6 +67,8 @@ def available(project: Project, target: Target) -> set[str]:
         out.add("ir_maps")
     if has_band_table(rev):
         out.add("band_table")
+    if has_tsurr(rev):
+        out.add("tsurr")
     return out
 
 

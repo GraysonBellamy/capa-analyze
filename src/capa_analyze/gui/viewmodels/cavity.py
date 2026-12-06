@@ -170,6 +170,21 @@ class CavityModel(QObject):
                 )
         return out
 
+    def tsurr(self) -> dict[str, NDArray[np.float64]] | None:
+        """The back boundary's T_surr through the run (coupon runs): ``time_s``, the
+        nominal, its provisional ``low`` and ``high``, and the whole ``bore_disc``'s, K."""
+        report = self.report
+        if report is None or report.tsurr is None:
+            return None
+        t = report.tsurr
+        return {
+            "time_s": t["time_s"].to_numpy().astype(float),
+            "t_surr": t["t_surr_k"].to_numpy().astype(float),
+            "low": t["t_surr_low_k"].to_numpy().astype(float),
+            "high": t["t_surr_high_k"].to_numpy().astype(float),
+            "bore_disc": t["t_surr_bore_disc_k"].to_numpy().astype(float),
+        }
+
     def r0_scan(self) -> tuple[NDArray[np.float64], NDArray[np.float64], float, float] | None:
         """The residual against the opening's radius: radii, rms, the fitted radius
         and the scan's minimum."""

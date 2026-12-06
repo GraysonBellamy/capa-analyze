@@ -21,6 +21,8 @@ from capa_analyze.export.group import file_stem
 from capa_analyze.export.ir_maps import default_times
 from capa_analyze.export.items import check, data_file, workbook_file
 from capa_analyze.export.tables import AVERAGE, RUN_TABLES, Table, columns_of, has, missing
+from capa_analyze.export.tsurr import MISSING as TSURR_MISSING
+from capa_analyze.export.tsurr import has_tsurr, tsurr_file
 from capa_analyze.pipeline.process import SUMMARY
 from capa_analyze.pipeline.revision import Revision
 
@@ -152,6 +154,12 @@ def plan_run(
             if not has_band_table(revision):
                 raise CapaAnalyzeError(BAND_TABLE_MISSING)
             out += _with_sidecar(item, band_table_file(run_id), note="the run's camera-band table")
+        elif item == "tsurr":
+            if not has_tsurr(revision):
+                raise CapaAnalyzeError(TSURR_MISSING)
+            out += _with_sidecar(
+                item, tsurr_file(run_id), note="the back boundary's surroundings temperature"
+            )
         elif item == "ir_maps":
             summary = revision.json(SUMMARY) if SUMMARY in files else {}
             for label, at in default_times(summary):

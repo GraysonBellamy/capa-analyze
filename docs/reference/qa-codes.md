@@ -428,6 +428,22 @@ The holder's outer edge sits farther from the radius the registry predicts (95.6
 
 **What to do:** Re-measure the camera facts on a target run, or choose another background for this run.
 
+### CAVITY_EMISSIVITY_RANGE {#cavity_emissivity_range}
+
+**Severity:** information · **Step:** ir
+
+The nominal wall model uses the ring’s in-band emissivity above its highest measured temperature of 499 K. The check records the hottest exposed surface at the model outputs, including the camera tie.
+
+**What to do:** Treat the boundary as provisional where the wall exceeds the measured range.
+
+### CAVITY_UNDERSIDE_GAP {#cavity_underside_gap}
+
+**Severity:** information · **Step:** ir
+
+The ring underside's inner edge, as the camera reads it, sits more than 10 K from the wall model's, like for like (a straight line in radius over the model's underside, the run's mean). The wall model gives the bore wall's shape for the back boundary's T_surr; either it or the camera's reading of the underside is off, and only thermocouples there would say which. It stops nothing; T_surr is labelled provisional.
+
+**What to do:** Nothing for the run. Thermocouples at the ring underside's inner edge and on the bore wall would settle it.
+
 ### CAVITY_FIT_UNFINISHED {#cavity_fit_unfinished}
 
 **Severity:** warning · **Step:** ir

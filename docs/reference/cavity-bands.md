@@ -171,6 +171,65 @@ of `ir.radiometry.background.sigma_band_k` instead, as an imported table's do.
 Every revision the stage ran in holds the table (`band_table_camera.npz`),
 whatever the background, so the two can be compared before choosing.
 
+## The back boundary's T_surr
+
+On coupon runs (`ir.cavity.tsurr`, on by default; about a minute) the stage
+also gives an inverse model of the coupon the surroundings temperature its
+back face sees, `T_surr`: the net loss of the face is then
+`ε σ (T⁴ − T_surr⁴)` with the paint's exchange emissivity (0.917) and a view
+factor of 1.
+
+- **The wall.** The camera reads the bore wall's level well and its shape
+  poorly, so a model of the insulation ring gives the shape: the recorded Kaowool board’s
+  conduction from the bore out to the cup, radiation in the bore in two bands
+  (all wavelengths, and the camera's), the copper anchor held by the foil at
+  the back face's temperature, the cup at the holder bore's temperature, the
+  cavity below the ring at its real radii, and the bore's still gas
+  (5 W/m²K). Its boundaries are the run's own: the back face, the camera's
+  holder bore, the cooled tube and the open end. Room temperature comes from the
+  holder bore before exposure, or the open end when no cold row is available.
+  A blocking holder or fit check withholds the boundary. A gap in the camera
+  readings can be bridged to evolve the wall, and the export marks that gap uncovered.
+  The insulation field in the specimen record selects the conductivity of Kaowool M or
+  PM. An unidentified grade uses PM. The export records the grade and its source.
+- **The tie.** Every 10 s the model's wall is shifted by one amount over its
+  whole depth until the mean of its in-band radiosity equals the camera's
+  one-level wall; T_surr follows from the shifted wall.
+- **T_surr** is `(G / σ)^¼`, `G` the receiver's irradiation over its
+  first-hit view factors of the cavity's bands: the bore bands the tied wall's
+  total radiosity at their depth, the others the camera bands', the inner
+  wall's and the room's. The receiver is the exported back face's pixels;
+  the whole bore disc is given beside it.
+- **The range is provisional**: until thermocouples on the bore wall measure
+  its shape, low is the least of two other versions of the model, whose
+  shapes differ under the tie (the ring's outer side free of the cup; the cup
+  heated from its flange, 1.6 times its rise), and of the nominal tied to the
+  camera's wall less its geometry's standard uncertainty; high is the most of
+  the versions and of the nominal tied to the camera's wall 22 K higher (on
+  wood the one-level wall reads up to that much below the wall's average).
+- **The check.** The ring underside's inner edge, the camera's against the
+  model's like for like (a straight line in radius over the model's
+  underside): [`CAVITY_UNDERSIDE_GAP`](qa-codes.md#cavity_underside_gap),
+  information, when they differ by more than 10 K.
+
+The Back boundary T_surr export (`<run>_tsurr.csv`) has one row per second
+from the exposure's start:
+
+| Column | Unit | What |
+|---|---|---|
+| `time_s` | s | From the exposure's start |
+| `t_surr_k`, `t_surr_low_k`, `t_surr_high_k` | K | T_surr and its provisional range, the back face's pixels |
+| `g_w_m2` | W/m² | Their irradiation (an inverse model with another receiver interpolates G) |
+| `t_surr_bore_disc_k`, `g_bore_disc_w_m2` | K, W/m² | The same for the whole bore disc |
+| `t_back_k` | K | The back face, as exported |
+| `t_wall_camera_k`, `t_wall_shift_k` | K | The camera's one-level wall, and the tie's shift of the model's wall |
+| `t_holder_bore_top_k`, `t_holder_bore_bottom_k` | K | The camera's holder bore |
+| `t_tube_k`, `t_open_k` | K | The cooled tube (the inner wall) and the open end (the room) |
+| `covered` | 0/1 | Rows with a measured back face, covered camera bands and finite model outputs |
+
+Its `.provenance.json` holds both receivers' view factors and the range's
+definition.
+
 ## The Cavity page
 
 The IR workspace's **Cavity** side tab shows the stage's result for the run's
@@ -180,7 +239,8 @@ the bore's bottom edge, the cup floor's opening, the holder bore's corner, the
 holder's outer edge and, on coupon runs, the anchor ring's edge); each
 surface's temperature through the run with the camera bands' effective
 background, and the background in use when that is another; the residual
-against the opening's radius; and the checks with their values and limits.
+against the opening's radius; on coupon runs the back boundary's T_surr with
+its provisional range; and the checks with their values and limits.
 It reads the revision only; processing fits.
 
 ## Files
@@ -191,9 +251,10 @@ It reads the revision only; processing fits.
 | `cavity_fit.npz` | The fit and cold images, the model, the residual and the fit's pixels, over the fit's window |
 | `cavity.json` | The geometry (px and mm), every fit, the residual against the opening, the holder edge, the checks with their values and limits, the settings and the product keys |
 | `band_table_camera.npz` | The run's camera-band table |
+| `product_tsurr.parquet` | The back boundary's T_surr (coupon runs), as exported; `cavity.json`'s `tsurr` holds the receivers' view factors, the range's definition and the check |
 
-The Cavity bands table and the band table can be exported with the run's
-other results.
+The Cavity bands table, the band table and T_surr can be exported with the
+run's other results.
 
 ## Limits
 

@@ -85,10 +85,14 @@ def test_the_page_fills_from_a_processed_run(qtbot: QtBot, processed: Revision) 
     names = {item.name() for item in panel.bands.getPlotItem().listDataItems()}
     assert {"Wall, one level", "Holder bore, top", "Background, camera bands"} <= names
     assert len(panel.scan.getPlotItem().listDataItems()) == 1
+    shown = {item.name() for item in panel.tsurr.getPlotItem().listDataItems()}
+    assert "T_surr, the whole bore disc" in shown and not panel.tsurr.isHidden()
     items = [panel.checks.item(i, 0) for i in range(panel.checks.rowCount())]
     labels = [item.text() for item in items if item is not None]
     assert "Holder edge against the rig entry" in labels
     assert "Free slant against the camera's" in labels
+    widest = max(panel.checks.fontMetrics().horizontalAdvance(label) for label in labels)
+    assert panel.checks.columnWidth(0) >= widest
     panel.show_box.setCurrentIndex(panel.show_box.findData("residual"))
     assert panel.image.title.text().startswith("Residual")
 

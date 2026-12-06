@@ -68,6 +68,7 @@ PRODUCT_CAVITY = "product_cavity.parquet"
 CAVITY_FIT_FILE = "cavity_fit.npz"
 CAVITY_JSON = "cavity.json"
 CAMERA_BAND_TABLE = "band_table_camera.npz"
+PRODUCT_TSURR = "product_tsurr.parquet"
 
 MASS_1S_COLUMNS = (
     "time_s",
@@ -442,11 +443,16 @@ def _write_cavity(staged: Any, ir: Any) -> None:
     if cavity.ran:
         record.update({"fits": cavity.fits, "r0_scan": cavity.r0_scan})
         staged.write_arrays(CAVITY_FIT_FILE, {k: np.asarray(v) for k, v in cavity.images.items()})
+    tsurr = ir.tsurr
+    if tsurr is not None:
+        record["tsurr"] = tsurr.facts if tsurr.ran else {"why_not": tsurr.why_not}
     staged.write_json(CAVITY_JSON, record)
     if ir.cavity_table is not None:
         staged.write_table(PRODUCT_CAVITY, ir.cavity_table, ("time_s", "covered"))
     if ir.camera_table is not None:
         staged.write_arrays(CAMERA_BAND_TABLE, band_table_arrays(ir.camera_table))
+    if tsurr is not None and tsurr.table is not None:
+        staged.write_table(PRODUCT_TSURR, tsurr.table, ("time_s", "covered"))
 
 
 __all__ = [
@@ -462,6 +468,7 @@ __all__ = [
     "PRODUCT_CAVITY",
     "PRODUCT_PIXELS",
     "PRODUCT_SAMPLES",
+    "PRODUCT_TSURR",
     "SUMMARY",
     "Decisions",
     "ManualRoi",

@@ -103,6 +103,7 @@ from capa_analyze.pipeline.products import (
     IR_PIXELS,
     IR_SOLUTION,
     OVERVIEW,
+    WALL_MODEL,
     ProductStore,
     array_digest,
     product_key,
@@ -110,6 +111,7 @@ from capa_analyze.pipeline.products import (
 from capa_analyze.pipeline.recipe import BackgroundRecipe, IrRecipe, Recipe, settle_background
 from capa_analyze.pipeline.region_filter import effective_filter
 from capa_analyze.pipeline.sources import open_ir
+from capa_analyze.pipeline.tsurr import TsurrResult, run_tsurr
 
 STAGE = "ir"
 IR_VERSION = 3
@@ -222,6 +224,7 @@ class IrResult:
         cavity: The cavity bands stage, or None when the run got that far.
         cavity_table: Its surfaces' temperatures per 1 s row, or None.
         camera_table: The run's camera-band table, or None.
+        tsurr: The back boundary's T_surr (coupon runs), or None.
         keys: Product keys by kind.
         facts: Provenance.
         summary: Metrics for ``summary.json``.
@@ -236,6 +239,7 @@ class IrResult:
     cavity: CavityResult | None = None
     cavity_table: pl.DataFrame | None = None
     camera_table: bg.BandTable | None = None
+    tsurr: TsurrResult | None = None
     keys: dict[str, str] = field(default_factory=dict)
     facts: dict[str, Any] = field(default_factory=dict)
     summary: dict[str, Any] = field(default_factory=dict)
@@ -836,6 +840,13 @@ def _run_with_source(
         "back_temperature_quantity": ir.radiometry.quantity,
         "filter": filter_facts,
     }
+    result.tsurr = _tsurr(
+        result, run, ir, region, face_mm_per_px, grid_s, retr, products, threads, empty, cancelled
+    )
+    if result.tsurr is not None:
+        result.qa.extend(result.tsurr.qa)
+        if result.tsurr.ran:
+            result.keys[WALL_MODEL] = str(result.tsurr.facts.get("key"))
     result.facts = {
         "ir_file": run.camera(ir.camera).container_rel,
         "frames_physical": source.index.n_physical,
@@ -1108,6 +1119,74 @@ class Retrieval:
             max_iter=max_iter,
         )
         return t.reshape(m, n)
+
+
+def _tsurr(
+    result: IrResult,
+    run: Run,
+    ir: IrRecipe,
+    region: NDArray[np.bool_],
+    face_mm_per_px: float,
+    grid_s: Array,
+    retr: Retrieval,
+    products: ProductStore | None,
+    threads: int,
+    empty: bool,
+    cancelled: Callable[[], bool] | None,
+) -> TsurrResult | None:
+    """The back boundary's T_surr on a coupon run whose cavity bands are there; a
+    failure inside it is a warning (it moves no temperature of the run)."""
+    cavity = result.cavity
+    if (
+        not ir.cavity.tsurr
+        or empty
+        or cavity is None
+        or not cavity.ran
+        or cavity.geometry is None
+        or cavity.settings.get("kind") != "pyrolysis_test"
+        or result.cavity_table is None
+        or result.camera_table is None
+    ):
+        return None
+    try:
+        if cavity.blocking:
+            return TsurrResult(False, camera_bands_refusal(cavity))
+        if cavity.geometry.r_anchor is None:
+            return TsurrResult(
+                False, "the coupon wall model needs an anchor ring in the cavity geometry"
+            )
+        weights, _, _ = region_view(cavity, region, face_mm_per_px)
+        curve = retr.ex.curve
+        return run_tsurr(
+            cavity,
+            result.cavity_table,
+            result.camera_table,
+            weights,
+            grid_s,
+            result.grid["tc_back_1_k"],
+            (np.asarray(curve.t_k, dtype=float), np.asarray(curve.eps, dtype=float)),
+            retr.response,
+            products,
+            insulation=str(run.manifest.sample.extra.get("insulation", ""))
+            if run.manifest.sample
+            else "",
+            threads=threads,
+            cancelled=cancelled,
+        )
+    except JobCancelledError:
+        raise
+    except Exception as e:
+        why = f"the back boundary's T_surr failed ({type(e).__name__}: {e})"
+        out = TsurrResult(False, why)
+        out.qa.append(
+            _qa(
+                QaCode.CAVITY_SKIPPED,
+                Severity.WARNING,
+                f"The cavity bands stage did not finish: {why}. The run's temperatures do not "
+                "use it.",
+            )
+        )
+        return out
 
 
 def _cavity_failed(background: BackgroundRecipe, part: str, error: Exception) -> CavityResult:

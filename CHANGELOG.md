@@ -134,6 +134,17 @@ The first version.
   (NPZ). The IR workspace's **Cavity** page shows the fit image with the fitted
   circles, the model and the residual, each surface through the run, the
   residual against the opening's radius, and the checks.
+- **The back boundary's T_surr** for an inverse model of a coupon
+  (`ir.cavity.tsurr`, on by default on coupon runs, about a minute): the
+  insulation ring's bore wall modelled through the run with the run's own
+  boundaries, shifted every 10 s to the camera's one-level wall, and the
+  surroundings temperature the exported back face sees, with the whole bore
+  disc's beside it and a range labelled provisional until the wall's shape is
+  measured. Exported as Back boundary T_surr (`<run>_tsurr.csv`, its view
+  factors and the range's definition in the provenance); shown on the Cavity
+  page. `CAVITY_UNDERSIDE_GAP` (information) says when the ring underside the
+  camera reads and the model's differ by more than 10 K. No number of the
+  run's own results moves.
 
 ### Numbers
 
@@ -157,6 +168,12 @@ The first version.
 - Flat or shallow opening scans now widen beyond ±0.2 px (up to ±1.0 px in 0.05 px steps)
   until both one-count crossings are resolved, so `opening_sigma` measures the true valley width
   instead of capping at 0.400 px while the flatness check keeps its ±0.2 px span.
+- The wall model uses M Board conductivity when the specimen records Kaowool M Board.
+  On DF-72 this raises the camera-tied run mean by 0.013 K with the other inputs held.
+- The wall model uses covered camera inputs and the holder bore before exposure for room temperature,
+  or the measured open end when no pre-exposure row exists. Its export retains the exact back-face
+  column and derives both surroundings temperatures from interpolated irradiation. On DF-72 the
+  previous back-face interpolation differed by up to 0.55 K. A blocking camera gate suppresses the boundary.
 
 The defaults reproduce production's numbers except for the following.
 

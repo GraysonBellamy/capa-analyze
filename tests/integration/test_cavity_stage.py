@@ -167,12 +167,17 @@ def test_the_exports_match_their_plan(
     processed: tuple[Revision, ProductStore, Path], tmp_path: Path
 ) -> None:
     revision = processed[0]
-    plan = plan_run(revision, ["cavity_bands"], ["csv"], ["band_table"])
-    written = export_run(None, revision, tmp_path, ["cavity_bands"], ["csv"], ["band_table"])
+    also = ["band_table", "tsurr"]
+    plan = plan_run(revision, ["cavity_bands"], ["csv"], also)
+    written = export_run(None, revision, tmp_path, ["cavity_bands"], ["csv"], also)
     assert sorted(p.name for p in written) == sorted(p.name for p in plan)
     run_id = revision.run.run_id
     assert (tmp_path / f"{run_id}_band_table.npz").is_file()
     assert read_band_table(tmp_path / f"{run_id}_band_table.npz").band_names[-1] == "aperture"
+    table = pl.read_csv(tmp_path / f"{run_id}_tsurr.csv")
+    assert table.columns[:2] == ["time_s", "t_surr_k"] and table["covered"].dtype == pl.Int64
+    sidecar = json.loads((tmp_path / f"{run_id}_tsurr.csv.provenance.json").read_text())
+    assert "provisional" in sidecar["range"] and "bore_0" in sidecar["view_factors"]
 
 
 def test_a_run_without_a_cavity_is_skipped_and_its_numbers_kept(
@@ -346,6 +351,8 @@ def test_a_failed_gate_stops_named_camera_bands_and_the_default_falls_back(tmp_p
     facts = revision.json("provenance.json")["inputs"]["ir"]["background"]
     assert facts["provider"] == "fraction_table" and "holder edge" in facts["camera_bands_refused"]
     assert "fraction table (camera bands not used" in cavity_report(revision).background_in_use
+    assert "product_tsurr.parquet" not in revision.manifest["files"]
+    assert CAVITY_FIT_FILE in revision.manifest["files"]
 
 
 def test_camera_bands_carry_the_geometry_s_uncertainty(
@@ -384,3 +391,119 @@ def test_camera_bands_carry_the_geometry_s_uncertainty(
     hot = np.isfinite(sigma["geometry"]) & np.isfinite(sigma["offset"])
     assert hot.any() and (sigma["geometry"][hot] > 0).all()
     assert not np.allclose(sigma["geometry"][hot], sigma["offset"][hot])
+
+
+def test_a_coupon_run_gets_its_back_boundary_t_surr(
+    processed: tuple[Revision, ProductStore, Path],
+) -> None:
+    from capa_analyze.pipeline.process import PRODUCT_TSURR
+    from capa_analyze.pipeline.tsurr import COLUMNS
+
+    revision = processed[0]
+    table = revision.table(PRODUCT_TSURR)
+    assert tuple(table.columns) == COLUMNS
+    back = revision.table("product_1s.parquet")["tc_back_1_k"].to_numpy()
+    np.testing.assert_equal(table["t_back_k"].to_numpy(), back)
+    assert np.allclose(
+        table["t_surr_k"].to_numpy(),
+        (table["g_w_m2"].to_numpy() / 5.670374419e-8) ** 0.25,
+        equal_nan=True,
+    )
+    rows = table.filter(pl.col("covered"))
+    assert rows.height > 10
+    t = rows["t_surr_k"].to_numpy()
+    assert (rows["t_surr_low_k"].to_numpy() <= t + 1e-9).all()
+    assert (rows["t_surr_high_k"].to_numpy() >= t - 1e-9).all()
+    # The face sees the hot wall and holder and the cool tube and open end: T_surr lies
+    # between the coolest and the hottest of what it sees.
+    seen = rows.select(
+        "t_wall_camera_k", "t_holder_bore_top_k", "t_holder_bore_bottom_k", "t_tube_k", "t_open_k"
+    ).to_numpy()
+    assert (t > seen.min(axis=1)).all() and (t < seen.max(axis=1)).all()
+    facts = revision.json("cavity.json")["tsurr"]
+    assert "provisional" in facts["range"]
+    assert sum(facts["view_factors"].values()) == pytest.approx(1.0, abs=1e-6)
+
+
+def test_switching_off_the_wall_model_keeps_the_fit_image(
+    processed: tuple[Revision, ProductStore, Path], bundle: Path
+) -> None:
+    _, _, project = processed
+    recipe = resolve().with_settings({**FAST, "ir.cavity.tsurr": False})
+    revision, _ = _process_in_project(bundle, project, recipe)
+    assert revision.arrays(CAVITY_FIT_FILE)["fit"].size
+    assert "product_tsurr.parquet" not in revision.manifest["files"]
+
+
+def test_t_surr_uses_the_bonded_region_receiver_while_the_drive_keeps_the_circle(
+    processed: tuple[Revision, ProductStore, Path], bundle: Path
+) -> None:
+    from capa_analyze.instrument import Registry
+    from capa_analyze.methods.cavity.viewfactors import (
+        cavity_bands,
+        receiver_rows,
+        region_weights,
+    )
+    from capa_analyze.methods.roi.ellipse import ellipse_mask
+    from capa_analyze.pipeline.cavity import MM, cavity_setup
+    from capa_analyze.pipeline.ir import face_scale
+    from capa_analyze.pipeline.process import PRODUCT_TSURR
+
+    whole, _, project = processed
+    recipe = resolve().with_settings(
+        {
+            **FAST,
+            "ir.radiometry.background.provider": "camera_bands",
+            "ir.filter.name": "bonded_region",
+        }
+    )
+    revision, _ = _process_in_project(bundle, project, recipe)
+    maps = revision.arrays("filter_region.npz")
+    native_circle = np.asarray(maps["circle"], dtype=bool)
+    native_region = np.asarray(maps["region"], dtype=bool)
+    assert 0 < int(native_region.sum()) < int(native_circle.sum())
+    assert (native_region <= native_circle).all()
+
+    summary = revision.json("summary.json")
+    whole_summary = whole.json("summary.json")
+    assert 0 < summary["region"]["pixels"] < whole_summary["region"]["pixels"]
+    roi = EllipseRoi.model_validate(summary["region"]["roi"])
+    circle_mask = ellipse_mask((240, 320), roi)
+    filtered_mask = circle_mask & np.repeat(np.repeat(native_region, 2, axis=0), 2, axis=1)
+    assert int(filtered_mask.sum()) == summary["region"]["pixels"]
+
+    # Independently reconstruct both receivers from the exported pixel coordinates.
+    cavity = revision.json("cavity.json")
+    geo = cavity["geometry"]
+    run = Run.open(bundle)
+    ins = Registry.builtin().resolve(run.clock.started_utc.date())
+    setup = cavity_setup(ins.rig)
+    assert setup is not None
+    mm_per_px, face_facts = face_scale(run, ins.rig.image_scale, back_layer=True)
+    mm_per_px = mm_per_px / float(cavity["holder"]["scale"])
+    bore_m = float(geo["bore_mm"]) * MM
+    z_face_m = float(face_facts["face_depth_mm"]) * MM
+    bands = cavity_bands(setup.dims, z_face_m, bore_m, anchor=True)
+    rows = receiver_rows(bands, 0.5 * bore_m)
+    cx, cy = (float(v) for v in geo["c_face_px"])
+
+    def weights_for(mask: np.ndarray) -> np.ndarray:
+        yy, xx = np.nonzero(mask)
+        radius = np.hypot(xx - cx, yy - cy) * mm_per_px * MM
+        w, beyond = region_weights(rows, radius)
+        assert beyond == 0
+        return w
+
+    filtered_weights = weights_for(filtered_mask)
+    circle_weights = weights_for(circle_mask)
+    tsurr_facts = cavity["tsurr"]
+    got_tsurr = np.array([tsurr_facts["view_factors"][n] for n in rows.names], dtype=float)
+    np.testing.assert_allclose(got_tsurr, filtered_weights, atol=1e-12)
+
+    cam_table = read_band_table(revision.path / CAMERA_BAND_TABLE)
+    assert cam_table.band_names == rows.names
+    np.testing.assert_allclose(cam_table.weights, circle_weights, atol=1e-12)
+    assert not np.allclose(filtered_weights, circle_weights)
+    bore_idx = [i for i, n in enumerate(rows.names) if n.startswith("bore_")]
+    assert filtered_weights[bore_idx].sum() < circle_weights[bore_idx].sum()
+    assert revision.table(PRODUCT_TSURR).filter(pl.col("covered")).height > 10

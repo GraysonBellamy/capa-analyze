@@ -279,6 +279,9 @@ class CavityRecipe(_Part):
         check_fits: Fit the wall one level and the slant free as checks. Off by
             default: they cost most of the stage's time (up to an hour on a run).
         checks: The checks' limits.
+        tsurr: On coupon runs, the back boundary's surroundings temperature for an
+            inverse model: the bore wall modelled, tied to the camera's wall
+            (about a minute; ``docs/reference/cavity-bands.md``).
         uncertainty: The camera bands' uncertainty: ``geometry`` (each band moved by
             the geometry's inputs, drawn one by one, and on coupon runs the wall's
             reading doubt) or ``offset`` (one common offset,
@@ -295,6 +298,7 @@ class CavityRecipe(_Part):
     wall: Literal["one_level", "top_bottom"] = "one_level"
     subpixels: int = Field(default=4, ge=1, le=8)
     check_fits: bool = False
+    tsurr: bool = True
     checks: CavityChecks = Field(default_factory=CavityChecks)
     uncertainty: Literal["geometry", "offset"] = "geometry"
 

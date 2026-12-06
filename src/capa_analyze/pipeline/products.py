@@ -52,6 +52,7 @@ IR_SOLUTION = "ir_solution"
 IR_PIXELS = "ir_pixels"
 CAVITY_FIT = "cavity_fit"
 CAVITY_SERIES = "cavity_series"
+WALL_MODEL = "wall_model"
 
 
 def library_versions(names: tuple[str, ...]) -> dict[str, str | None]:

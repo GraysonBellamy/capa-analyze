@@ -136,6 +136,13 @@ ALSO_CHOICES = {
             "The run's camera-band table in the band-table format, for another project or "
             "the research code.",
         ),
+        Choice(
+            "tsurr",
+            "Back boundary T_surr",
+            "CSV",
+            "The surroundings temperature the coupon's back face sees through the run, with "
+            "its provisional range, for an inverse model.",
+        ),
     ),
     "group": (
         Choice(
@@ -163,6 +170,7 @@ UNAVAILABLE = {
     "ir_maps": "This run has no IR data.",
     "cavity_bands": "This result has no cavity bands; process the run again.",
     "band_table": "This result has no camera-band table; process the run again.",
+    "tsurr": "This result has no back boundary T_surr (coupon runs); process the run again.",
     "plots": "This result has no results; process the run.",
     "report": "This result has no results; process the run.",
     "video": "This result has no results; process the run.",

@@ -44,6 +44,7 @@ from capa_analyze.export.tables import (
     has,
     missing,
 )
+from capa_analyze.export.tsurr import export_tsurr
 from capa_analyze.export.video import VideoSettings, export_video
 from capa_analyze.pipeline.revision import Revision
 
@@ -103,7 +104,7 @@ def export_run(
         folder: Where to write.
         data: ``results``, ``balance``, ``ir_frames``, ``cavity_bands``.
         formats: ``excel``, ``csv``, ``parquet``.
-        also: ``plots``, ``report``, ``ir_maps``, ``video``, ``band_table``.
+        also: ``plots``, ``report``, ``ir_maps``, ``video``, ``band_table``, ``tsurr``.
         video: Window and speed of the video; the whole recording in real time by default.
         report: Progress of the video: frames done, frames in all, what is being done.
 
@@ -143,6 +144,8 @@ def export_run(
             written += export_video(run, revision, folder, video, report=report)
         elif item == "band_table":
             written += export_band_table(revision, folder, prepare(run, revision, folder))
+        elif item == "tsurr":
+            written += export_tsurr(revision, folder, prepare(run, revision, folder))
     return written
 
 

@@ -131,7 +131,7 @@ capa-analyze export [OPTIONS] TARGET
 | `--project`, `-p` | The project folder that holds the results. Required. |
 | `--data` | Comma-separated tables. Runs: results, balance, ir_frames, cavity_bands. Groups: average. Default: results (a group: average) unless --also is given. |
 | `--formats` | Comma-separated formats of the tables: excel, csv, parquet. Every format holds the same columns. Default: excel,csv (csv alone when Excel support is not installed). |
-| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video, band_table. Groups: plots, report. |
+| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video, band_table, tsurr. Groups: plots, report. |
 | `--revision` | Revision to export (default: accepted). |
 | `--out` | Folder (default: the project's exports/&lt;run or group&gt;). |
 | `--video-start` | Composite video: first exposure second (default -10). |

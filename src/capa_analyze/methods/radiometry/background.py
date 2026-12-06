@@ -254,7 +254,12 @@ class BandTable:
             [np.interp(t, self.t_s, self.t_band_k[:, j]) for j in range(self.t_band_k.shape[1])]
         )
         tw = np.interp(t, self.t_s, self.t_wall_nominal_k)
-        tc = self.t_s[self.covered]
+        return tj, tw, self.coverage_at(t)
+
+    def coverage_at(self, t: Array, valid: NDArray[np.bool_] | None = None) -> NDArray[np.bool_]:
+        """Coverage on another time grid, optionally requiring further measured inputs."""
+        good = self.covered if valid is None else self.covered & valid
+        tc = self.t_s[good]
         cov = (t >= tc.min()) & (t <= tc.max()) if len(tc) else np.zeros_like(t, bool)
         if self.per_row and len(tc):
             if len(self.t_s) == 1:
@@ -263,8 +268,8 @@ class BandTable:
                 i = np.clip(np.searchsorted(self.t_s, t), 1, len(self.t_s) - 1)
                 near_left = np.abs(t - self.t_s[i - 1]) <= np.abs(self.t_s[i] - t)
                 nearest = np.where(near_left, i - 1, i)
-            cov &= self.covered[nearest]
-        return tj, tw, np.asarray(cov, dtype=np.bool_)
+            cov &= good[nearest]
+        return np.asarray(cov, dtype=np.bool_)
 
     def group_view(self) -> dict[str, float]:
         """Weights summed over named groups of bands."""
