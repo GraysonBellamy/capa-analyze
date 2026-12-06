@@ -188,11 +188,12 @@ tests/
 - The recovery set (`tests/recovery`) draws made-up images of the cavity
   round the face at twice the fit's resolution, with one thing in each case
   that the extraction does not know about (the blur, the slant, a tapered
-  bore, a face dimmer at its edge, the anchor's edge), fits them at full size,
-  and compares every fitted temperature within 1 K and the opening within
-  0.02 px with the values the image model gave when it was validated. It takes
-  about 10 minutes on 16 cores, so it runs only with
-  `CAPA_ANALYZE_RECOVERY=1`; `CAPA_ANALYZE_RECOVERY_WORKERS` sets the
+  bore, a face dimmer at its edge, the anchor's edge; and corner cases whose
+  wall and ring underside are the wall model's own, drawn as the camera might
+  see them), fits them at full size, and compares every fitted temperature
+  within 1 K and the opening within 0.02 px with the values the image model
+  gave when it was validated. It takes about an hour on 16 cores (longer on a
+  busy machine), so it runs only with `CAPA_ANALYZE_RECOVERY=1`; `CAPA_ANALYZE_RECOVERY_WORKERS` sets the
   processes (default 16). The fast unit tests fit smaller versions of the same
   images in CI.
 - Tests that open a bundle compare it before and after with

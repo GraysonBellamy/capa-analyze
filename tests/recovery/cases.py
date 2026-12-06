@@ -87,8 +87,10 @@ class Converter:
         s = (np.asarray(c, float) - self.offset) / self.gain
         return float(np.asarray(planck.temperature(s, self.resp), float)) - 273.15
 
-    def counts(self, t_c: float) -> float:
-        return float(planck.signal(t_c + 273.15, self.resp)) * self.gain + self.offset
+    def counts(self, t_c: Any) -> Any:
+        """°C to counts, for one temperature or an array of them."""
+        out = np.asarray(planck.signal(np.asarray(t_c, float) + 273.15, self.resp)) * self.gain
+        return float(out + self.offset) if out.ndim == 0 else out + self.offset
 
 
 def fit_mask(window: Window, c_face: tuple[float, float], r0: float) -> NDArray[np.bool_]:
@@ -292,5 +294,12 @@ def wood_case(job: tuple[str, str]) -> dict[str, Any]:
 
 def run_job(job: tuple[str, str, str]) -> dict[str, Any]:
     """One case in a worker process."""
+    from . import corners
+
     kind, case, wall = job
+    if kind == "corner_slug":
+        hold, _, name = case.partition("|")
+        return corners.slug_corner(int(hold), name)
+    if kind == "corner_wood":
+        return corners.wood_corner(case)
     return slug_case((case, wall)) if kind == "slug" else wood_case((case, wall))

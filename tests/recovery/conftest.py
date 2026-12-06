@@ -2,8 +2,10 @@
 
 Made-up images with known radiances, at twice the fit's resolution, run through
 the extraction as a run's images are, and compared case by case with the values
-the image model gave for them when it was validated. About 10 minutes on 16
-cores, so it runs only with ``CAPA_ANALYZE_RECOVERY=1``;
+the image model gave for them when it was validated: the blur, slant, bore and
+face cases on the slug and on a wood coupon, and the corner cases, whose wall and
+ring underside are the wall model's own. About an hour on 16 cores (longer on a
+busy machine), so it runs only with ``CAPA_ANALYZE_RECOVERY=1``;
 ``CAPA_ANALYZE_RECOVERY_WORKERS`` sets the processes (default 16).
 """
 
