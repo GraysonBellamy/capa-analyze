@@ -111,7 +111,9 @@ The first version.
 - **The cavity's image model** (`capa_analyze.methods.cavity`): the IR image
   round the face drawn from the cavity's measured geometry and the camera's
   blur and slant, the opening fitted to an image with every surface's radiance
-  solved inside each step, the holder's outer edge, radiances through a run
+  solved inside each step (terms the image barely sees, such as the face's
+  centre, held by ties of fixed strength to their neighbours rather than
+  left out, so the residual has no steps), the holder's outer edge, radiances through a run
   with the geometry held, and the face's view factors of the cavity's 43
   bands, traced as the research's band tables were. A recovery set
   (`tests/recovery`) checks it at full size on made-up images.
@@ -134,6 +136,10 @@ The first version.
 
 - The rig entry's camera slant uses the calipered 32.89 mm depth from the holder
   edge to a 7.25 mm coupon face (+0.0456 rather than +0.0449 px/mm along image y).
+  Under the tied fit this moves the validated SLUG_r1 hold 5 refit by +0.006 px
+  and −2.24 / −0.28 K (wall top / bottom), and DF-72 by −0.062 px and +3.83 / +0.79 K.
+- Each tie keeps the same residual component throughout a geometry fit, including when a term disappears.
+  The tied opening scan reports the fitted mean-square objective in counts and its measured endpoint on a descending scan.
 
 The defaults reproduce production's numbers except for the following.
 

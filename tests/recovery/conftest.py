@@ -1,11 +1,13 @@
 """The full-size recovery set of the cavity's image model.
 
 Made-up images with known radiances, at twice the fit's resolution, run through
-the extraction as a run's images are, and compared case by case with the values
-the image model gave for them when it was validated: the blur, slant, bore and
-face cases on the slug and on a wood coupon, and the corner cases, whose wall and
-ring underside are the wall model's own. About an hour on 16 cores (longer on a
-busy machine), so it runs only with ``CAPA_ANALYZE_RECOVERY=1``;
+the extraction as a run's images are, under the fit's ties and under the scripts'
+rule for a term, and compared case by case with the values each gives (the
+scripts' as logged when the image model was validated) and, with the ties, with
+what was drawn: the blur, slant, bore and face cases on the slug and on a wood
+coupon, and the corner cases, whose wall and ring underside are the wall model's
+own. About an hour on 20 cores (longer on a busy machine), so it runs only with
+``CAPA_ANALYZE_RECOVERY=1``;
 ``CAPA_ANALYZE_RECOVERY_WORKERS`` sets the processes (default 16).
 """
 

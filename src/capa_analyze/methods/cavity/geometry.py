@@ -146,8 +146,10 @@ class CavitySetup:
         """Image radius, px, of the anchor ring's inner edge under a face at
         ``face_depth`` m.
 
-        The camera sees the anchor's lower inner corner, its thickness below the
-        face, so the edge is placed at that corner's depth.
+        The edge is placed at the anchor's lower inner corner, its thickness below
+        the face: the copper ring's inner wall between its two corners is seen end-on,
+        about 85° from face-on, where even an oxidised wall mirrors the face just
+        above it, so the face reaches the lower corner in the image.
         """
         d = self.dims
         return self.camera.image_radius(0.5 * d.anchor_bore, face_depth + d.anchor_thickness)

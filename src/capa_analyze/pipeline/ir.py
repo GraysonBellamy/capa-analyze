@@ -64,6 +64,7 @@ from capa_analyze.core.quality import QaCode, QaItem, Severity
 from capa_analyze.instrument import CameraEntry, Instruments, Registry
 from capa_analyze.instrument.models import ImageScale
 from capa_analyze.ir.sources import FrameSource
+from capa_analyze.methods.cavity.fit import Ties
 from capa_analyze.methods.filters import FilterResult, Foil, Scene, run_filter
 from capa_analyze.methods.radiometry import atmosphere, planck
 from capa_analyze.methods.radiometry import background as bg
@@ -88,6 +89,8 @@ from capa_analyze.pipeline.cavity import (
     CavityResult,
     FaceFacts,
     camera_band_table,
+    clean_sectors,
+    counts_per_k,
     region_view,
     run_cavity,
     skipped,
@@ -620,6 +623,9 @@ def _run_with_source(
             threads=threads,
             say=report,
             cancelled=cancelled,
+            ties=Ties(
+                counts_per_k=counts_per_k(dict(instruments.camera.response), instruments.mirror.rho)
+            ),
         )
     except JobCancelledError:
         raise
@@ -1116,7 +1122,10 @@ def _camera_bands(
     """The run's cavity temperature table and its camera-band table."""
     assert cavity.series is not None and region is not None and face_mm_per_px is not None
     to_k = radiosity_converter(instruments, atmo)
-    cavity_table = temperature_table(cavity.series, ir.cavity.wall, to_k)
+    assert cavity.setup is not None
+    cavity_table = temperature_table(
+        cavity.series, ir.cavity.wall, to_k, clean_sectors(cavity.setup)
+    )
     weights, names, view = region_view(cavity, region, face_mm_per_px)
     t_rows = cavity_table["time_s"].to_numpy().astype(float)
     t_wall_rows = tcs.correct(

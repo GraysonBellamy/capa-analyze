@@ -27,7 +27,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from capa_analyze.instrument import Registry
-from capa_analyze.methods.cavity.fit import FitResult, GeometryFit
+from capa_analyze.methods.cavity.fit import SCRIPTS, TIES, FitResult, GeometryFit, Ties
 from capa_analyze.methods.cavity.geometry import CameraGeometry, CavityDims, CavitySetup
 from capa_analyze.methods.cavity.image_model import (
     SURFACES,
@@ -178,7 +178,12 @@ def slug_render(geo: Geometry, wall: tuple[float, float], face_drop: float = 0.0
     return img + np.random.default_rng(7).normal(0, NOISE, img.shape)
 
 
-def slug_case(job: tuple[str, str]) -> dict[str, Any]:
+RULES: dict[str, Ties] = {"tied": TIES, "scripts": SCRIPTS}
+"""How each run of the set holds weakly seen terms: the fit's ties, or the scripts'
+rule that the logged values were made with."""
+
+
+def slug_case(job: tuple[str, str], ties: Ties = TIES) -> dict[str, Any]:
     case, wall = job
     kw = dict(SLUG_CASES[case])
     face_drop = kw.pop("face_drop", 0.0)
@@ -190,7 +195,7 @@ def slug_case(job: tuple[str, str]) -> dict[str, Any]:
     one: tuple[Term, ...] = ("c",)
     two: tuple[Term, ...] = ("a", "b")
     for label, bore in (("2D one level", one), ("2D top/bottom", two)):
-        fit = GeometryFit(img, SLUG_WIN, start, {"bore": bore, "face": ("a", "b")}, mask)
+        fit = GeometryFit(img, SLUG_WIN, start, {"bore": bore, "face": ("a", "b")}, mask, ties=ties)
         res = fit.run()
         _, _, r_min = fit.scan_r0(res.geometry, half=0.1, step=0.05)
         g = res.geometry
@@ -203,9 +208,11 @@ def slug_case(job: tuple[str, str]) -> dict[str, Any]:
             rms=res.rms,
         )
     for label, bore in (("known, one level", one), ("known, top/bottom", two)):
-        fit = GeometryFit(img, SLUG_WIN, t, {"bore": bore, "face": ("a", "b")}, mask)
-        images, names, coef, keep, res_ = fit.solve(t)
-        known = FitResult(t, images, names, coef, keep, res_, np.zeros(0), 0, np.zeros((0, 0)))
+        fit = GeometryFit(img, SLUG_WIN, t, {"bore": bore, "face": ("a", "b")}, mask, ties=ties)
+        images, names, lv = fit.solve(t)
+        known = FitResult(
+            t, images, names, lv.coef, lv.keep, lv.residual, np.zeros(0), 0, np.zeros((0, 0))
+        )
         out[label] = medians(known, SLUG_CONV)
     return out
 
@@ -272,7 +279,7 @@ def wood_render(
     return img + np.random.default_rng(7).normal(0, NOISE, img.shape)
 
 
-def wood_case(job: tuple[str, str]) -> dict[str, Any]:
+def wood_case(job: tuple[str, str], ties: Ties = TIES) -> dict[str, Any]:
     case, wall = job
     kw = dict(WOOD_CASES[case])
     extra = {k: kw.pop(k) for k in ("edge_drop", "anchor_t") if k in kw}
@@ -285,21 +292,22 @@ def wood_case(job: tuple[str, str]) -> dict[str, Any]:
     two: tuple[Term, ...] = ("a", "b")
     for label, bore in (("one level", one), ("top/bottom", two)):
         terms: dict[str, tuple[Term, ...]] = {"bore": bore, **WOOD_TERMS}
-        res = GeometryFit(img, WOOD_WIN, start, terms, mask, fit_anchor=False).run()
+        res = GeometryFit(img, WOOD_WIN, start, terms, mask, fit_anchor=False, ties=ties).run()
         out[label] = dict(
             medians(res, WOOD_CONV, edge_as_level=True), r0=res.geometry.r0 - t.r0, rms=res.rms
         )
     return out
 
 
-def run_job(job: tuple[str, str, str]) -> dict[str, Any]:
-    """One case in a worker process."""
+def run_job(job: tuple[str, str, str, str]) -> dict[str, Any]:
+    """One case in a worker process: ``(rule, kind, case, wall)``."""
     from . import corners
 
-    kind, case, wall = job
+    rule, kind, case, wall = job
+    ties = RULES[rule]
     if kind == "corner_slug":
         hold, _, name = case.partition("|")
-        return corners.slug_corner(int(hold), name)
+        return corners.slug_corner(int(hold), name, ties)
     if kind == "corner_wood":
-        return corners.wood_corner(case)
-    return slug_case((case, wall)) if kind == "slug" else wood_case((case, wall))
+        return corners.wood_corner(case, ties)
+    return slug_case((case, wall), ties) if kind == "slug" else wood_case((case, wall), ties)

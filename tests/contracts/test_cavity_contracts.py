@@ -3,7 +3,8 @@
 The stage: the fit on SLUG_r1 (hold 5) and DF-72 (the last 300 s), from the
 validation's start and from the region processing finds, must agree with the
 image model's validated fits redone with the registry's constants, within
-0.03 px on the opening and 1.5 K on each band; the differences are printed. The holder: on SLUG_r1, TARGETA_r1 and every
+0.03 px and 2 K (SLUG_r1) or 0.1 px and 5 K (DF-72, whose opening the image places
+only loosely); the differences are printed. The holder: on SLUG_r1, TARGETA_r1 and every
 bundle run of November 2026, the run's image scale from its outer edge within
 half a percent of the rig entry's, and the holder bore's corner within 0.2 px of
 where that scale puts it; the two gypsum runs set up
@@ -233,39 +234,52 @@ RO63 = "2026-11-11_153106_OX35_RO-63"
 VALIDATED = {
     # run: the opening (px) and each band's level (°C, 22 % humidity)
     SLUG_R1: {
-        "r0": 66.851,
-        "bore:a": 357.56,
-        "bore:b": 368.59,
-        "ringunder:a": 270.95,
-        "ringunder:b": 205.31,
-        "holderbore:a": 210.72,
-        "holderbore:b": 208.95,
-        "holderunder:a": 194.17,
-        "holderunder:b": 160.62,
-        "beyond:c": 93.26,
+        "r0": 66.843,
+        "bore:a": 354.93,
+        "bore:b": 368.48,
+        "ringunder:a": 270.38,
+        "ringunder:b": 203.88,
+        "holderbore:a": 208.67,
+        "holderbore:b": 205.73,
+        "holderunder:a": 196.93,
+        "holderunder:b": 160.16,
+        "beyond:c": 92.49,
     },
     DF72: {
-        "r0": 66.019,
-        "bore:a": 268.23,
-        "bore:b": 211.23,
-        "ringunder:a": 189.25,
-        "ringunder:b": 153.19,
-        "holderbore:a": 158.26,
-        "holderbore:b": 150.03,
-        "anchor:c": 341.45,
+        "r0": 66.564,
+        "bore:a": 255.39,
+        "bore:b": 194.33,
+        "ringunder:a": 184.35,
+        "ringunder:b": 152.32,
+        "holderbore:a": 156.98,
+        "holderbore:b": 149.11,
+        "anchor:c": 313.21,
     },
 }
 """The image model's validated fits (SLUG_r1's hold 5, DF-72's last 300 s, wall top
-and bottom) redone on their own images and from their own starts with the
-registry's constants, the stage's way: fitted, then fitted again on the pixels
-drawn about that result, as the series draws them. Against the validation's
-original constants and pixels the calipered stack moves the wall's top and bottom
-+2.4 / −2.6 K on SLUG_r1 and +1.4 / −0.6 K on DF-72, and the anchor's edge at its
-lower corner moves DF-72's anchor +1.5 K; the pixels drawn about the fit, not about
-the hand-set start, move DF-72's wall top −9.4 K, where the face's centre term
-falls under the solve's 20 px of weight."""
-STAGE_R0_PX = 0.03
-STAGE_K = 1.5
+and bottom) redone on their own images and from their own starts the stage's way:
+the registry's constants (including the +0.0456 px/mm slant over the calipered
+holder-to-face depth), each run's image scale from its holder edge, the fit's
+ties, fitted and then fitted again on the pixels drawn about that result, as the
+series draws them, the holder's underside and beyond over the clean sectors.
+
+Against the validation (the scripts' constants, pixels and rule for a term) the
+calipered stack moves the wall's top and bottom +2.4 / −2.6 K on SLUG_r1 and
++1.4 / −0.6 K on DF-72. Updating the slant from +0.0449 to +0.0456 px/mm moves
+SLUG_r1's validated refit by +0.006 px and −2.24 / −0.28 K on the wall's top and
+bottom, and DF-72's by −0.062 px and +3.83 / +0.79 K. The ties move DF-72's
+opening about 0.6 px outward against the scripts' rule and its wall's top and
+bottom about 13 to 17 K down: the scripts' rule left the face's centre term out
+there and stopped its fits on the steps that made, and on made-up wood images it
+put the opening 0.2 px (flat wall) to 0.5 px (steep) inside the drawn one, where
+the ties come within 0.06 px."""
+STAGE_TOL = {SLUG_R1: (0.03, 2.0), DF72: (0.10, 5.0)}
+"""How near the stage comes to the reference, by run: the opening (px) and each band
+(K). On SLUG_r1 the two starts land 0.005 px apart, which moves the wall's top
+1.6 K. On DF-72 the residual changes by a few counts over half a pixel of the
+opening, so the small difference between the stage's own mean image and the one
+saved with the validation moves it 0.08 px and the wall's top 4 K; from the
+region's centre and from the validated start the stage lands 0.003 px apart."""
 STARTS: dict[tuple[str, str], tuple[float, float] | None] = {
     (SLUG_R1, "validated"): None,
     (SLUG_R1, "region"): (149.85864990841975, 129.7543409835688),
@@ -273,12 +287,7 @@ STARTS: dict[tuple[str, str], tuple[float, float] | None] = {
 }
 """Where each fit starts: the validated fit's start (None: the holder's measured
 centre plus (0.5, −1.8) px, as SLUG_r1's; DF-72: a hand-set centre), and on
-SLUG_r1 the centre of the region processing detects. DF-72 has no region case:
-its residual is nearly flat in the opening's radius, with shallow minima, and
-from its detected region's centre (155.76, 124.18) the fit rests 0.05 to
-0.11 px out depending on small differences in the fit stretch's image (the
-wall's bands 2 to 4 K, the anchor ring's up to 7 K); which is right is not
-settled."""
+SLUG_r1 the centre of the region processing detects."""
 HOLDER_RUNS = (SLUG_R1, TARGET_A)
 """Besides every bundle run of 2026-11 under the data folder."""
 
@@ -343,7 +352,8 @@ def cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.mark.parametrize(("name", "start"), sorted(STARTS))
 def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, cache: Path) -> None:
     from capa_analyze.instrument import Registry
-    from capa_analyze.pipeline.cavity import FaceFacts, fit_cavity, measure_holder
+    from capa_analyze.methods.cavity.fit import Ties
+    from capa_analyze.pipeline.cavity import FaceFacts, counts_per_k, fit_cavity, measure_holder
     from capa_analyze.pipeline.ir import face_scale
     from capa_analyze.pipeline.products import ProductStore
     from capa_analyze.pipeline.recipe import resolve
@@ -388,6 +398,7 @@ def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, c
             threads=int(os.environ.get("CAPA_ANALYZE_IR_THREADS", "4")),
             say=lambda *_: None,
             cancelled=None,
+            ties=Ties(counts_per_k=counts_per_k(dict(ins.camera.response), ins.mirror.rho)),
         )
     o.source.close()
     assert result.ran and result.geometry is not None, result.why_not
@@ -409,10 +420,11 @@ def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, c
             for c in result.checks
         )
     )
-    assert abs(diffs["r0"]) <= STAGE_R0_PX
+    r0_px, band_k = STAGE_TOL[name]
+    assert abs(diffs["r0"]) <= r0_px
     for k, d in diffs.items():
         if k != "r0":
-            assert abs(d) <= STAGE_K, (k, d)
+            assert abs(d) <= band_k, (k, d)
 
 
 def _holder_runs() -> list[str]:

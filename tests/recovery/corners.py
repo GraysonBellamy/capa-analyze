@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from capa_analyze.methods.cavity.fit import GeometryFit
+from capa_analyze.methods.cavity.fit import TIES, GeometryFit, Ties
 from capa_analyze.methods.cavity.image_model import Array, Geometry, Term, blur_bin, margin, regions
 
 from .cases import (
@@ -167,6 +167,7 @@ def _fit(
     conv: Converter,
     face_terms: tuple[Term, ...],
     wood: bool,
+    ties: Ties,
 ) -> dict[str, dict[str, float]]:
     start = dataclasses.replace(
         true, r0=true.r0 - 0.25, c_face=(true.c_face[0] + 0.3, true.c_face[1] - 0.25)
@@ -179,7 +180,7 @@ def _fit(
         terms: dict[str, tuple[Term, ...]] = {"bore": bore, "face": face_terms}
         if wood:
             terms["anchor"] = ("c",)
-        res = GeometryFit(img, window, start, terms, mask, fit_anchor=False).run()
+        res = GeometryFit(img, window, start, terms, mask, fit_anchor=False, ties=ties).run()
         v = {f"{n}:{t}": conv(np.median(c)) for (n, t), c in res.values().items()}
         row = {"r0": res.geometry.r0, "ru_a": v["ringunder:a"], "ru_b": v["ringunder:b"]}
         if not wood:
@@ -191,7 +192,7 @@ def _fit(
     return out
 
 
-def slug_corner(hold: int, case: str) -> dict[str, Any]:
+def slug_corner(hold: int, case: str, ties: Ties = TIES) -> dict[str, Any]:
     st = DATA["slug"]["state"]
     state = {
         "zfrac": st["zfrac"],
@@ -205,10 +206,10 @@ def slug_corner(hold: int, case: str) -> dict[str, Any]:
         return np.asarray(k(cam["face"][0]) * (1 - reg["f"][0]) + k(cam["face"][1]) * reg["f"][0])
 
     img = _render(SLUG_TRUE, SLUG_WIN, SLUG_CONV, state, cam, face, **CASES[case])
-    return _fit(img, SLUG_WIN, SLUG_TRUE, SLUG_CONV, ("a", "b"), wood=False)
+    return _fit(img, SLUG_WIN, SLUG_TRUE, SLUG_CONV, ("a", "b"), wood=False, ties=ties)
 
 
-def wood_corner(case: str) -> dict[str, Any]:
+def wood_corner(case: str, ties: Ties = TIES) -> dict[str, Any]:
     state = DATA["wood"]["state"]
 
     def face(reg: dict[str, Array], k: Any) -> Array:
@@ -217,4 +218,4 @@ def wood_corner(case: str) -> dict[str, Any]:
         return np.asarray(k(WOOD_FACE[0]) * (1 - f0) + k(WOOD_FACE[1]) * f0 + reg["ramp"] * drop)
 
     img = _render(WOOD_TRUE, WOOD_WIN, WOOD_CONV, state, WOOD_CAM, face, **CASES[case])
-    return _fit(img, WOOD_WIN, WOOD_TRUE, WOOD_CONV, ("a", "b", "e"), wood=True)
+    return _fit(img, WOOD_WIN, WOOD_TRUE, WOOD_CONV, ("a", "b", "e"), wood=True, ties=ties)

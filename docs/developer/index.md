@@ -190,11 +190,15 @@ tests/
   that the extraction does not know about (the blur, the slant, a tapered
   bore, a face dimmer at its edge, the anchor's edge; and corner cases whose
   wall and ring underside are the wall model's own, drawn as the camera might
-  see them), fits them at full size, and compares every fitted temperature
-  within 1 K and the opening within 0.02 px with the values the image model
-  gave when it was validated. It takes about an hour on 16 cores (longer on a
-  busy machine), so it runs only with `CAPA_ANALYZE_RECOVERY=1`; `CAPA_ANALYZE_RECOVERY_WORKERS` sets the
-  processes (default 16). The fast unit tests fit smaller versions of the same
+  see them), and fits them at full size twice. With the fit's ties, every
+  fitted temperature within 1 K and the opening within 0.02 px of the values
+  this code gives (`expected_tied.json`, made from a run of the set: make them
+  again only for a change meant to move them, and say why in the commit), and
+  the slug and wood cases against what was drawn. With the scripts' rule for a
+  term (`methods.cavity.fit.SCRIPTS`), the same against the values the image
+  model gave when it was validated. It takes about an hour on 20 cores (longer
+  on a busy machine), so it runs only with `CAPA_ANALYZE_RECOVERY=1`;
+  `CAPA_ANALYZE_RECOVERY_WORKERS` sets the processes (default 16). The fast unit tests fit smaller versions of the same
   images in CI.
 - Tests that open a bundle compare it before and after with
   `capa_analyze.testing.snapshot`.

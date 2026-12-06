@@ -50,11 +50,19 @@ the reflected background is taken from it
    the camera sees it (`[camera_view]`), and fits the opening's radius, the face
    centre and the opening's out-of-round shape to the fit stretch's image, with
    every surface's radiance solved per 45° sector inside each step. The wall is
-   fitted with a top and a bottom level (linear in depth). On coupon runs the
+   fitted with a top and a bottom level (linear in depth). Every term with any
+   weight in the fit's pixels is solved; those the pixels barely see (the
+   face's centre, of which only its last few pixels are in view; the anchor
+   ring's narrow strip; the undersides outside the mirror's clean sectors) are
+   held by two ties of fixed strength: the face's centre within about 30 K of
+   its edge, and each sector within about 15 K of its surface's mean round the
+   circle. A well-seen sector leaves its tie as far as its pixels say: real
+   sectors differ by tens of kelvin, which the ties leave as they are. On coupon runs the
    anchor ring's edge is held at its measured radius, placed at its lower
-   corner's depth, and the face has its own term for a foil cooler toward its
+   corner's depth (the copper ring's inner wall, seen end-on about 85° from
+   face-on, mirrors the face just above it, so the face reaches the lower corner), and the face has its own term for a foil cooler toward its
    edge. The fit starts from the region's centre and a bore 0.5 mm wider than
-   the punched one (fired rings fit at 65.2 to 65.8 mm), and is run again on
+   the punched one (fired rings' bores fit 0.2 to 1.1 mm wider than punched), and is run again on
    the pixels drawn about its first result, as the series draws its pixels
    about the final one. The residual against the opening's radius, the rest
    held, checks where it stopped. Two more fits can check it, the wall as one
@@ -166,17 +174,10 @@ other results.
   one level reads up to 17 K high. The background takes the wall flat, under
   1 K on the face either way.
 - **The opening on wood runs.** With the anchor ring and the foil's cooler
-  edge beside it, the residual changes little with the opening's radius and
-  has shallow minima a few tenths of a pixel apart; the fit settles in the one
-  nearest its start, the region's centre. A redrawn region can move it: on
-  DF-72 the detected region's centre and a hand-set one 0.4 px away land
-  0.11 px apart, the wall's bands 2 to 4 K apart and the anchor ring's 7 K.
-- **Steps in the residual.** A term enters the solve only with 20 px of weight
-  in the fit's pixels. A weakly seen term (the face's centre on wood runs, the
-  anchor ring's narrow strip) crosses that as the geometry moves, and the
-  residual steps. The fit can stop on such a step
-  ([`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished)), and a check
-  fit started there cannot move (not judged).
+  edge beside it, the residual changes by only a few counts over half a pixel
+  of the opening's radius, so the image places the opening loosely; over that
+  half pixel the one-level wall moves about 25 K. Made-up wood images with
+  known openings come back within 0.05 to 0.06 px (median; 0.17 px at worst).
 - **The ring underside's corner.** The undersides are checks only: the face
   cannot see them.
 - **The mirror's spill.** Beyond the holder bore's corner only the mirror's

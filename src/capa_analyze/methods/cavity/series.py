@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from capa_analyze.methods.cavity.fit import MIN_TERM_PX, RIDGE, SECTORS, Bool
+from capa_analyze.methods.cavity.fit import SECTORS, TIES, Bool, Ties, normal_matrix
 from capa_analyze.methods.cavity.image_model import Array, Geometry, Term, Window, basis
 
 
@@ -64,18 +64,15 @@ def projector(
     *,
     sectors: Sequence[float] | Array = SECTORS,
     ss: int = 4,
+    ties: Ties = TIES,
 ) -> Projector:
-    """The pseudo-inverse of the image model at ``geo`` over ``mask``.
-
-    Terms with too little weight in the mask are left out, as in a fit.
-    """
+    """The pseudo-inverse of the image model at ``geo`` over ``mask``, its terms
+    held by ``ties`` as in a fit. The ties are linear in the levels, so the map
+    from an image to its levels stays one matrix."""
     images, names = basis(geo, window, np.asarray(sectors, dtype=float), ss, terms)
-    m = images[:, mask].T
-    keep = m.sum(axis=0) > MIN_TERM_PX
+    m, keep, sc, normal, _ = normal_matrix(images, mask, names, ties)
     mk = m[:, keep]
-    sc = np.sqrt((mk**2).sum(axis=0))
-    ms = mk / sc
-    op = np.linalg.solve(ms.T @ ms + RIDGE * np.eye(ms.shape[1]), ms.T) / sc[:, None]
+    op = np.linalg.solve(normal, (mk / sc).T) / sc[:, None]
     kept = tuple(n for n, k in zip(names, keep, strict=True) if k)
     return Projector(op, kept, mask, window, mk)
 

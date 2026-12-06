@@ -6,6 +6,19 @@ squares, with every surface's radiance per sector solved exactly inside each
 step: the model is linear in its radiances, so they never enter the nonlinear
 fit. The geometry is fitted as offsets from a starting geometry.
 
+Every term with any weight in the fit's pixels enters the solve. Some are seen
+by few pixels, or nearly alike over them: the face's centre term (the pixels
+see only the face's last few pixels, where it is near zero), the anchor ring's
+narrow strip, the undersides outside the mirror's clean sectors. Two priors of
+fixed strength (:class:`Ties`) hold them: the face's centre level near its edge
+level in each sector, and each sector's level of a term near that term's mean
+over its sectors. A term its pixels see well leaves its tie as far as they say;
+one barely seen stays near it. The fit minimises the misfit and the ties'
+penalty together. The scripts' rule instead (a term enters only with more than
+20 px of weight, :data:`SCRIPTS`) makes the residual jump as a term crosses the
+threshold, which stopped fits on those steps; it is kept for comparisons with
+the scripts' logged fits.
+
 The Jacobian is taken by forward differences with scipy's relative step of
 1 % of each offset (machine precision's square root, about 1.5e-8 px, at an
 offset of zero). The partial-pixel edges make the model change smoothly, so
@@ -22,8 +35,8 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass
-from typing import Any, cast
+from dataclasses import dataclass, field
+from typing import Any, NamedTuple, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,7 +44,15 @@ from scipy.optimize import least_squares
 
 from capa_analyze.core.errors import JobCancelledError
 from capa_analyze.methods.cavity.geometry import CavitySetup, in_sectors
-from capa_analyze.methods.cavity.image_model import Array, Geometry, Term, Window, basis
+from capa_analyze.methods.cavity.image_model import (
+    SURFACES,
+    Array,
+    Geometry,
+    Term,
+    Window,
+    basis,
+    default_terms,
+)
 
 SECTORS = np.arange(0.0, 361.0, 45.0)
 """Eight 45° sectors give the azimuthal variation."""
@@ -39,8 +60,6 @@ RIDGE = 1e-4
 """A weak pull to zero on poorly seen terms, with the columns scaled to unit length."""
 N_SHAPE = 4
 """Out-of-round terms fitted: 2θ and 3θ."""
-MIN_TERM_PX = 20.0
-"""A term enters the solve only with at least this many pixels' weight in the fit's mask."""
 DIFF_STEP = 0.01
 """Forward-difference step, relative to each offset (scipy's ``diff_step``)."""
 MASK_INSIDE_PX = 6.0
@@ -51,6 +70,78 @@ MASK_OUTER_MARGIN_PX = 4.4
 """In the mirror's clean sectors it runs to this far past the holder's outer edge."""
 
 Bool = NDArray[np.bool_]
+TermName = tuple[str, int, Term]
+PenaltyName = tuple[str, TermName]
+
+
+@dataclass(frozen=True)
+class Ties:
+    """How the solve holds weakly seen terms.
+
+    The ties are Gaussian priors in kelvin, turned into counts with
+    ``counts_per_k`` and weighed against a misfit of ``misfit_counts`` per pixel
+    (what real fits leave), so the same ties act alike on every image.
+
+    Attributes:
+        counts_per_k: The camera's counts per kelvin at 300 °C (surfaces' radiosity).
+        face_k: How far the face's centre level may stray from its edge level, K.
+        sector_k: How far a sector's level of a term may stray from the term's
+            mean over its sectors, K. Real sectors differ by tens of kelvin
+            where they are well seen, which the ties leave as they are.
+        misfit_counts: The misfit per pixel the ties are weighed against, counts.
+        min_term_px: When set, the scripts' rule instead of the ties: a term
+            enters only with more than this many pixels' weight in the mask.
+    """
+
+    counts_per_k: float = 76.5
+    face_k: float = 30.0
+    sector_k: float = 15.0
+    misfit_counts: float = 300.0
+    min_term_px: float | None = None
+
+    def keep(self, weights: Array) -> Bool:
+        """Which terms enter the solve, by their weight in the mask (px)."""
+        floor = 1e-9 if self.min_term_px is None else self.min_term_px
+        return np.asarray(weights > floor)
+
+    def named_rows(self, names: Sequence[TermName]) -> dict[PenaltyName, Array]:
+        """Each active face or sector tie and its row over the supplied columns."""
+        n = len(names)
+        out: dict[PenaltyName, Array] = {}
+        if self.min_term_px is not None or n == 0:
+            return out
+        at = {name: i for i, name in enumerate(names)}
+        face = self.misfit_counts / (self.face_k * self.counts_per_k)
+        for (surface, sector, term), i in at.items():
+            j = at.get((surface, sector, "b"))
+            if surface == "face" and term == "a" and j is not None:
+                row = np.zeros(n)
+                row[i], row[j] = face, -face
+                out["face", names[i]] = row
+        groups: dict[tuple[str, Term], list[int]] = {}
+        for i, (surface, _, term) in enumerate(names):
+            groups.setdefault((surface, term), []).append(i)
+        pull = self.misfit_counts / (self.sector_k * self.counts_per_k)
+        for members in groups.values():
+            if len(members) < 2:
+                continue
+            for i in members:
+                row = np.zeros(n)
+                row[members] = -pull / len(members)
+                row[i] += pull
+                out["sector", names[i]] = row
+        return out
+
+    def rows(self, names: Sequence[TermName]) -> Array:
+        """The penalty's rows over the kept terms, in counts."""
+        rows = self.named_rows(names)
+        return np.stack(list(rows.values())) if rows else np.zeros((0, len(names)))
+
+
+TIES = Ties()
+"""The ties a run's fit uses, at the default counts per kelvin."""
+SCRIPTS = Ties(min_term_px=20.0)
+"""The scripts' rule: no ties, a term in the solve only with over 20 px of weight."""
 
 
 def default_mask(
@@ -85,6 +176,7 @@ class FitResult:
         nfev: Model evaluations the fit took, not counting the differences.
         jacobian: The last Jacobian, residual by offset.
         converged: False when the fit stopped at its evaluation limit.
+        penalty: The ties' penalty at the fit (:class:`Levels`).
     """
 
     geometry: Geometry
@@ -97,6 +189,7 @@ class FitResult:
     nfev: int
     jacobian: Array
     converged: bool = True
+    penalty: Array = field(default_factory=lambda: np.zeros(0))
 
     @property
     def rms(self) -> float:
@@ -116,22 +209,74 @@ class FitResult:
         return np.asarray(np.tensordot(self.coef, self.images, axes=1), dtype=np.float64)
 
 
-def solve_levels(images: Array, mask: Bool, image: Array) -> tuple[Array, Bool, Array]:
-    """The levels of every basis image that best fit ``image`` over ``mask``.
+class Levels(NamedTuple):
+    """The levels at one geometry.
 
-    Returns:
-        The levels (zero for terms with too little weight), which were kept, and
-        the residual over the mask (model minus image), counts.
+    Attributes:
+        coef: Each term's level, counts (zero where not kept).
+        keep: Which terms entered the solve.
+        residual: Model minus image over the mask, counts.
+        penalty: The ties' penalty rows times the levels (``‖penalty‖²`` is the
+            penalty), counts on the misfit's scale.
     """
+
+    coef: Array
+    keep: Bool
+    residual: Array
+    penalty: Array
+
+    def objective(self) -> Array:
+        """What a fit minimises the squares of: the residual and the penalty."""
+        return np.concatenate([self.residual, self.penalty])
+
+
+def normal_matrix(
+    images: Array,
+    mask: Bool,
+    names: Sequence[TermName],
+    ties: Ties,
+    *,
+    slots: Mapping[PenaltyName, int] | None = None,
+) -> tuple[Array, Bool, Array, Array, Array]:
+    """The solve's pieces: the masked basis ``(pixels, terms)``, which terms are
+    kept, the kept columns' lengths, the normal matrix of the kept columns scaled
+    to unit length (ridge and ties included) and the ties' rows (in counts)."""
     m = images[:, mask].T
-    keep = m.sum(axis=0) > MIN_TERM_PX
+    keep = ties.keep(m.sum(axis=0))
     mk = m[:, keep]
     scale = np.sqrt((mk**2).sum(axis=0))
     ms = mk / scale
-    c = np.linalg.solve(ms.T @ ms + RIDGE * np.eye(ms.shape[1]), ms.T @ image[mask])
+    kept = [n for n, k in zip(names, keep, strict=True) if k]
+    active = ties.named_rows(kept)
+    rows = np.stack(list(active.values())) if active else np.zeros((0, len(kept)))
+    rs = rows / scale[None, :]
+    normal = ms.T @ ms + RIDGE * np.eye(ms.shape[1]) + rs.T @ rs
+    # Only active ties enter the solve. The nonlinear fit also needs each
+    # residual to keep its identity when the geometry hides a term.
+    if slots is not None and ties.min_term_px is None:
+        fixed = np.zeros((len(slots), len(kept)))
+        for name, row in active.items():
+            fixed[slots[name]] = row
+        rows = fixed
+    return m, keep, scale, normal, rows
+
+
+def solve_levels(
+    images: Array,
+    mask: Bool,
+    image: Array,
+    names: Sequence[tuple[str, int, Term]],
+    ties: Ties = TIES,
+    *,
+    slots: Mapping[PenaltyName, int] | None = None,
+) -> Levels:
+    """The levels of every basis image that best fit ``image`` over ``mask``,
+    held by ``ties``."""
+    m, keep, scale, normal, rows = normal_matrix(images, mask, names, ties, slots=slots)
+    c = np.linalg.solve(normal, (m[:, keep] / scale).T @ image[mask]) / scale
     coef = np.zeros(m.shape[1])
-    coef[keep] = c / scale
-    return coef, keep, m @ coef - image[mask]
+    coef[keep] = c
+    return Levels(coef, keep, m @ coef - image[mask], rows @ c)
 
 
 class GeometryFit:
@@ -149,6 +294,7 @@ class GeometryFit:
         mask: Pixels to fit; :func:`default_mask` about the start by default.
         sectors: Sector edges, degrees.
         ss: Subpixels per pixel.
+        ties: How the solve holds weakly seen terms (:class:`Ties`).
     """
 
     def __init__(
@@ -165,6 +311,7 @@ class GeometryFit:
         free_slant: bool = False,
         fit_anchor: bool = True,
         ss: int = 4,
+        ties: Ties = TIES,
     ) -> None:
         if free_slant and start.slant is None:  # start from the interpolated centres
             dz = start.setup.dims.holder_centre_depth - start.z_face
@@ -179,6 +326,15 @@ class GeometryFit:
         )
         self.sectors = np.asarray(sectors, dtype=float)
         self.ss = ss
+        self.ties = ties
+        possible = [
+            (surface, sector, term)
+            for sector in range(self.sectors.size - 1)
+            for surface in SURFACES
+            if surface != "anchor" or start.r_anchor is not None
+            for term in terms.get(surface, default_terms(surface))
+        ]
+        self.penalty_slots = {name: i for i, name in enumerate(ties.named_rows(possible))}
         self.blocks: list[tuple[str, int]] = [("r0", 1), ("centre", 2)]
         if fit_shape:
             self.blocks.append(("shape", N_SHAPE))
@@ -222,11 +378,14 @@ class GeometryFit:
                 kw["sigma"] = s.sigma + v[0]
         return dataclasses.replace(s, shape=tuple(float(x) for x in shape) + self.extra_shape, **kw)
 
-    def solve(self, geo: Geometry) -> tuple[Array, list[tuple[str, int, Term]], Array, Bool, Array]:
-        """The levels at a geometry: basis images, names, levels, kept, residual."""
+    def solve(self, geo: Geometry) -> tuple[Array, list[tuple[str, int, Term]], Levels]:
+        """The levels at a geometry: basis images, names and :class:`Levels`."""
         images, names = basis(geo, self.window, self.sectors, self.ss, self.terms)
-        coef, keep, res = solve_levels(images, self.mask, self.image)
-        return images, names, coef, keep, res
+        return (
+            images,
+            names,
+            solve_levels(images, self.mask, self.image, names, self.ties, slots=self.penalty_slots),
+        )
 
     def run(
         self,
@@ -250,7 +409,7 @@ class GeometryFit:
         def fun(q: Array) -> Array:
             if cancelled is not None and cancelled():
                 raise JobCancelledError("cavity fit cancelled")
-            return self.solve(self.geo(q))[4]
+            return self.solve(self.geo(q))[2].objective()
 
         # The stubs want an array for diff_step; scipy takes the scalar as the
         # scripts gave it, and the same value keeps their arithmetic.
@@ -264,12 +423,23 @@ class GeometryFit:
             workers=None if executor is None else _mapper(executor),
         )
         geo = self.geo(sol.x)
-        images, names, coef, keep, res = self.solve(geo)
+        images, names, lv = self.solve(geo)
         jac = np.asarray(sol.jac, dtype=float)
-        dof = max(res.size - jac.shape[1] - int(keep.sum()), 1)
-        err = np.sqrt(np.diag(np.linalg.pinv(jac.T @ jac) * (res @ res) / dof))
+        obj = lv.objective()
+        dof = max(lv.residual.size - jac.shape[1] - int(lv.keep.sum()), 1)
+        err = np.sqrt(np.diag(np.linalg.pinv(jac.T @ jac) * (obj @ obj) / dof))
         return FitResult(
-            geo, images, names, coef, keep, res, err, int(sol.nfev), jac, converged=sol.status != 0
+            geo,
+            images,
+            names,
+            lv.coef,
+            lv.keep,
+            lv.residual,
+            err,
+            int(sol.nfev),
+            jac,
+            converged=sol.status != 0,
+            penalty=lv.penalty,
         )
 
     def scan_r0(
@@ -281,18 +451,25 @@ class GeometryFit:
         executor: Executor | None = None,
         cancelled: Callable[[], bool] | None = None,
     ) -> tuple[Array, Array, float]:
-        """The residual's rms against ``r0`` about ``geo``, the rest held, and the
+        """The residual's rms against ``r0`` about ``geo``, the rest held, with the
+        ties' penalty spread over the pixels (what the fit minimises), and the
         minimum of the parabola through the lowest three points, px."""
         rs = geo.r0 + np.arange(-half, half + 1e-9, step)
 
         def one(r: float) -> float:
             if cancelled is not None and cancelled():
                 raise JobCancelledError("cavity fit cancelled")
-            return float(self.solve(dataclasses.replace(geo, r0=float(r)))[4].std())
+            lv = self.solve(dataclasses.replace(geo, r0=float(r)))[2]
+            if self.ties.min_term_px is not None:
+                return float(lv.residual.std())
+            return float(np.linalg.norm(lv.objective()) / np.sqrt(lv.residual.size))
 
         mapped: Iterable[float] = map(one, rs) if executor is None else executor.map(one, rs)
         rms = np.array(list(mapped))
-        i = int(np.clip(np.argmin(rms), 1, len(rs) - 2))
+        minimum = int(np.argmin(rms))
+        if self.ties.min_term_px is None and minimum in (0, len(rs) - 1):
+            return rs, rms, float(rs[minimum])
+        i = int(np.clip(minimum, 1, len(rs) - 2))
         a, b, c = rms[i - 1 : i + 2]
         den = a - 2 * b + c
         r_min = rs[i] + (0.5 * (a - c) / den * step if den > 0 else 0.0)
@@ -319,6 +496,7 @@ def fit_geometry(
     fit_anchor: bool = True,
     free_sigma: bool = False,
     ss: int = 4,
+    ties: Ties = TIES,
     executor: Executor | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> FitResult:
@@ -333,19 +511,24 @@ def fit_geometry(
         fit_anchor=fit_anchor,
         free_sigma=free_sigma,
         ss=ss,
+        ties=ties,
     )
     return fit.run(executor=executor, cancelled=cancelled)
 
 
 __all__ = [
     "DIFF_STEP",
-    "MIN_TERM_PX",
     "N_SHAPE",
     "RIDGE",
+    "SCRIPTS",
     "SECTORS",
+    "TIES",
     "FitResult",
     "GeometryFit",
+    "Levels",
+    "Ties",
     "default_mask",
     "fit_geometry",
+    "normal_matrix",
     "solve_levels",
 ]

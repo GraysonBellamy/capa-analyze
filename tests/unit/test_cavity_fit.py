@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from capa_analyze.core.errors import JobCancelledError
-from capa_analyze.methods.cavity.fit import FitResult, GeometryFit, default_mask
+from capa_analyze.methods.cavity.fit import SCRIPTS, FitResult, GeometryFit, default_mask
 from capa_analyze.methods.cavity.image_model import Array, Geometry, Term, render
 from capa_analyze.methods.cavity.series import projector, sector_medians
 
@@ -101,8 +101,72 @@ def test_the_series_projector_gives_the_fit_s_levels() -> None:
     )
 
 
+def test_every_seen_term_is_solved_and_the_unseen_face_centre_is_held() -> None:
+    res = fitted("flat", one_level=False)
+    fit = make_fit("flat", TOP_BOTTOM)
+    weight = res.images[:, fit.mask].sum(axis=1)
+    assert np.array_equal(res.keep, weight > 0)
+    # The fit's pixels see the face only near its edge, where its centre term is
+    # near zero; the tie keeps the centre near the edge's level (drawn level here).
+    centre, edge = median_c(res, ("face", "a")), median_c(res, ("face", "b"))
+    assert abs(centre - edge) < 30.0
+
+
+def test_the_residual_does_not_step_where_a_term_s_weight_crosses_a_threshold() -> None:
+    # Under a rule that a term enters the solve only with enough weight (the scripts'
+    # was 20 px), the residual jumps as a term crosses it; with the ties it changes
+    # smoothly. The threshold is set where the face's centre terms sit here.
+    t = true_geometry()
+    fit = make_fit("flat", TOP_BOTTOM)
+    images, names, _ = fit.solve(t)
+    weight = images[:, fit.mask].sum(axis=1)
+    centre = [
+        w for (s, _, term), w in zip(names, weight, strict=True) if (s, term) == ("face", "a")
+    ]
+    rule = make_fit("flat", TOP_BOTTOM)
+    rule.ties = dataclasses.replace(SCRIPTS, min_term_px=float(np.median(centre)))
+    rs = t.r0 + np.arange(-0.3, 0.31, 0.05)
+    tied, cut, kept = [], [], []
+    for r in rs:
+        geo = dataclasses.replace(t, r0=float(r))
+        tied.append(np.sqrt((fit.solve(geo)[2].objective() ** 2).mean()))
+        lv = rule.solve(geo)[2]
+        cut.append(lv.residual.std())
+        kept.append(int(lv.keep.sum()))
+    jumps = np.flatnonzero(np.diff(kept) != 0)
+    assert jumps.size, "no term crossed the threshold in the scan"
+    assert np.abs(np.diff(cut))[jumps].max() > 5.0 * np.median(np.abs(np.diff(cut)))
+    tied_steps = np.abs(np.diff(tied))
+    assert tied_steps.max() < 3.0 * np.median(tied_steps)
+
+
 def test_cancelling_stops_the_fit() -> None:
     fit = make_fit("flat", TOP_BOTTOM)
     calls = iter(range(100))
     with pytest.raises(JobCancelledError):
         fit.run(cancelled=lambda: next(calls) >= 2)
+
+
+def test_ties_keep_their_identity_as_terms_leave_the_pixels() -> None:
+    fit = make_fit("flat", TOP_BOTTOM)
+    cx, cy = fit.start.c_face
+    x0, y0, width, height = WINDOW
+    y, x = np.indices((height, width))
+    fit.mask = np.abs(np.hypot(x + x0 - cx, y + y0 - cy) - (fit.start.r0 - 4)) < 1
+    sizes = []
+    for offset in (-2.0, 0.0, 2.0):
+        geo = dataclasses.replace(fit.start, r0=fit.start.r0 + offset)
+        _, names, lv = fit.solve(geo)
+        active = [n for n, k in zip(names, lv.keep, strict=True) if k]
+        sizes.append(len(active))
+        rows = fit.ties.named_rows(active)
+        expected = np.zeros(len(fit.penalty_slots))
+        for name, row in rows.items():
+            expected[fit.penalty_slots[name]] = row @ lv.coef[lv.keep]
+        inactive = sorted(set(range(len(fit.penalty_slots))) - {fit.penalty_slots[n] for n in rows})
+        assert np.all(lv.penalty[inactive] == 0.0)
+        np.testing.assert_allclose(lv.penalty, expected, atol=1e-7)
+    assert len(set(sizes)) > 1
+    rs, rms, minimum = fit.scan_r0(geo, half=0.1, step=0.05)
+    assert rs[0] <= minimum <= rs[-1]
+    assert rms[2] == pytest.approx(np.linalg.norm(lv.objective()) / np.sqrt(lv.residual.size))

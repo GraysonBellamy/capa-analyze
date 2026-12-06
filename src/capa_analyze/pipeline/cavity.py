@@ -42,6 +42,7 @@ metres; the registry's are mm.
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import math
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -59,8 +60,20 @@ from capa_analyze.core.quality import QaCode, QaItem, Severity
 from capa_analyze.instrument.models import RigEntry
 from capa_analyze.ir.sources import FrameSource
 from capa_analyze.methods.cavity.edges import Circle, holder_circle, side_azimuths
-from capa_analyze.methods.cavity.fit import FitResult, GeometryFit, default_mask
-from capa_analyze.methods.cavity.geometry import CameraGeometry, CavityDims, CavitySetup
+from capa_analyze.methods.cavity.fit import (
+    SECTORS,
+    TIES,
+    FitResult,
+    GeometryFit,
+    Ties,
+    default_mask,
+)
+from capa_analyze.methods.cavity.geometry import (
+    CameraGeometry,
+    CavityDims,
+    CavitySetup,
+    in_sectors,
+)
 from capa_analyze.methods.cavity.image_model import Geometry, Term, Window
 from capa_analyze.methods.cavity.series import Projector, projector
 from capa_analyze.methods.cavity.viewfactors import (
@@ -69,6 +82,7 @@ from capa_analyze.methods.cavity.viewfactors import (
     receiver_rows,
     region_weights,
 )
+from capa_analyze.methods.radiometry import planck
 from capa_analyze.methods.radiometry.background import BandTable
 from capa_analyze.pipeline.products import (
     CAVITY_FIT,
@@ -79,7 +93,7 @@ from capa_analyze.pipeline.products import (
 from capa_analyze.pipeline.recipe import CavityRecipe
 
 STAGE = "ir"
-CAVITY_VERSION = 6
+CAVITY_VERSION = 7
 """Code version in the cavity keys; raise it when a change moves any cavity number."""
 MM = 1e-3
 NS = 1_000_000_000
@@ -103,9 +117,14 @@ SATURATION_MARGIN_PX = 6
 """Frames with a pixel at the raw limits this close round the window are left out."""
 FIRED_GROWTH = 0.5 * MM
 """The fit starts from a bore this much wider than the punched one: fired rings'
-fitted bores are 65.2 to 65.8 mm against 65.0 punched. On a wood run the residual
-has shallow minima a few tenths of a pixel apart in the opening's radius, and the
-fit settles in the one nearest its start, so the start is fixed, not searched."""
+bores fit 0.2 to 1.1 mm wider than the punched 65.0 mm. On a wood run the residual
+changes by only a few counts over half a pixel of the opening's radius, so the
+image places the opening loosely there; the start is fixed, not searched."""
+CLEAN_OVERLAP_DEG = 15.0
+"""A sector counts for the holder's underside and beyond when at least this much
+of it lies in the mirror's clean sectors; elsewhere they are barely seen."""
+UNDERSIDES = ("holderunder", "beyond")
+"""Surfaces reported from the clean sectors only."""
 FLAT_SCAN_COUNTS = 1.0
 """A scan that changes the residual by less than this (counts) over ±0.2 px is flat."""
 CHECK_FIT_EVALUATIONS = 150
@@ -156,6 +175,19 @@ def cavity_setup(rig: RigEntry) -> CavitySetup | None:
         side_sectors_deg=v.side_sectors_deg,
     )
     return CavitySetup(dims, camera)
+
+
+TIES_AT_K = 573.15
+"""The ties' kelvin are turned into counts at the camera's slope here (300 °C)."""
+
+
+def counts_per_k(response: dict[str, float], mirror_rho: float) -> float:
+    """The camera's counts per kelvin of a surface's radiosity (emissivity 1) at
+    :data:`TIES_AT_K`, seen through the mirror (the air's few per cent left out:
+    it sets only how firmly the ties hold)."""
+    lo = float(planck.signal(TIES_AT_K - 0.5, response))
+    hi = float(planck.signal(TIES_AT_K + 0.5, response))
+    return mirror_rho * (hi - lo)
 
 
 def geometry_to_dict(geo: Geometry) -> dict[str, Any]:
@@ -330,6 +362,17 @@ def circles(geo: Geometry) -> list[dict[str, Any]]:
     if geo.r_anchor is not None:
         add("Anchor ring's edge", geo.c_face, geo.r_anchor)
     return out
+
+
+def clean_sectors(setup: CavitySetup) -> tuple[int, ...]:
+    """The fit's 45° sectors that see the holder's underside and beyond cleanly:
+    those with at least :data:`CLEAN_OVERLAP_DEG` inside the mirror's clean sectors."""
+    out = []
+    for k, (a, b) in enumerate(itertools.pairwise(SECTORS)):
+        az = np.arange(a + 0.5, b, 1.0)
+        if in_sectors(az, setup.camera.side_sectors_deg).sum() >= CLEAN_OVERLAP_DEG:
+            out.append(k)
+    return tuple(out)
 
 
 def skipped(
@@ -668,6 +711,7 @@ def fit_cavity(
     threads: int,
     say: Say,
     cancelled: Callable[[], bool] | None,
+    ties: Ties = TIES,
 ) -> CavityResult:
     """The stage up to the fit and its checks (see :func:`run_cavity`), keyed."""
     plan = plan_cavity(
@@ -682,6 +726,7 @@ def fit_cavity(
         "face": face.facts,
         "rig_sha256": rig_digest,
         "roi": roi.model_dump(),
+        "ties": dataclasses.asdict(ties),
         "version": CAVITY_VERSION,
     }
     fit_key = product_key(CAVITY_FIT, fit_inputs)
@@ -691,7 +736,9 @@ def fit_cavity(
         result = _from_product(plan.setup, cached, products.facts(CAVITY_FIT, fit_key)["result"])
         result.reused["cavity_fit"] = True
     else:
-        result = _fit(plan, cav, source, roi, face, threads=threads, say=say, cancelled=cancelled)
+        result = _fit(
+            plan, cav, source, roi, face, threads=threads, say=say, cancelled=cancelled, ties=ties
+        )
         result.reused["cavity_fit"] = False
     if result.ran:
         # Judged on every processing, so changed limits take effect on a stored fit.
@@ -729,6 +776,7 @@ def run_cavity(
     threads: int,
     say: Say,
     cancelled: Callable[[], bool] | None,
+    ties: Ties = TIES,
 ) -> CavityResult:
     """The cavity bands stage for one run (see the module's description).
 
@@ -749,6 +797,8 @@ def run_cavity(
         threads: Threads for the fit's model evaluations.
         say: Progress.
         cancelled: Polled between steps; True stops the job.
+        ties: How the fit holds weakly seen terms, with the camera's counts per
+            kelvin (:func:`counts_per_k`).
 
     Returns:
         The result; ``ran`` is False, with a QA item saying why, when the stage did
@@ -774,6 +824,7 @@ def run_cavity(
         threads=threads,
         say=say,
         cancelled=cancelled,
+        ties=ties,
     )
     if not result.ran:
         return result
@@ -789,7 +840,7 @@ def run_cavity(
     coupon = (
         result.geometry.r_anchor is not None or result.settings.get("kind") != "emissivity_slug"
     )
-    projectors = series_projectors(result, coupon, cav.subpixels)
+    projectors = series_projectors(result, coupon, cav.subpixels, ties)
     result.names = {form: list(p.names) for form, p in projectors.items()}
     result.reused["cavity_series"] = table is not None
     if table is None:
@@ -858,6 +909,7 @@ def _fit(
     threads: int,
     say: Say,
     cancelled: Callable[[], bool] | None,
+    ties: Ties,
 ) -> CavityResult:
     assert face.depth_m is not None
     coupon = plan.coupon
@@ -901,22 +953,25 @@ def _fit(
     fit_anchor = plan.anchor == "free"
     with ThreadPoolExecutor(max(1, threads)) as ex:
         say(2, 4, "Cavity bands: fit 1 of 3")
-        first = GeometryFit(img, window, start, two, ss=ss, fit_anchor=fit_anchor).run(
+        first = GeometryFit(img, window, start, two, ss=ss, fit_anchor=fit_anchor, ties=ties).run(
             executor=ex, cancelled=cancelled
         )
         # Fitted again on the pixels about the first fit, as the series' pixels
         # are drawn about the result, so the start does not choose the pixels.
         mask = default_mask(window, first.geometry.c_face, first.geometry.r0, setup)
-        main = GeometryFit(img, window, first.geometry, two, mask, ss=ss, fit_anchor=fit_anchor)
+        main = GeometryFit(
+            img, window, first.geometry, two, mask, ss=ss, fit_anchor=fit_anchor, ties=ties
+        )
         res = main.run(executor=ex, cancelled=cancelled)
         scan_r, scan_rms, scan_min = main.scan_r0(res.geometry, executor=ex, cancelled=cancelled)
-        fits: dict[str, dict[str, Any]] = {"top_bottom": _fit_record(res)}
+        clean = clean_sectors(setup)
+        fits: dict[str, dict[str, Any]] = {"top_bottom": _fit_record(res, clean)}
         if cav.check_fits:
             say(3, 4, "Cavity bands: fit 2 of 3")
             r1 = GeometryFit(
-                img, window, res.geometry, one, mask, ss=ss, fit_anchor=fit_anchor
+                img, window, res.geometry, one, mask, ss=ss, fit_anchor=fit_anchor, ties=ties
             ).run(executor=ex, cancelled=cancelled, max_evaluations=CHECK_FIT_EVALUATIONS)
-            fits["one_level"] = _fit_record(r1)
+            fits["one_level"] = _fit_record(r1, clean)
             say(3, 4, "Cavity bands: fit 3 of 3")
             # As the slant was checked when it was measured: the wall one level.
             r2 = GeometryFit(
@@ -928,8 +983,9 @@ def _fit(
                 ss=ss,
                 fit_anchor=fit_anchor,
                 free_slant=True,
+                ties=ties,
             ).run(executor=ex, cancelled=cancelled, max_evaluations=CHECK_FIT_EVALUATIONS)
-            fits["free_slant"] = _fit_record(r2)
+            fits["free_slant"] = _fit_record(r2, clean)
     say(4, 4, "Cavity bands: checks")
     model = res.model()
     result = CavityResult(
@@ -964,15 +1020,19 @@ def _fit(
     return result
 
 
-def _fit_record(res: FitResult) -> dict[str, Any]:
-    vals = res.values()
+def _fit_record(res: FitResult, clean: tuple[int, ...]) -> dict[str, Any]:
+    vals: dict[str, list[float]] = {}
+    for (surface, sector, term), c, k in zip(res.names, res.coef, res.keep, strict=True):
+        if k and (surface not in UNDERSIDES or sector in clean):
+            vals.setdefault(f"{surface}:{term}", []).append(float(c))
     return {
         "geometry": geometry_to_dict(res.geometry),
         "rms": res.rms,
+        "penalty_rms": float(np.sqrt((res.penalty**2).sum() / max(res.residual.size, 1))),
         "nfev": res.nfev,
         "converged": res.converged,
         "err": res.err.tolist(),
-        "levels": {f"{s}:{t}": float(np.median(v)) for (s, t), v in vals.items()},
+        "levels": {key: float(np.median(v)) for key, v in vals.items()},
     }
 
 
@@ -1123,8 +1183,7 @@ def _check_qa(result: CavityResult) -> list[QaItem]:
                     Severity.WARNING,
                     f"The residual against the opening's radius is lowest {c.value:.3f} px from "
                     f"the fitted {geo.r0:.3f} px (limit {c.limit:.2f}): the fit stopped short of "
-                    "its minimum, often at a step in the residual where a term enters or leaves "
-                    "the solve. Look at the residual against the opening's radius on the Cavity "
+                    "its minimum. Look at the residual against the opening's radius on the Cavity "
                     "page; for camera bands, fit another stretch (ir.cavity.fit_window) or choose "
                     "another background for this run.",
                     value=round(c.value, 4),
@@ -1238,14 +1297,16 @@ def _from_product(
 # --- pass B ---------------------------------------------------------------------------------
 
 
-def series_projectors(result: CavityResult, coupon: bool, ss: int) -> dict[str, Projector]:
+def series_projectors(
+    result: CavityResult, coupon: bool, ss: int, ties: Ties = TIES
+) -> dict[str, Projector]:
     """The pseudo-inverses of both wall forms at the run's geometry, over the mask
     about the fitted opening."""
     geo, window = result.geometry, result.window
     assert geo is not None and window is not None
     mask = default_mask(window, geo.c_face, geo.r0, geo.setup)
     return {
-        form: projector(geo, window, mask, _terms(coupon, wall), ss=ss)
+        form: projector(geo, window, mask, _terms(coupon, wall), ss=ss, ties=ties)
         for form, wall in FORMS.items()
     }
 
@@ -1366,8 +1427,12 @@ COVER_RANGE_RATIO = 3.0
 median is not covered."""
 
 
-def _sector_block(series: pl.DataFrame, form: str, surface: str, term: str) -> Array:
+def _sector_block(
+    series: pl.DataFrame, form: str, surface: str, term: str, clean: tuple[int, ...] | None = None
+) -> Array:
     cols = [c for c in series.columns if c.startswith(f"{form}|{surface}|{term}|")]
+    if clean is not None and surface in UNDERSIDES:
+        cols = [c for c in cols if int(c.rsplit("|", 1)[1]) in clean]
     if not cols:
         return np.zeros((series.height, 0))
     return np.column_stack([series[c].to_numpy().astype(float) for c in cols])
@@ -1392,14 +1457,18 @@ def covered_rows(series: pl.DataFrame, wall: str) -> NDArray[np.bool_]:
 
 
 def temperature_table(
-    series: pl.DataFrame, wall: str, to_k: Callable[[Array], Array]
+    series: pl.DataFrame,
+    wall: str,
+    to_k: Callable[[Array], Array],
+    clean: tuple[int, ...] | None = None,
 ) -> pl.DataFrame:
     """Per row: each reported surface's median over sectors, and the sector
     minimum and maximum, as radiosity temperatures (K); ``covered`` and the
     residuals.
 
     ``to_k`` turns counts into radiosity temperature (ε = 1) through the run's
-    mirror and air.
+    mirror and air. The holder's underside and beyond are taken over the
+    ``clean`` sectors only (:func:`clean_sectors`; every sector when None).
     """
     cols: dict[str, Any] = {
         "time_s": series["time_s"].to_numpy(),
@@ -1409,11 +1478,11 @@ def temperature_table(
         "rms_one_level_counts": series["rms_one_level"].to_numpy(),
     }
     for (form, surface, term), label in LABELS.items():
-        block = _sector_block(series, form, surface, term)
+        block = _sector_block(series, form, surface, term, clean)
         if block.shape[1] == 0:
             continue
         if (surface, term) == ("face", "e"):
-            block = block + _sector_block(series, form, "face", "b")
+            block = block + _sector_block(series, form, "face", "b", clean)
         with np.errstate(invalid="ignore"):
             cols[f"{label}_k"] = to_k(np.median(block, axis=1))
             cols[f"{label}_min_k"] = to_k(np.min(block, axis=1))

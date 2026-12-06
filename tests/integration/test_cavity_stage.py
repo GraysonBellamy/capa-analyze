@@ -48,11 +48,10 @@ FAST = {
     "ir.uncertainty.method": "none",
 }
 """The fit at two subpixels without the two check fits, and no Monte Carlo."""
-BORE_MM = 0.2
-"""How near the drawn bore the fit comes. The scene's face is level out to its
-edge; within the fit's pixels the face's centre term has under 20 px of weight
-and is left out, so the face's edge is not drawn exactly and the opening reads
-about 0.14 px (0.14 mm of bore) inside the drawn one."""
+BORE_MM = 0.05
+"""How near the drawn bore the fit comes: the opening within about 0.02 px of the
+drawn one (0.02 mm of bore). Under the scripts' rule for a term, which left the
+face's centre term out of the solve here, it read 0.14 px inside."""
 
 
 def _process(path: Path, root: Path, recipe: Recipe) -> tuple[Revision, ProductStore]:
