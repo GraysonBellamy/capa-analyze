@@ -1,0 +1,163 @@
+---
+description: The cavity bands stage. The cavity under the painted face fitted once per run with the image model, each surface's radiance through the run, its checks, and the camera-band background.
+---
+
+# Cavity bands
+
+The IR camera looks up through the fold mirror at the painted face and the
+cavity under it. Each surface of the cavity shows as a thin ring round the
+face in the image:
+
+| Surface | In the image |
+|---|---|
+| The insulation ring's bore wall | from the opening (the bore's top edge) out to the bore's bottom edge |
+| The ring's underside | out to the cup floor's opening |
+| The holder's bore | the cup floor's edge and the holder's bore wall, out to its visible bottom corner |
+| The holder's underside | out to its outer edge |
+| Beyond | past the holder's outer edge |
+| The copper anchor ring (coupon runs) | a narrow ring just inside the bore's top edge |
+
+The **cavity bands** stage fits where these rings sit once per run, then reads
+each surface's in-band radiance through the run. Processing a run with IR runs
+it (`ir.cavity.run`); it changes no number of the back-face temperature unless
+the reflected background is taken from it
+(`ir.radiometry.background.provider = "camera_bands"`).
+
+## What it does
+
+1. **Two stretches of the run.** The *fit stretch* is hot and steady: a slug
+   run's hottest hold, its last 300 s (`ir.cavity.fit_seconds`); a coupon run's
+   last 300 s of exposure. A coupon heated unevenly through the wood does not
+   place the opening early in the run, so the geometry is fitted at the end and
+   held for the whole run. The *cold stretch* is the baseline window, else the
+   cold window, else the minute before exposure. Either can be named instead
+   (`ir.cavity.fit_window`, `ir.cavity.cold_window`: a method window such as
+   `"hold#3"`, or `[start, end]` in exposure seconds).
+2. **Mean images.** The mean counts of each stretch, frames with a pixel at
+   the camera's raw limits near the cavity left out.
+3. **The holder's outer edge**, on the warm image minus the cold one: the
+   steepest fall along rays in the mirror's clean sectors, and a circle
+   through it. Without such an edge the stage does not run.
+4. **The fit.** The image model draws every surface as a ring at its own
+   depth from the rig entry's cavity facts (`[cavity]`), blurred and slanted as
+   the camera sees it (`[camera_view]`), and fits the opening's radius, the face
+   centre and the opening's out-of-round shape to the fit stretch's image, with
+   every surface's radiance solved per 45° sector inside each step. The wall is
+   fitted with a top and a bottom level (linear in depth). On coupon runs the
+   anchor ring's edge is held at its measured radius, placed at its lower
+   corner's depth, and the face has its own term for a foil cooler toward its
+   edge. The fit starts from the region's centre and a bore 0.5 mm wider than
+   the punched one (fired rings fit at 65.2 to 65.8 mm), and is run again on
+   the pixels drawn about its first result, as the series draws its pixels
+   about the final one. The residual against the opening's radius, the rest
+   held, checks where it stopped. Two more fits can check it, the wall as one
+   level and the slant left free (`ir.cavity.check_fits`, off by default: they
+   take most of the stage's time).
+5. **The series.** Every timed frame is read once more. Each 1 s bin from the
+   exposure's start (`ir.cavity.step_s`) is averaged over the fit's pixels and
+   multiplied by the model's pseudo-inverse at the fitted geometry, for the
+   wall one level and the wall top and bottom. A bin with fewer than half its
+   usual frames, or whose wall or holder bore varies round the circle more than
+   three times as much as usual, is not covered.
+
+The first processing of a run adds about 3 to 10 minutes with 4 threads (the
+two fits, the scan, and one more read of the IR file, which is the larger part
+on a long slug run); the two check fits add 3 to 55 minutes more. Later
+processing reuses the stored fit and series, and judges the checks again with
+the recipe's limits.
+
+## The checks
+
+| Check | Limit | When it fails |
+|---|---|---|
+| The holder's outer edge against the radius the registry predicts (95.60 px) | the registry's `holder_edge_tolerance_px` (0.2 px) | [`CAVITY_HOLDER_EDGE`](qa-codes.md#cavity_holder_edge): the camera or mirror moved, or the run was on another setup |
+| The residual's minimum against the fitted opening (not judged when the residual is flat, below) | `ir.cavity.checks.r0_scan_px` (0.02 px) | [`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished) |
+| The residual over ±0.2 px of the opening changes by at least 1 count | — | [`CAVITY_OPENING_LOOSE`](qa-codes.md#cavity_opening_loose), information: the image places the opening only loosely (wood runs) |
+| With the check fits: the one-level fit's opening against the top-and-bottom fit's, and its residual | `wall_split_px` (0.15 px), `wall_residual_ratio` (1.2) | [`CAVITY_WALL_STEEP`](qa-codes.md#cavity_wall_steep): the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry) |
+| With the check fits: the slant fitted free (wall one level) against the camera's, where each puts the bore's bottom edge against the opening | `slant_px` (0.3 px) | [`CAVITY_SLANT`](qa-codes.md#cavity_slant) |
+| The residual's rms against the face's signal above the holder's surroundings | `residual_ratio` | [`CAVITY_RESIDUAL`](qa-codes.md#cavity_residual) |
+
+A check fit that did not move from the main fit's result, or did not converge
+within 150 evaluations, cannot judge its check: the check is then not judged
+([`CAVITY_CHECK_NOT_JUDGED`](qa-codes.md#cavity_check_not_judged),
+information), and neither passes nor fails the run.
+
+Every failure is a warning. When the reflected background is
+`camera_bands`, a failed holder edge or an unfinished fit stops processing
+instead, with the remedy, and so does a run whose face cannot be placed for
+want of a thickness
+([`CAVITY_THICKNESS_MISSING`](qa-codes.md#cavity_thickness_missing)). A run
+the stage does not apply to (a run that is neither a coupon nor a slug run, a
+rig entry without cavity facts, no holder edge in the image, the stage turned
+off) gets [`CAVITY_SKIPPED`](qa-codes.md#cavity_skipped), and so does a
+failure inside the stage, as a warning; with camera bands such a failure stops
+processing instead.
+
+## The camera-band background
+
+`ir.radiometry.background.provider = "camera_bands"` takes the reflected
+background from the run's own bands, as a [band table](band-table.md) in the
+research's format with its 43 bands:
+
+| Bands | Temperature | Weight |
+|---|---|---|
+| `bore_0` … `bore_19` | The wall one level, flat (`ir.cavity.wall = "one_level"`); `"top_bottom"` takes the line between its top and bottom | The region's view factors |
+| `ringunder_0`, `ringunder_1` | The ring underside's inner and outer edge | 0 (the face cannot see it) |
+| `cupfloor_edge` | The holder bore's top | The region's |
+| `holderbore_0` … `holderbore_5` | Linear in depth from the holder bore's top to its bottom | The region's |
+| `holderunder_0` … `holderunder_2` | Inner to outer edge, linear | 0 |
+| `gap_mouth`, `cooledwall_0` … `cooledwall_5` | The corrected inner-wall thermocouple | The region's |
+| `aperture` | The mirror temperature (the open end) | The region's |
+| `ceiling_0` … `ceiling_2` | The face's own reading (a placeholder) | 0 |
+
+Temperatures are radiosity temperatures (emissivity 1) through the run's own
+mirror and air. The weights are first-hit view factors of the cavity's bands,
+traced for this run: the face at its depth (the sample's thickness and the
+adhesive and foil), the bore at its fitted diameter, and the pixels of the
+run's region (detected or drawn) placed about the fitted face centre with the
+face's pixel size. Each frame takes its nearest row's coverage: frames on
+rows the series does not cover use the fraction table, are marked ambient
+unmeasured and are counted in
+[`BACKGROUND_FALLBACK_FRAMES`](qa-codes.md#background_fallback_frames). (In
+the stored table those rows hold their neighbours' values; an imported table
+covers the span from its first to its last covered row.) The camera bands move together
+by one draw of `ir.radiometry.background.sigma_band_k` in the uncertainty, as
+an imported table's do.
+
+Every revision the stage ran in holds the table (`band_table_camera.npz`),
+whatever the background, so the two can be compared before choosing.
+
+## Files
+
+| File | What |
+|---|---|
+| `product_cavity.parquet` | One row per 1 s bin: `time_s`, `frames`, `covered`, the residual's rms (`rms_counts`, `rms_one_level_counts`), and per surface its median over sectors and the sector minimum and maximum, K: `wall_one_level_k`, `wall_top_k`, `wall_bottom_k`, `ring_underside_inner_k`, `ring_underside_outer_k`, `holder_bore_top_k`, `holder_bore_bottom_k`, `holder_underside_inner_k`, `holder_underside_outer_k`, `beyond_k`, `face_centre_k`, `face_edge_k`, and on coupon runs `face_rim_k` and `anchor_k` (each with `_min_k` and `_max_k`); `camera_background_k`, the camera bands' effective background at the nominal camera response, on covered rows |
+| `cavity_fit.npz` | The fit and cold images, the model, the residual and the fit's pixels, over the fit's window |
+| `cavity.json` | The geometry (px and mm), every fit, the residual against the opening, the holder edge, the checks with their values and limits, the settings and the product keys |
+| `band_table_camera.npz` | The run's camera-band table |
+
+The Cavity bands table and the band table can be exported with the run's
+other results.
+
+## Limits
+
+- **The wall's shape.** The camera sees the bore wall nearly edge-on and
+  places its level well and its slope poorly; on wood runs a steep wall read as
+  one level reads up to 17 K high. The background takes the wall flat, under
+  1 K on the face either way.
+- **The opening on wood runs.** With the anchor ring and the foil's cooler
+  edge beside it, the residual changes little with the opening's radius and
+  has shallow minima a few tenths of a pixel apart; the fit settles in the one
+  nearest its start, the region's centre. A redrawn region can move it: on
+  DF-72 the detected region's centre and a hand-set one 0.4 px away land
+  0.11 px apart, the wall's bands 2 to 4 K apart and the anchor ring's 7 K.
+- **Steps in the residual.** A term enters the solve only with 20 px of weight
+  in the fit's pixels. A weakly seen term (the face's centre on wood runs, the
+  anchor ring's narrow strip) crosses that as the geometry moves, and the
+  residual steps. The fit can stop on such a step
+  ([`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished)), and a check
+  fit started there cannot move (not judged).
+- **The ring underside's corner.** The undersides are checks only: the face
+  cannot see them.
+- **The mirror's spill.** Beyond the holder bore's corner only the mirror's
+  clean side sectors are fitted; the support rods are not masked yet.

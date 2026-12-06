@@ -15,6 +15,7 @@ The exact details, one subject per page.
 | You choose which pixels of the region count for the back-face temperature | [Filters](filters.md) |
 | You add photos, weighings or notes to a run after the test | [Adding to a run after the test](addenda.md) |
 | You import a run's band table for the reflected background | [Band tables](band-table.md) |
+| You want to know what the cavity under the face read, or take the background from it | [Cavity bands](cavity-bands.md) |
 | You pack an IR file to save space, or restore it | [Packed IR files](ir-pack.md) |
 | You look up a camera fit, the mirror, the paint emissivity or a rig value | [Instrument registry](instrument-registry.md) |
 | You remake a calibration from new measurements | [Calibration workflows](calibration.md) |

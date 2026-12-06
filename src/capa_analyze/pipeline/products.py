@@ -7,7 +7,9 @@ analysis/<run_id>/store/
 ├── ir_overview/<key>/       arrays.npz (variance, mean, maximum, ... images), product.json
 ├── frame_counts/<key>/      table.parquet (the region's raw statistics per frame), product.json
 ├── ir_solution/<key>/       table.parquet (per-frame temperature and budget), product.json
-└── ir_pixels/<key>/         arrays.npz (2 Hz native pixel temperatures of the region), product.json
+├── ir_pixels/<key>/         arrays.npz (2 Hz native pixel temperatures of the region), product.json
+├── cavity_fit/<key>/        arrays.npz (the cavity fit's images), product.json (geometry, checks)
+└── cavity_series/<key>/     table.parquet (each 1 s bin's cavity levels), product.json
 ```
 
 A key is the SHA-256 of the canonical JSON of everything the product depends
@@ -48,6 +50,8 @@ OVERVIEW = "ir_overview"
 FRAME_COUNTS = "frame_counts"
 IR_SOLUTION = "ir_solution"
 IR_PIXELS = "ir_pixels"
+CAVITY_FIT = "cavity_fit"
+CAVITY_SERIES = "cavity_series"
 
 
 def library_versions(names: tuple[str, ...]) -> dict[str, str | None]:

@@ -9,9 +9,12 @@ check -> exposure -> mass -> thermocouples -> segmentation -> frame counts
 ``product_1s.parquet`` (1 s table on exposure time), ``product_mass_samples.parquet``
 (every balance sample in the window), ``product_frames.parquet`` (one row per
 timed IR frame: mask statistics, temperature and budget, when the run has
-IR), ``summary.json``, ``qa.json``, ``provenance.json`` and
-``recipe.resolved.toml``. The mass fit, the IR overview, the frame counts and
-the IR solution are keyed products, reused when their inputs are unchanged.
+IR), the cavity bands when that stage ran (``product_cavity.parquet``,
+``cavity_fit.npz``, ``cavity.json``, ``band_table_camera.npz``),
+``summary.json``, ``qa.json``, ``provenance.json`` and
+``recipe.resolved.toml``. The mass fit, the IR overview, the frame counts,
+the IR solution and the cavity fit and series are keyed products, reused when
+their inputs are unchanged.
 
 :func:`process_region_counts` is the IR-only sequence: the raw counts inside a
 region drawn by hand, without the mass or temperature stages.
@@ -33,7 +36,7 @@ from capa_analyze.bundle.integrity import read_seal
 from capa_analyze.core.errors import BundleError, CapaAnalyzeError
 from capa_analyze.core.quality import QaCode, QaItem, Severity, worst
 from capa_analyze.instrument import Registry
-from capa_analyze.pipeline.inputs import InputStore
+from capa_analyze.pipeline.inputs import InputStore, band_table_arrays
 from capa_analyze.pipeline.ir import (
     FRAMES_PRODUCT_COLUMNS,
     PIXELS_COLUMNS,
@@ -61,6 +64,10 @@ PRODUCT_SAMPLES = "product_mass_samples.parquet"
 PRODUCT_PIXELS = "product_pixels.parquet"
 FILTER_REGION = "filter_region.npz"
 SUMMARY = "summary.json"
+PRODUCT_CAVITY = "product_cavity.parquet"
+CAVITY_FIT_FILE = "cavity_fit.npz"
+CAVITY_JSON = "cavity.json"
+CAMERA_BAND_TABLE = "band_table_camera.npz"
 
 MASS_1S_COLUMNS = (
     "time_s",
@@ -355,6 +362,7 @@ def process_run(
             staged.write_table(PRODUCT_PIXELS, ir.pixels, PIXELS_COLUMNS)
         if ir.region_maps is not None:
             staged.write_arrays(FILTER_REGION, ir.region_maps)
+        _write_cavity(staged, ir)
         severity = worst(qa)
         region = (
             None
@@ -425,13 +433,33 @@ def process_run(
         raise
 
 
+def _write_cavity(staged: Any, ir: Any) -> None:
+    """The cavity bands' files, when the stage ran."""
+    cavity = ir.cavity
+    if cavity is None:
+        return
+    record: dict[str, Any] = cavity.facts()
+    if cavity.ran:
+        record.update({"fits": cavity.fits, "r0_scan": cavity.r0_scan})
+        staged.write_arrays(CAVITY_FIT_FILE, {k: np.asarray(v) for k, v in cavity.images.items()})
+    staged.write_json(CAVITY_JSON, record)
+    if ir.cavity_table is not None:
+        staged.write_table(PRODUCT_CAVITY, ir.cavity_table, ("time_s", "covered"))
+    if ir.camera_table is not None:
+        staged.write_arrays(CAMERA_BAND_TABLE, band_table_arrays(ir.camera_table))
+
+
 __all__ = [
+    "CAMERA_BAND_TABLE",
+    "CAVITY_FIT_FILE",
+    "CAVITY_JSON",
     "FILTER_REGION",
     "KIND",
     "KIND_RUN",
     "PRODUCT",
     "PRODUCT_1S",
     "PRODUCT_1S_COLUMNS",
+    "PRODUCT_CAVITY",
     "PRODUCT_PIXELS",
     "PRODUCT_SAMPLES",
     "SUMMARY",

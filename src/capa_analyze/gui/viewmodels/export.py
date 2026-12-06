@@ -66,6 +66,14 @@ DATA_CHOICES = {
             "The signal and temperature of the filtered region in each IR frame, with the "
             "uncertainty parts. The images are not included.",
         ),
+        Choice(
+            "cavity_bands",
+            "Cavity bands",
+            "one row per second",
+            "Each surface of the cavity under the face as the IR camera reads it: the wall, "
+            "the ring and holder undersides, the holder bore, with each one's coldest and "
+            "hottest sector.",
+        ),
     ),
     "group": (
         Choice(
@@ -121,6 +129,13 @@ ALSO_CHOICES = {
             "Visible video, IR image, and the mass loss rate and back-face temperature "
             "curves side by side, 1920 × 1080.",
         ),
+        Choice(
+            "band_table",
+            "Band table",
+            "NPZ",
+            "The run's camera-band table in the band-table format, for another project or "
+            "the research code.",
+        ),
     ),
     "group": (
         Choice(
@@ -146,6 +161,8 @@ UNAVAILABLE = {
     "balance": "This result has no balance readings; process the run again.",
     "ir_frames": "This run has no IR data.",
     "ir_maps": "This run has no IR data.",
+    "cavity_bands": "This result has no cavity bands; process the run again.",
+    "band_table": "This result has no camera-band table; process the run again.",
     "plots": "This result has no results; process the run.",
     "report": "This result has no results; process the run.",
     "video": "This result has no results; process the run.",

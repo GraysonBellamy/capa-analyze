@@ -15,9 +15,15 @@ background from the fraction table, a fixed rule, and shows the finding
 band table, the background is the one measured in that run, as the lab's
 standard results use.
 
-Band tables are made outside capa-analyze, by the lab's cavity model (the
-script `scripts/capa_cavity_field.py reflection` in the lab's research code),
-one table per run. Ask whoever looks after CAPA Analyzer in the lab for your
+A table comes from one of two places. The **imported** kind is made outside
+capa-analyze, by the lab's cavity model (the script
+`scripts/capa_cavity_field.py reflection` in the lab's research code), one
+table per run. The **camera bands** are made by capa-analyze itself, from the
+run's own IR frames: the [cavity bands](cavity-bands.md) stage reads each
+surface of the cavity under the face through the run, and every revision it
+ran in holds the run's table (`band_table_camera.npz`). The camera bands are
+used only when named: `ir.radiometry.background.provider = "camera_bands"`.
+Imported tables: Ask whoever looks after CAPA Analyzer in the lab for your
 runs' tables, import them as below, and process the runs again. capa-analyze
 uses a table as it is for the frames it covers; the fraction table serves the
 rest.
@@ -73,6 +79,8 @@ Other arrays (the cavity model also writes `aperture_mask` and
 `T_open_nominal`) are kept but not read.
 
 ## How it is used
+
+An imported table and the camera bands are used the same way.
 
 At each frame time the band temperatures and the nominal wall are
 interpolated from the rows. The effective background is the signal-weighted

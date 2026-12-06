@@ -14,8 +14,8 @@ This page is the working manual: how to set up, what must pass, and where a piec
    command line runs it.
 3. Every accepted result is a complete, immutable revision that keeps the
    exact settings that made it.
-4. Only the three expensive products are cached: the mass fit, the per-frame
-   IR signal table and the IR solution.
+4. Only the expensive products are cached: the mass fit, the per-frame IR
+   signal table, the IR solution, and the cavity bands' fit and series.
 5. Numerical methods are pure functions with no file access.
 6. Apparatus facts such as calibrations are dated data, not code defaults.
 7. IR frames are read straight from the recorded file, with no vendor SDK.

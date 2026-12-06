@@ -114,6 +114,43 @@ class SlugScene:
 
 
 @dataclass(frozen=True)
+class CavityScene:
+    """A coupon run's cavity round the face, drawn by the image model.
+
+    The face is the ``disc`` scene's heated disc, rendered through the mirror
+    path with its own ε(T); every cavity surface is at room temperature until
+    contact and then at a fixed radiosity temperature (emissivity 1), through the
+    same mirror and air. The geometry is the
+    registry's cavity under the synthetic coupon's face (the profile's 7.04 mm
+    and the back layer), with the anchor ring at its measured edge, the camera's
+    blur and slant, and the ring 0.8 px off the holder's axis.
+
+    Attributes:
+        wall_c: Bore wall at its top and bottom, °C.
+        ring_underside_c: Ring underside at its inner and outer edge, °C.
+        holder_bore_c: Holder bore at its top and bottom, °C.
+        holder_underside_c: Holder underside at its inner and outer edge, °C.
+        beyond_c: Past the holder's outer edge, °C.
+        anchor_c: The anchor ring's underside, °C.
+        bore_mm: The insulation ring's bore.
+        holder_centre: ``(x, y)`` of the holder's outer edge, px.
+        ring_offset_px: The face centre minus the holder's, px.
+        noise: Standard deviation of the per-pixel noise, counts.
+    """
+
+    wall_c: tuple[float, float] = (250.0, 250.0)
+    ring_underside_c: tuple[float, float] = (190.0, 155.0)
+    holder_bore_c: tuple[float, float] = (158.0, 150.0)
+    holder_underside_c: tuple[float, float] = (140.0, 120.0)
+    beyond_c: float = 60.0
+    anchor_c: float = 330.0
+    bore_mm: float = 65.6
+    holder_centre: tuple[float, float] = (158.6, 121.3)
+    ring_offset_px: tuple[float, float] = (1.0, -1.4)
+    noise: float = 2.0
+
+
+@dataclass(frozen=True)
 class BundleSpec:
     """What :func:`make_bundle` writes.
 
@@ -157,8 +194,11 @@ class BundleSpec:
             profile file.
         nominal_diameter_mm: Nominal diameter in the manifest's sample block, or None.
         ir_scene: ``disc`` (a heated disc rendered through the mirror model with
-            the registry's constants, :func:`disc_counts`) or ``pattern``
-            (a fixed test pattern, :func:`pattern_counts`).
+            the registry's constants, :func:`disc_counts`), ``cavity`` (the disc
+            with the cavity round it drawn by the image model, :class:`CavityScene`,
+            :func:`cavity_counts`) or ``pattern`` (a fixed test pattern,
+            :func:`pattern_counts`).
+        cavity: The ``cavity`` scene's surfaces.
         disc_split_k: In the ``disc`` scene, the right half of the disc runs this
             much hotter and the left half this much colder than
             :func:`disc_temperature_k` (an uneven foil whose mean temperature is
@@ -206,6 +246,7 @@ class BundleSpec:
     profile_diameter_mm: float | None = 69.04
     nominal_diameter_mm: float | None = 70.0
     ir_scene: str = "disc"
+    cavity: CavityScene | None = None
     disc_split_k: float = 0.0
     oxygen_fraction: float | None = 0.209
     target_flux_kw_m2: float | None = 25.0
@@ -303,6 +344,8 @@ def field_counts(spec: BundleSpec, frame: int) -> NDArray[np.uint16]:
         return slug_counts(spec, frame)
     if spec.ir_scene == "disc":
         return disc_counts(spec, frame)
+    if spec.ir_scene == "cavity":
+        return cavity_counts(spec, frame)
     return pattern_counts(spec, frame)
 
 
@@ -436,6 +479,104 @@ def _renderer(day: date) -> Callable[[float, float], float]:
                 tau,
             )
         )
+
+    return render
+
+
+CAVITY_FACE_MM = 7.04 + 0.25
+"""Depth of the synthetic coupon's face: the profile's thickness and the back layer."""
+CAVITY_SUBPIXELS = 4
+
+
+@lru_cache(maxsize=4)
+def _cavity_basis(
+    scene: CavityScene, day: date
+) -> tuple[NDArray[np.float64], tuple[tuple[str, str], ...]]:
+    """Unit images of every surface term of the scene, over the whole frame."""
+    from capa_analyze.methods.cavity.image_model import Geometry, basis  # noqa: PLC0415
+    from capa_analyze.pipeline.cavity import cavity_setup  # noqa: PLC0415
+
+    setup = cavity_setup(Registry.builtin().resolve(day).rig)
+    assert setup is not None
+    mm = 1e-3
+    z_face = CAVITY_FACE_MM * mm
+    probe = Geometry(
+        setup, 1.0, (0.0, 0.0), (0.0, 0.0), z_face, setup.camera.blur_sigma_px, r_anchor=1.0
+    )
+    hx, hy = scene.holder_centre
+    geo = Geometry(
+        setup,
+        setup.camera.image_radius(0.5 * scene.bore_mm * mm, probe.z_bore_top),
+        (hx + scene.ring_offset_px[0], hy + scene.ring_offset_px[1]),
+        (hx, hy),
+        z_face,
+        setup.camera.blur_sigma_px,
+        slant=setup.camera.slant_px_per_m,
+        r_anchor=setup.anchor_px(z_face),
+    )
+    terms = {
+        "face": ("a", "b"),
+        "bore": ("a", "b"),
+        "ringunder": ("a", "b"),
+        "holderbore": ("a", "b"),
+        "holderunder": ("a", "b"),
+        "beyond": ("c",),
+        "anchor": ("c",),
+    }
+    images, names = basis(geo, (0, 0, 320, 240), [0.0, 360.0], CAVITY_SUBPIXELS, terms)  # type: ignore[arg-type]
+    return images, tuple((n, t) for n, _, t in names)
+
+
+def cavity_counts(spec: BundleSpec, frame: int) -> NDArray[np.uint16]:
+    """Counts of one frame of the ``cavity`` scene."""
+    scene = spec.cavity
+    assert scene is not None
+    day = spec.started_utc.date()
+    render = _renderer(day)
+    black = _radiosity_renderer(day)
+    t = float(ir_clock_s(spec)[frame])
+    images, names = _cavity_basis(scene, day)
+    face = render(float(disc_temperature_k(np.array([t]))[0]), t)
+    hot = t >= CONTACT_S[0]
+
+    def radiosity(temp_c: float, t: float) -> float:
+        # The cavity is at room temperature until contact, then at its drawn values.
+        return black(temp_c if hot else ROOM_C, t)
+
+    levels = {
+        ("face", "a"): face,
+        ("face", "b"): face,
+        ("bore", "a"): radiosity(scene.wall_c[0], t),
+        ("bore", "b"): radiosity(scene.wall_c[1], t),
+        ("ringunder", "a"): radiosity(scene.ring_underside_c[0], t),
+        ("ringunder", "b"): radiosity(scene.ring_underside_c[1], t),
+        ("holderbore", "a"): radiosity(scene.holder_bore_c[0], t),
+        ("holderbore", "b"): radiosity(scene.holder_bore_c[1], t),
+        ("holderunder", "a"): radiosity(scene.holder_underside_c[0], t),
+        ("holderunder", "b"): radiosity(scene.holder_underside_c[1], t),
+        ("beyond", "c"): radiosity(scene.beyond_c, t),
+        ("anchor", "c"): radiosity(scene.anchor_c, t),
+    }
+    out = np.tensordot(np.array([levels[n] for n in names]), images, axes=1)
+    rng = np.random.default_rng(2000 + frame)
+    out = out + rng.normal(0.0, scene.noise, out.shape)
+    return np.asarray(np.rint(out), dtype=np.uint16)
+
+
+@lru_cache(maxsize=8)
+def _radiosity_renderer(day: date) -> Callable[[float, float], float]:
+    """``render(radiosity °C, run_time_s) -> counts``: a black surface through the
+    mirror and the room air, as the cavity's surfaces are read."""
+    ins = Registry.builtin().resolve(day)
+    cal = ins.camera.response
+    rho = ins.mirror.rho
+
+    def render(temp_c: float, t: float) -> float:
+        room_k = ROOM_C + 0.01 * t + 273.15
+        tau = atmosphere.mirror_segment_transmission(0.3, ROOM_RH, room_k, cal)
+        s_room = float(planck.signal(room_k, cal))
+        s_obj = float(planck.signal(temp_c + 273.15, cal))
+        return float(mirror_total_signal(s_room, s_room, 0.0, s_obj, rho, 1.0, tau))
 
     return render
 

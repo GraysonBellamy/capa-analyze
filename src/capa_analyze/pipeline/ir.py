@@ -17,6 +17,11 @@ setup ─► overview (variance image) ─► region ─► frame counts ─► 
   the segmentation conversion.
 - **Region.** The drawn region, or production's detector on the variance image.
   Every pixel of it counts: there are no masks inside it.
+- **Cavity bands.** The cavity under the face fitted once per run and each
+  surface's radiance through the run (:mod:`capa_analyze.pipeline.cavity`).
+  Keyed by the run, the frames, the stretches, the face and the rig entry. It
+  changes no temperature unless the background is ``camera_bands``, the run's
+  own band table built from it.
 - **Frame counts.** The region's raw-signal statistics per frame, in threads.
   Keyed by the run, the frames, the region and the precision.
 - **IR solution.** The production nominal of the region's mean signal and its
@@ -60,10 +65,14 @@ from capa_analyze.instrument import CameraEntry, Instruments, Registry
 from capa_analyze.instrument.models import ImageScale
 from capa_analyze.ir.sources import FrameSource
 from capa_analyze.methods.filters import FilterResult, Foil, Scene, run_filter
-from capa_analyze.methods.radiometry import atmosphere
+from capa_analyze.methods.radiometry import atmosphere, planck
 from capa_analyze.methods.radiometry import background as bg
 from capa_analyze.methods.radiometry.emissivity import Extraction
-from capa_analyze.methods.radiometry.path import DirectImager, segmentation_image
+from capa_analyze.methods.radiometry.path import (
+    DirectImager,
+    mirror_object_signal,
+    segmentation_image,
+)
 from capa_analyze.methods.radiometry.solve import solve_together
 from capa_analyze.methods.roi import detect as roi_detect
 from capa_analyze.methods.roi.ellipse import ellipse_mask
@@ -75,6 +84,15 @@ from capa_analyze.methods.uncertainty import budget as eb
 from capa_analyze.methods.uncertainty import gum
 from capa_analyze.methods.uncertainty import montecarlo as mc
 from capa_analyze.pipeline import thermocouples as tcs
+from capa_analyze.pipeline.cavity import (
+    CavityResult,
+    FaceFacts,
+    camera_band_table,
+    region_view,
+    run_cavity,
+    skipped,
+    temperature_table,
+)
 from capa_analyze.pipeline.inputs import InputStore
 from capa_analyze.pipeline.mass import MassResult
 from capa_analyze.pipeline.products import (
@@ -86,7 +104,7 @@ from capa_analyze.pipeline.products import (
     array_digest,
     product_key,
 )
-from capa_analyze.pipeline.recipe import Recipe, settle_background
+from capa_analyze.pipeline.recipe import IrRecipe, Recipe, settle_background
 from capa_analyze.pipeline.region_filter import effective_filter
 from capa_analyze.pipeline.sources import open_ir
 
@@ -198,6 +216,9 @@ class IrResult:
         region_maps: The filter's region and what each step measured and removed,
             as native-pixel images, or None without a filter's steps.
         roi: The region used, or None.
+        cavity: The cavity bands stage, or None when the run got that far.
+        cavity_table: Its surfaces' temperatures per 1 s row, or None.
+        camera_table: The run's camera-band table, or None.
         keys: Product keys by kind.
         facts: Provenance.
         summary: Metrics for ``summary.json``.
@@ -209,6 +230,9 @@ class IrResult:
     pixels: pl.DataFrame | None = None
     region_maps: dict[str, NDArray[Any]] | None = None
     roi: EllipseRoi | None = None
+    cavity: CavityResult | None = None
+    cavity_table: pl.DataFrame | None = None
+    camera_table: bg.BandTable | None = None
     keys: dict[str, str] = field(default_factory=dict)
     facts: dict[str, Any] = field(default_factory=dict)
     summary: dict[str, Any] = field(default_factory=dict)
@@ -571,10 +595,55 @@ def _run_with_source(
         )
 
     result.keys = {OVERVIEW: overview_key} if images is not None else {}
+    ts = _ts_rel(t_ns, mass.span_us, mass.anchor_us)
+
+    # The cavity under the face, before the retrieval, whose background may use it.
+    face_mm_per_px, face_facts = face_scale(
+        run, instruments.rig.image_scale, back_layer=run.kind != "emissivity_slug"
+    )
+    depth_mm = face_facts["face_depth_mm"]
+    try:
+        cavity = run_cavity(
+            run,
+            ir.cavity,
+            instruments.rig,
+            instruments.digests().get("rig", {}).get("sha256", ""),
+            source,
+            frames,
+            ts,
+            mass.span_us,
+            mass.anchor_us,
+            roi,
+            FaceFacts(None if depth_mm is None else depth_mm * 1e-3, face_facts),
+            base_inputs,
+            products,
+            threads=threads,
+            say=report,
+            cancelled=cancelled,
+        )
+    except JobCancelledError:
+        raise
+    except Exception as e:
+        # The stage only reports unless the background uses its bands.
+        cavity = _cavity_failed(ir.radiometry.background.provider, "the cavity fit", e)
+    result.cavity = cavity
+    result.qa.extend(cavity.qa)
+    result.keys.update(cavity.keys)
 
     # The region's pixel temperatures at about 2 Hz, then the filter over them.
-    ts = _ts_rel(t_ns, mass.span_us, mass.anchor_us)
-    retr = retrieval(run, recipe, mass, instruments, inputs, ts)
+    retr = retrieval(
+        run,
+        recipe,
+        mass,
+        instruments,
+        inputs,
+        ts,
+        cavity=cavity,
+        region=mask,
+        face_mm_per_px=face_mm_per_px,
+    )
+    result.cavity_table = retr.cavity_table
+    result.camera_table = retr.camera_table
     result.qa.extend(retr.qa)
     spec = effective_filter(recipe)
     heater_off_s = (
@@ -771,6 +840,7 @@ def _run_with_source(
         "filter": filter_facts,
         "pixels": pixels_facts,
         "reused": reused,
+        "cavity": cavity.facts(),
         **sol_facts,
     }
     return result
@@ -916,6 +986,8 @@ class Retrieval:
         table_facts: The background's provenance.
         sigma_band: 1 sigma common offset of the camera-read bands, K.
         qa: What setting it up noticed.
+        cavity_table: The cavity bands' temperatures per row, when the stage ran.
+        camera_table: The run's camera-band table, when the stage ran.
     """
 
     instruments: Instruments
@@ -929,6 +1001,8 @@ class Retrieval:
     table_facts: dict[str, Any]
     sigma_band: float
     qa: list[QaItem]
+    cavity_table: pl.DataFrame | None = None
+    camera_table: bg.BandTable | None = None
 
     @property
     def response(self) -> dict[str, float]:
@@ -948,7 +1022,7 @@ class Retrieval:
             ft.t_sample_c, ft.insulation, ft.sample_holder, ft.view_factors, n
         )
         b = self.background
-        if b.provider == "band_table":
+        if b.provider in ("band_table", "camera_bands"):
             assert self.table is not None
             return bg.BandTableBackground(self.table, ts, fraction)
         if b.provider == "fraction_table":
@@ -1013,6 +1087,69 @@ class Retrieval:
         return t.reshape(m, n)
 
 
+def _cavity_failed(provider: str, part: str, error: Exception) -> CavityResult:
+    """A failure inside the cavity bands stage: it stops processing when the background
+    is camera bands, and is a warning otherwise (the stage then only reports)."""
+    why = f"{part} failed ({type(error).__name__}: {error})"
+    if provider == "camera_bands":
+        raise CapaAnalyzeError(
+            f"The background is camera bands, but {why}. Choose another background for "
+            "this run (ir.radiometry.background.provider), or fix what that names."
+        ) from error
+    return skipped(
+        f"The cavity bands stage did not finish: {why}. The run's temperatures do not use it.",
+        QaCode.CAVITY_SKIPPED,
+        Severity.WARNING,
+    )
+
+
+def _camera_bands(
+    run: Run,
+    ir: IrRecipe,
+    instruments: Instruments,
+    atmo: mc.Atmosphere,
+    wall: tcs.WallRecord,
+    cavity: CavityResult,
+    region: NDArray[np.bool_] | None,
+    face_mm_per_px: float | None,
+) -> tuple[pl.DataFrame, bg.BandTable, dict[str, Any]]:
+    """The run's cavity temperature table and its camera-band table."""
+    assert cavity.series is not None and region is not None and face_mm_per_px is not None
+    to_k = radiosity_converter(instruments, atmo)
+    cavity_table = temperature_table(cavity.series, ir.cavity.wall, to_k)
+    weights, names, view = region_view(cavity, region, face_mm_per_px)
+    t_rows = cavity_table["time_s"].to_numpy().astype(float)
+    t_wall_rows = tcs.correct(
+        np.interp(t_rows, wall.t_s, wall.inner_k),
+        "inner_wall",
+        wall.mode,
+        instruments.thermocouples,
+    )
+    camera_facts: dict[str, Any] = {
+        "run": run.run_id,
+        "source": "camera bands",
+        "receiver": view["receiver"],
+        "view": view,
+        "wall": ir.cavity.wall,
+        "open_end_k": atmo.t_mirr_k,
+        "keys": dict(cavity.keys),
+    }
+    camera_table = camera_band_table(
+        cavity_table, names, weights, ir.cavity.wall, t_wall_rows, atmo.t_mirr_k, camera_facts
+    )
+    blend = bg.band_blend(
+        camera_table.t_band_k,
+        camera_table.weights,
+        camera_table.camera,
+        camera_table.tube,
+        dict(instruments.camera.response),
+    )
+    cavity_table = cavity_table.with_columns(
+        pl.Series("camera_background_k", np.where(camera_table.covered, blend, np.nan))
+    )
+    return cavity_table, camera_table, camera_facts
+
+
 def retrieval(
     run: Run,
     recipe: Recipe,
@@ -1020,6 +1157,10 @@ def retrieval(
     instruments: Instruments,
     inputs: InputStore | None,
     ts_all: Array,
+    *,
+    cavity: CavityResult | None = None,
+    region: NDArray[np.bool_] | None = None,
+    face_mm_per_px: float | None = None,
 ) -> Retrieval:
     """Set up the retrieval of a run: wall, atmosphere, emissivity curve, background.
 
@@ -1030,10 +1171,15 @@ def retrieval(
         instruments: The registry entries.
         inputs: The run's imported inputs (band tables), or None.
         ts_all: Exposure time of every timed frame, for the background's coverage.
+        cavity: The cavity bands stage, whose camera-band table is built whenever
+            it ran and used when the background is ``camera_bands``.
+        region: The region the pixel temperatures start from (the camera-band
+            table's receiver).
+        face_mm_per_px: A displayed pixel's size on the face, mm.
 
     Raises:
-        CapaAnalyzeError: A band table without a project, or a constant
-            background without its value.
+        CapaAnalyzeError: A band table without a project, a constant background
+            without its value, or camera bands the cavity stage could not give.
     """
     ir = recipe.ir
     rad = ir.radiometry
@@ -1072,6 +1218,21 @@ def retrieval(
             eb.ReflectedSigmas(),
         ),
     )
+
+    # The run's own camera-band table, whenever the cavity stage ran.
+    cavity_table: pl.DataFrame | None = None
+    camera_table: bg.BandTable | None = None
+    camera_facts: dict[str, Any] = {}
+    if cavity is not None and cavity.ran and cavity.series is not None:
+        try:
+            cavity_table, camera_table, camera_facts = _camera_bands(
+                run, ir, instruments, atmo, wall, cavity, region, face_mm_per_px
+            )
+        except Exception as e:
+            # As for the fit: a failure stops only a camera-band background.
+            failed = _cavity_failed(rad.background.provider, "the camera-band table", e)
+            qa.extend(failed.qa)
+            cavity_table, camera_table, camera_facts = None, None, {}
 
     # Background (an ``auto`` one not settled by the caller is settled here).
     b = rad.background
@@ -1117,6 +1278,33 @@ def retrieval(
                     value=unc,
                 )
             )
+    elif b.provider == "camera_bands":
+        if camera_table is None or cavity is None or cavity.blocking:
+            raise CapaAnalyzeError(camera_bands_refusal(cavity))
+        table = camera_table
+        sigma_band = b.sigma_band_k
+        table_facts.update(
+            {
+                "table": "camera_bands:"
+                + array_digest(table.t_s, table.t_band_k, table.weights, table.covered),
+                "series": cavity.keys.get("cavity_series"),
+                "receiver": camera_facts["receiver"],
+                "view_factors": table.group_view(),
+                "view": camera_facts["view"],
+            }
+        )
+        covered = table.on(ts_all)[2]
+        unc = int((~covered & (ts_all >= 0)).sum())
+        if unc:
+            qa.append(
+                _qa(
+                    QaCode.BACKGROUND_FALLBACK_FRAMES,
+                    Severity.INFO,
+                    f"{unc} exposure frames lie outside the camera bands' covered rows and use "
+                    "the fraction table.",
+                    value=unc,
+                )
+            )
     elif b.provider == "fraction_table":
         qa.append(
             _qa(
@@ -1140,6 +1328,50 @@ def retrieval(
         table_facts,
         sigma_band,
         qa,
+        cavity_table,
+        camera_table,
+    )
+
+
+def radiosity_converter(instruments: Instruments, atmo: mc.Atmosphere) -> Callable[[Array], Array]:
+    """Counts to radiosity temperature (emissivity 1), K, through the run's mirror and
+    air: a cavity surface as the camera reads it."""
+    response = dict(instruments.camera.response)
+    rho = instruments.mirror.rho
+    tau = atmosphere.mirror_segment_transmission(
+        instruments.rig.optical_path.distance_m, atmo.rh_percent, atmo.t_atm_k, response
+    )
+    s_atm = float(planck.signal(atmo.t_atm_k, response))
+    s_mirr = float(planck.signal(atmo.t_mirr_k, response))
+
+    def to_k(counts: Array) -> Array:
+        s_obj = mirror_object_signal(np.asarray(counts, float), s_atm, s_mirr, 0.0, rho, 1.0, tau)
+        with np.errstate(invalid="ignore"):
+            return np.asarray(planck.temperature(s_obj, response), dtype=float)
+
+    return to_k
+
+
+def camera_bands_refusal(cavity: CavityResult | None) -> str:
+    """Why the camera-band background cannot be used for a run, with the remedy."""
+    other = "Choose another background for this run (ir.radiometry.background.provider), or "
+    if cavity is None or not cavity.ran:
+        why = (cavity.why_not if cavity is not None else None) or "The cavity stage did not run."
+        return f"The background is camera bands, but: {why} " + other + "fix what that names."
+    failed = cavity.blocking[0]
+    if failed.name == "holder_edge":
+        h = cavity.holder
+        return (
+            f"The background is camera bands, but the holder edge reads {h['radius_px']:.2f} px "
+            f"against {h['expected_px']:.2f} ± {failed.limit:.2f}: the camera or mirror moved. "
+            "Re-measure the camera facts on a target run, or choose another background for "
+            "this run (ir.radiometry.background.provider)."
+        )
+    return (
+        "The background is camera bands, but the cavity fit did not run to its end (the "
+        f"residual's minimum is {failed.value:.3f} px from the fitted opening). "
+        + other
+        + "fit another stretch (ir.cavity.fit_window)."
     )
 
 

@@ -17,6 +17,7 @@ from capa_analyze.app.groups import GroupResult
 from capa_analyze.app.results import Result
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.export.band_table import has_band_table
 from capa_analyze.export.group import file_stem
 from capa_analyze.export.items import ALSO, DATA, NEEDS_BUNDLE
 from capa_analyze.export.plan import PlannedFile, plan_group, plan_run
@@ -63,6 +64,8 @@ def available(project: Project, target: Target) -> set[str]:
         out |= {"plots", "report", "video"}
     if "ir_frames" in out:
         out.add("ir_maps")
+    if has_band_table(rev):
+        out.add("band_table")
     return out
 
 

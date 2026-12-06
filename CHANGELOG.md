@@ -115,6 +115,14 @@ The first version.
   with the geometry held, and the face's view factors of the cavity's 43
   bands, traced as the research's band tables were. A recovery set
   (`tests/recovery`) checks it at full size on made-up images.
+- **Cavity bands.** Processing a run with IR fits the cavity under the face
+  once with the image model, reads each surface's radiance through the run,
+  and checks itself (`ir.cavity`, on by default; it changes no number unless
+  the background uses it, and a failure inside it is then a warning). Two
+  more fits that check the wall's shape and the slant are off by default
+  (`ir.cavity.check_fits`). `capa-analyze ir cavity` and `Result.cavity()`
+  report it; the exports gain Cavity bands (one row per second) and Band table
+  (NPZ).
 
 ### Numbers
 
@@ -169,3 +177,8 @@ The defaults reproduce production's numbers except for the following.
   0.49713 mm/px. The rig entry gains `[cavity]` (the cavity's measured
   dimensions) and `[camera_view]` (the camera's blur, slant and clean
   sectors), each value with its source.
+- `ir.radiometry.background.provider = "camera_bands"` takes the reflected
+  background from the run's own cavity bands, in the band-table format, with
+  the band offset of an imported table as its uncertainty; off by default.
+  The first processing of a run adds about 3 to 10 minutes (4 threads) for
+  the cavity fit and one more read of the IR file.

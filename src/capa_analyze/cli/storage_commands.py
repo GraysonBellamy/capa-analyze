@@ -1,4 +1,5 @@
-"""``capa-analyze ir``: the IR file's pack state, packing, restoring and checking."""
+"""``capa-analyze ir``: the IR file's pack state, packing, restoring and checking, and
+a processed run's cavity bands."""
 
 from __future__ import annotations
 
@@ -10,12 +11,15 @@ from typing import Annotated, Any
 import typer
 
 from capa_analyze.app import storage
+from capa_analyze.app.cavity import cavity_report
 from capa_analyze.cli import common
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.project import Project
 
 ir_app = typer.Typer(
     rich_markup_mode="markdown",
-    help="A run's IR file: pack it losslessly, restore it, check it against the seal.",
+    help="A run's IR file: pack it losslessly, restore it, check it against the seal; "
+    "a processed run's cavity bands.",
     no_args_is_help=True,
 )
 
@@ -265,6 +269,36 @@ def clip(
     except (CapaAnalyzeError, OSError, KeyError) as exc:
         raise _fail(exc) from exc
     typer.echo(f"Wrote {path}")
+
+
+@ir_app.command("cavity")
+def cavity(
+    run: Annotated[str, typer.Argument(help="The run: its id or its bundle folder.")],
+    project: common.ProjectOpt,
+    as_json: JsonOpt = False,
+) -> None:
+    """Show a processed run's cavity bands: the fitted geometry, the checks and each
+    surface's run median. It reads the run's current result; processing fits.
+
+    Example:
+
+        capa-analyze ir cavity DF-72 -p ~/capa-analysis
+    """
+    try:
+        proj = Project.open(project)
+        run_id = common.known_run_id(proj, run)
+        store = proj.revisions(run_id)
+        rev_id = store.current()
+        if rev_id is None:
+            raise CapaAnalyzeError(f"{run_id} has no accepted result. Process it first.")
+        report = cavity_report(store.load(rev_id))
+    except (CapaAnalyzeError, OSError) as exc:
+        raise _fail(exc) from exc
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2, default=str))
+        return
+    for line in report.lines():
+        typer.echo(line)
 
 
 __all__ = ["ir_app"]

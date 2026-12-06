@@ -16,6 +16,7 @@ from typing import Any
 
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.export.band_table import export_band_table
 from capa_analyze.export.excel import write_run_workbook
 from capa_analyze.export.figures import export_group_figures, export_run_figures
 from capa_analyze.export.files import prepare, write_csv, write_parquet
@@ -100,9 +101,9 @@ def export_run(
         run: The open run; needed for ``ir_maps`` and ``video``, which read its files.
         revision: The run's revision.
         folder: Where to write.
-        data: ``results``, ``balance``, ``ir_frames``.
+        data: ``results``, ``balance``, ``ir_frames``, ``cavity_bands``.
         formats: ``excel``, ``csv``, ``parquet``.
-        also: ``plots``, ``report``, ``ir_maps``, ``video``.
+        also: ``plots``, ``report``, ``ir_maps``, ``video``, ``band_table``.
         video: Window and speed of the video; the whole recording in real time by default.
         report: Progress of the video: frames done, frames in all, what is being done.
 
@@ -140,6 +141,8 @@ def export_run(
             written += export_ir(run, revision, folder)
         elif item == "video":
             written += export_video(run, revision, folder, video, report=report)
+        elif item == "band_table":
+            written += export_band_table(revision, folder, prepare(run, revision, folder))
     return written
 
 

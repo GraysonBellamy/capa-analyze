@@ -9,6 +9,7 @@ result.back_temperature.sigma  # numpy: the total 1 sigma, K
 result.qa.worst                # "info", "warning", "error" or None
 result.export("out/")          # results as Excel and CSV
 result.export("out/", ["results", "balance"], ["csv"], also=["plots"])
+result.cavity().series         # polars: the cavity bands per 1 s row, K
 ```
 """
 
@@ -22,6 +23,7 @@ from typing import Any
 
 import polars as pl
 
+from capa_analyze.app.cavity import CavityReport, cavity_report
 from capa_analyze.bundle import Run
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.export import DEFAULT_DATA, DEFAULT_FORMATS, VideoSettings, export_run
@@ -204,6 +206,14 @@ class Result:
     def recipe(self) -> Recipe:
         """The fully resolved recipe the revision used."""
         return Recipe.from_toml(self.revision.text("recipe.resolved.toml"))
+
+    def cavity(self) -> CavityReport:
+        """The cavity bands: the fitted geometry, the checks and each surface per 1 s row.
+
+        Raises:
+            CapaAnalyzeError: The revision was made before the cavity stage existed.
+        """
+        return cavity_report(self.revision)
 
     def export(
         self,

@@ -195,7 +195,7 @@ The reflected background.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `ir.radiometry.background.provider` | `"auto"` | `auto` (the run's imported band table when it has one, else the fraction table; the default), `band_table`, `fraction_table`, `channel` (the inner wall) or `constant`. |
+| `ir.radiometry.background.provider` | `"auto"` | `auto` (the run's imported band table when it has one, else the fraction table; the default), `band_table`, `camera_bands` (the run's own band table from its cavity bands, `ir.cavity`), `fraction_table`, `channel` (the inner wall) or `constant`. |
 | `ir.radiometry.background.table` | not set | `sha256:<digest>` of the imported band table, or not set for the run's only imported table. |
 | `ir.radiometry.background.outside_coverage` | `"fraction_table"` | Background of frames the band table does not cover. |
 | `ir.radiometry.background.constant_k` | not set | Temperature for `constant`, K. |
@@ -214,6 +214,35 @@ Uncertainty of the back-face temperature.
 | `ir.uncertainty.sigma_distance_fraction` | `0.01` | 1 sigma of the optical path length, fraction. |
 | `ir.uncertainty.camera_state` | `0.02` | 1 sigma scale on the emissivity transfer, fraction. |
 | `ir.uncertainty.lack_of_fit` | `true` | Add the calibration's fit rms in quadrature. |
+
+### ir.cavity
+
+The cavity bands stage (`pipeline.cavity`).
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ir.cavity.run` | `true` | Run the stage on IR runs it applies to (coupon and slug runs). It changes no number unless the background uses it. |
+| `ir.cavity.force` | `false` | Run it on other kinds of run too. |
+| `ir.cavity.fit_window` | `"auto"` | The stretch the geometry is fitted on: `auto` (a slug run's hottest hold, a coupon run's end of exposure), a method window such as `"hold#5"`, or `[start, end]` in exposure seconds. |
+| `ir.cavity.fit_seconds` | `300.0` | Length of an `auto` or window fit stretch (its last seconds), s. |
+| `ir.cavity.cold_window` | `"auto"` | The cold stretch: `auto` (the baseline or cold window, else the minute before exposure), a method window, or `[start, end]`. |
+| `ir.cavity.step_s` | `1.0` | Rows of the series and of the camera-band table, s. |
+| `ir.cavity.anchor` | `"auto"` | The copper anchor ring under a coupon's foil: `auto` (held at its measured edge on coupon runs, none on slug runs), `held`, `free` (fitted) or `none`. |
+| `ir.cavity.wall` | `"one_level"` | The bore wall in the camera-band table: `one_level` (flat at its one-level reading) or `top_bottom` (the line between top and bottom). |
+| `ir.cavity.subpixels` | `4` | Subpixels per pixel along each side when the model is drawn. |
+| `ir.cavity.check_fits` | `false` | Fit the wall one level and the slant free as checks. Off by default: they cost most of the stage's time (up to an hour on a run). |
+
+#### ir.cavity.checks
+
+Limits of the cavity fit's checks (`docs/reference/cavity-bands.md`). The holder edge's tolerance is the rig entry's.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ir.cavity.checks.r0_scan_px` | `0.02` | The residual's minimum against `r0` may sit this far from the fitted `r0`, px. |
+| `ir.cavity.checks.wall_split_px` | `0.15` | The one-level fit's `r0` may sit this far from the top-and-bottom fit's, px. |
+| `ir.cavity.checks.wall_residual_ratio` | `1.2` | ...and its residual this many times larger. |
+| `ir.cavity.checks.slant_px` | `0.3` | The slant fitted free (wall one level) may move the bore's bottom edge against the opening this far from where the camera's puts it, px. |
+| `ir.cavity.checks.residual_ratio` | `0.037` | The fit's residual rms against the face's signal above the holder's surroundings. |
 
 ## output
 

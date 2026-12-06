@@ -1,4 +1,12 @@
-"""Cavity contracts against the research repo.
+"""Cavity contracts against the research repo and the image model's validation.
+
+The stage: the fit on SLUG_r1 (hold 5) and DF-72 (the last 300 s), from the
+validation's start and from the region processing finds, must agree with the
+image model's validated fits redone with the registry's constants, within
+0.03 px on the opening and 1.5 K on each band; the differences are printed. The holder edge: on SLUG_r1, TARGETA_r1 and every
+bundle run of November 2026, within the registry's tolerance of the radius it
+predicts. Bundles are searched under ``CAPA_ANALYZE_DATA`` and the folders of
+``CAPA_ANALYZE_EXTRA_DATA``. Several minutes.
 
 The view factors: the cavity's bands traced with the research's own dimensions
 (the parameter ledger's stack, the punched 65.0 mm ring, the face at the case's
@@ -14,12 +22,17 @@ from __future__ import annotations
 import json
 import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import openpyxl
 import pytest
+from threadpoolctl import threadpool_limits
 
+from capa_analyze.bundle import Run
+from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.methods.cavity.geometry import CavityDims
 from capa_analyze.methods.cavity.viewfactors import (
     ReceiverRows,
@@ -27,6 +40,7 @@ from capa_analyze.methods.cavity.viewfactors import (
     receiver_rows,
     region_weights,
 )
+from capa_analyze.pipeline.cavity import Plan
 
 MM = 1e-3
 DF72 = "2026-11-13_162336_OX30_DF-72"
@@ -141,3 +155,244 @@ def test_df72_s_region_weights_are_its_band_table_s(
     )
     for group, value in want.items():
         assert got[group] == pytest.approx(value, abs=GROUP_TOL), group
+
+
+# --- the stage on the bundles ----------------------------------------------------------------
+
+EXTRA = "CAPA_ANALYZE_EXTRA_DATA"
+"""Further folders of bundles (separated as in PATH): the slug and target runs, which live
+outside the research repo's data."""
+SLUG_R1 = "2026-11-27_213632_SLUG_r1"
+TARGET_A = "2026-12-05_125300_TARGETA_r1"
+RO63 = "2026-11-11_153106_OX35_RO-63"
+VALIDATED = {
+    # run: the opening (px) and each band's level (°C, 22 % humidity)
+    SLUG_R1: {
+        "r0": 66.851,
+        "bore:a": 357.56,
+        "bore:b": 368.59,
+        "ringunder:a": 270.95,
+        "ringunder:b": 205.31,
+        "holderbore:a": 210.72,
+        "holderbore:b": 208.95,
+        "holderunder:a": 194.17,
+        "holderunder:b": 160.62,
+        "beyond:c": 93.26,
+    },
+    DF72: {
+        "r0": 66.019,
+        "bore:a": 268.23,
+        "bore:b": 211.23,
+        "ringunder:a": 189.25,
+        "ringunder:b": 153.19,
+        "holderbore:a": 158.26,
+        "holderbore:b": 150.03,
+        "anchor:c": 341.45,
+    },
+}
+"""The image model's validated fits (SLUG_r1's hold 5, DF-72's last 300 s, wall top
+and bottom) redone on their own images and from their own starts with the
+registry's constants, the stage's way: fitted, then fitted again on the pixels
+drawn about that result, as the series draws them. Against the validation's
+original constants and pixels the calipered stack moves the wall's top and bottom
++2.4 / −2.6 K on SLUG_r1 and +1.4 / −0.6 K on DF-72, and the anchor's edge at its
+lower corner moves DF-72's anchor +1.5 K; the pixels drawn about the fit, not about
+the hand-set start, move DF-72's wall top −9.4 K, where the face's centre term
+falls under the solve's 20 px of weight."""
+STAGE_R0_PX = 0.03
+STAGE_K = 1.5
+STARTS: dict[tuple[str, str], tuple[float, float] | None] = {
+    (SLUG_R1, "validated"): None,
+    (SLUG_R1, "region"): (149.85864990841975, 129.7543409835688),
+    (DF72, "validated"): (155.4, 124.0),
+}
+"""Where each fit starts: the validated fit's start (None: the holder's measured
+centre plus (0.5, −1.8) px, as SLUG_r1's; DF-72: a hand-set centre), and on
+SLUG_r1 the centre of the region processing detects. DF-72 has no region case:
+its residual is nearly flat in the opening's radius, with shallow minima, and
+from its detected region's centre (155.76, 124.18) the fit rests 0.05 to
+0.11 px out depending on small differences in the fit stretch's image (the
+wall's bands 2 to 4 K, the anchor ring's up to 7 K); which is right is not
+settled."""
+HOLDER_RUNS = (SLUG_R1, TARGET_A)
+"""Besides every bundle run of 2026-11 under the data folder."""
+
+
+def _bundle(name: str) -> Path | None:
+    roots = [p for p in [_env("CAPA_ANALYZE_DATA")] if p is not None]
+    roots += [Path(p) for p in os.environ.get(EXTRA, "").split(os.pathsep) if p]
+    for root in roots:
+        found = [p for p in root.rglob(name) if (p / "manifest.json").is_file()]
+        if found:
+            return found[0]
+    return None
+
+
+@dataclass
+class Opened:
+    run: Run
+    source: Any
+    frames: np.ndarray
+    ts: np.ndarray
+    span_us: tuple[int, int]
+    anchor_us: int
+
+
+def _open(path: Path, cache: Path) -> Opened:
+    from capa_analyze.pipeline.mass import exposure_stage
+    from capa_analyze.pipeline.recipe import resolve
+    from capa_analyze.pipeline.sources import open_ir
+
+    run = Run.open(path)
+    anchor = run.clock.started_utc_ns // 1000
+    if run.kind == "emissivity_slug":
+        assert run.duration_ns is not None
+        span = (anchor, anchor + run.duration_ns // 1000)
+    else:
+        window = exposure_stage(run, resolve()).window
+        span = (window.on_us, window.off_us)
+    source = open_ir(run, "ir_cam0", cache)
+    frames = np.asarray(source.index.timed, dtype=np.int64)
+    t_ns = np.asarray(source.index.t_ns[frames], dtype=np.int64)
+    ts = ((anchor + t_ns // 1000) - span[0]).astype(float) / 1e6
+    return Opened(run, source, frames, ts, span, anchor)
+
+
+def _centre_guess(o: Opened, plan: Plan) -> tuple[float, float]:
+    """The face's centre, from the brightest part of the fit stretch's last frames."""
+    stack = np.stack([o.source.counts(int(f)) for f in plan.fit_frames[-10:]]).mean(axis=0)
+    cold = np.stack([o.source.counts(int(f)) for f in plan.cold_frames[:10]]).mean(axis=0)
+    rise = stack - cold
+    hot = rise > 0.5 * np.percentile(rise, 99.5)
+    yy, xx = np.nonzero(hot)
+    return float(xx.mean()), float(yy.mean())
+
+
+@pytest.fixture(scope="module")
+def cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = _env("CAPA_ANALYZE_CONTRACT_CACHE") or tmp_path_factory.mktemp("cavity_contracts")
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+@pytest.mark.parametrize(("name", "start"), sorted(STARTS))
+def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, cache: Path) -> None:
+    from capa_analyze.instrument import Registry
+    from capa_analyze.pipeline.cavity import FaceFacts, fit_cavity, measure_holder
+    from capa_analyze.pipeline.ir import face_scale
+    from capa_analyze.pipeline.products import ProductStore
+    from capa_analyze.pipeline.recipe import resolve
+    from tests.recovery.cases import Converter
+
+    path = _bundle(name)
+    if path is None:
+        pytest.skip(f"{name} is not under CAPA_ANALYZE_DATA or {EXTRA}")
+    o = _open(path, cache / "frames")
+    ins = Registry.builtin().resolve(o.run.clock.started_utc.date())
+    _, facts = face_scale(o.run, ins.rig.image_scale, back_layer=o.run.kind != "emissivity_slug")
+    face = FaceFacts(facts["face_depth_mm"] * 1e-3, facts)
+    cav = resolve().ir.cavity
+    from capa_analyze.pipeline.cavity import plan_cavity
+
+    plan = plan_cavity(
+        o.run, cav, ins.rig, o.source, o.frames, o.ts, o.span_us, o.anchor_us, (160.0, 120.0), face
+    )
+    assert isinstance(plan, Plan), plan
+    edge = measure_holder(o.source, plan.fit_frames, plan.cold_frames, _centre_guess(o, plan))
+    assert edge is not None and edge.found
+    centre = STARTS[(name, start)]
+    cx, cy = (edge.circle.cx + 0.5, edge.circle.cy - 1.8) if centre is None else centre
+    roi = EllipseRoi(cx=cx, cy=cy, a=60.0, b=60.0)
+    with threadpool_limits(1, "blas"):
+        result = fit_cavity(
+            o.run,
+            cav,
+            ins.rig,
+            "contract",
+            o.source,
+            o.frames,
+            o.ts,
+            o.span_us,
+            o.anchor_us,
+            roi,
+            face,
+            {"run": name, "frames_sha256": "contract"},
+            ProductStore(cache / "cavity" / name),
+            threads=int(os.environ.get("CAPA_ANALYZE_IR_THREADS", "4")),
+            say=lambda *_: None,
+            cancelled=None,
+        )
+    o.source.close()
+    assert result.ran and result.geometry is not None, result.why_not
+    want = VALIDATED[name]
+    room = float(np.median(np.asarray(o.run.channel("ambient.temperature").values, float))) + 273.15
+    conv = Converter(o.run.clock.started_utc.date(), room)
+    levels = result.fits["top_bottom"]["levels"]
+    got = {k: conv(levels[k]) for k in want if k != "r0"}
+    got["r0"] = result.geometry.r0
+    diffs = {k: got[k] - v for k, v in want.items()}
+    print(
+        f"\n{name} from the {start} start: stage minus validated model: "
+        + ", ".join(f"{k} {d:+.3f}" for k, d in diffs.items())
+    )
+    print(
+        f"  holder {result.holder['radius_px']:.3f} px; checks "
+        + ", ".join(
+            f"{c.name} {c.value:.4f}/{c.limit:g} {'ok' if c.passed else 'FAIL'}"
+            for c in result.checks
+        )
+    )
+    assert abs(diffs["r0"]) <= STAGE_R0_PX
+    for k, d in diffs.items():
+        if k != "r0":
+            assert abs(d) <= STAGE_K, (k, d)
+
+
+def _holder_runs() -> list[str]:
+    data = _env("CAPA_ANALYZE_DATA")
+    names = list(HOLDER_RUNS)
+    if data is not None:
+        names += sorted(
+            p.name for p in data.glob("*/*/2026-11-*") if (p / "manifest.json").is_file()
+        )
+    return names
+
+
+@pytest.mark.parametrize("name", _holder_runs())
+def test_the_holder_edge_sits_where_the_registry_puts_it(name: str, cache: Path) -> None:
+    from capa_analyze.instrument import Registry
+    from capa_analyze.pipeline.cavity import FaceFacts, measure_holder, plan_cavity
+    from capa_analyze.pipeline.recipe import resolve
+
+    path = _bundle(name)
+    if path is None:
+        pytest.skip(f"{name} is not under CAPA_ANALYZE_DATA or {EXTRA}")
+    o = _open(path, cache / "frames")
+    ins = Registry.builtin().resolve(o.run.clock.started_utc.date())
+    cav = resolve().ir.cavity
+    if name == TARGET_A:  # the bars at their first position, hot, and the cold window
+        cav = cav.model_copy(update={"fit_window": "pos1#1", "cold_window": "cold#1"})
+    plan = plan_cavity(
+        o.run,
+        cav,
+        ins.rig,
+        o.source,
+        o.frames,
+        o.ts,
+        o.span_us,
+        o.anchor_us,
+        (160.0, 120.0),
+        FaceFacts(0.012, {}),
+    )
+    assert isinstance(plan, Plan), plan
+    centre = _centre_guess(o, plan)
+    edge = measure_holder(o.source, plan.fit_frames, plan.cold_frames, centre)
+    o.source.close()
+    assert edge is not None and edge.found
+    expected = plan.setup.holder_edge_px
+    radius = edge.circle.radius
+    print(
+        f"\n{name}: holder edge {radius:.3f} px (expected {expected:.2f} ± {plan.tolerance_px}), "
+        f"centre ({edge.circle.cx:.2f}, {edge.circle.cy:.2f}), rms {edge.circle.rms:.3f} px"
+    )
+    assert abs(radius - expected) <= plan.tolerance_px

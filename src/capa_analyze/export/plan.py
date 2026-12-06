@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from capa_analyze.core.errors import CapaAnalyzeError
+from capa_analyze.export.band_table import MISSING as BAND_TABLE_MISSING
+from capa_analyze.export.band_table import band_table_file, has_band_table
 from capa_analyze.export.group import file_stem
 from capa_analyze.export.ir_maps import default_times
 from capa_analyze.export.items import check, data_file, workbook_file
@@ -146,6 +148,10 @@ def plan_run(
                 out += _with_sidecar(item, f"{run_id}_report.{fmt}", note="one-page report")
         elif item == "video":
             out += _with_sidecar(item, f"{run_id}_video.mp4", note="composite video")
+        elif item == "band_table":
+            if not has_band_table(revision):
+                raise CapaAnalyzeError(BAND_TABLE_MISSING)
+            out += _with_sidecar(item, band_table_file(run_id), note="the run's camera-band table")
         elif item == "ir_maps":
             summary = revision.json(SUMMARY) if SUMMARY in files else {}
             for label, at in default_times(summary):

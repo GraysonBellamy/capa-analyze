@@ -31,7 +31,7 @@ when it could not run at all (a wrong argument, a folder that is not a project).
 | [`project`](#project) | Create a project, add runs, see where things stand. |
 | [`group`](#group) | See and change the project's replicate groups. |
 | [`recipe`](#recipe) | Create, show, check and compare recipes. |
-| [`ir`](#ir) | A run's IR file: pack it losslessly, restore it, check it against the seal. |
+| [`ir`](#ir) | A run's IR file: pack it losslessly, restore it, check it against the seal; a processed run's cavity bands. |
 | [`specimens`](#specimens) | The lab's specimen database: weighings, dimensions, conditioning, tests. |
 | [`instrument`](#instrument) | The instrument registry: camera fits, mirror, emissivity, thermocouples, rig. |
 | [`inputs`](#inputs) | Inputs imported into a project (band tables). |
@@ -129,9 +129,9 @@ capa-analyze export [OPTIONS] TARGET
 |---|---|
 | `TARGET` | Bundle folder, run id, sample id, or group id (red_oak/25kW_21O2). Required. |
 | `--project`, `-p` | The project folder that holds the results. Required. |
-| `--data` | Comma-separated tables. Runs: results, balance, ir_frames. Groups: average. Default: results (a group: average) unless --also is given. |
+| `--data` | Comma-separated tables. Runs: results, balance, ir_frames, cavity_bands. Groups: average. Default: results (a group: average) unless --also is given. |
 | `--formats` | Comma-separated formats of the tables: excel, csv, parquet. Every format holds the same columns. Default: excel,csv (csv alone when Excel support is not installed). |
-| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video. Groups: plots, report. |
+| `--also` | Comma-separated other items. Runs: plots, report, ir_maps, video, band_table. Groups: plots, report. |
 | `--revision` | Revision to export (default: accepted). |
 | `--out` | Folder (default: the project's exports/&lt;run or group&gt;). |
 | `--video-start` | Composite video: first exposure second (default -10). |
@@ -540,7 +540,7 @@ capa-analyze recipe diff [OPTIONS] A B
 
 ## capa-analyze ir {#ir}
 
-A run's IR file: pack it losslessly, restore it, check it against the seal.
+A run's IR file: pack it losslessly, restore it, check it against the seal; a processed run's cavity bands.
 
 ```text
 capa-analyze ir COMMAND [ARGS]...
@@ -648,6 +648,24 @@ capa-analyze ir clip [OPTIONS] BUNDLE
 | `--out` | Folder to write the clip into. Default: `.`. |
 | `--to` | h5 (counts, times, constants) or csq (the records). Default: `h5`. |
 | `--camera` | The IR camera. Default: `ir_cam0`. |
+
+### capa-analyze ir cavity {#ir-cavity}
+
+Show a processed run's cavity bands: the fitted geometry, the checks and each surface's run median. It reads the run's current result; processing fits.
+
+Example:
+
+capa-analyze ir cavity DF-72 -p ~/capa-analysis
+
+```text
+capa-analyze ir cavity [OPTIONS] RUN
+```
+
+| Argument or option | What it does |
+|---|---|
+| `RUN` | The run: its id or its bundle folder. Required. |
+| `--project`, `-p` | The project folder that holds the results. Required. |
+| `--json` | Print the result as JSON for scripts. |
 
 ## capa-analyze specimens {#specimens}
 

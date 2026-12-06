@@ -116,8 +116,9 @@ class BackgroundRecipe(_Part):
     Attributes:
         provider: ``auto`` (the run's imported band table when it has one, else
             the fraction table; the default), ``band_table`` (an imported
-            per-run table, production), ``fraction_table``, ``channel`` (the
-            inner wall) or ``constant``.
+            per-run table, production), ``camera_bands`` (the run's own band
+            table from its cavity bands, ``ir.cavity``), ``fraction_table``,
+            ``channel`` (the inner wall) or ``constant``.
         table: ``sha256:<digest>`` of the imported band table, or None for the
             run's only imported table.
         outside_coverage: Background of frames the band table does not cover.
@@ -125,7 +126,9 @@ class BackgroundRecipe(_Part):
         sigma_band_k: 1 sigma common offset of the camera-read bands, K.
     """
 
-    provider: Literal["auto", "band_table", "fraction_table", "channel", "constant"] = "auto"
+    provider: Literal[
+        "auto", "band_table", "camera_bands", "fraction_table", "channel", "constant"
+    ] = "auto"
     table: str | None = None
     outside_coverage: Literal["fraction_table"] = "fraction_table"
     constant_k: float | None = None
@@ -212,6 +215,74 @@ class FilterRecipe(_Part):
     definition: dict[str, Any] | None = None
 
 
+RESIDUAL_RATIO_LIMIT = 0.037
+"""The cavity fit's residual rms against the face's signal (its edge level minus
+beyond the holder, counts): 1.5 times the largest of three reference runs'
+ratios (SLUG_r1 hold 5 0.0147, DF-72 0.0142, RO-63 0.0246, the last with its
+anchor ring uneven round the circle)."""
+
+
+class CavityChecks(_Part):
+    """Limits of the cavity fit's checks (``docs/reference/cavity-bands.md``). The
+    holder edge's tolerance is the rig entry's.
+
+    Attributes:
+        r0_scan_px: The residual's minimum against ``r0`` may sit this far from
+            the fitted ``r0``, px.
+        wall_split_px: The one-level fit's ``r0`` may sit this far from the
+            top-and-bottom fit's, px.
+        wall_residual_ratio: ...and its residual this many times larger.
+        slant_px: The slant fitted free (wall one level) may move the bore's bottom
+            edge against the opening this far from where the camera's puts it, px.
+        residual_ratio: The fit's residual rms against the face's signal above
+            the holder's surroundings.
+    """
+
+    r0_scan_px: float = 0.02
+    wall_split_px: float = 0.15
+    wall_residual_ratio: float = 1.2
+    slant_px: float = 0.3
+    residual_ratio: float = RESIDUAL_RATIO_LIMIT
+
+
+class CavityRecipe(_Part):
+    """The cavity bands stage (``pipeline.cavity``).
+
+    Attributes:
+        run: Run the stage on IR runs it applies to (coupon and slug runs). It
+            changes no number unless the background uses it.
+        force: Run it on other kinds of run too.
+        fit_window: The stretch the geometry is fitted on: ``auto`` (a slug run's
+            hottest hold, a coupon run's end of exposure), a method window such
+            as ``"hold#5"``, or ``[start, end]`` in exposure seconds.
+        fit_seconds: Length of an ``auto`` or window fit stretch (its last seconds), s.
+        cold_window: The cold stretch: ``auto`` (the baseline or cold window, else
+            the minute before exposure), a method window, or ``[start, end]``.
+        step_s: Rows of the series and of the camera-band table, s.
+        anchor: The copper anchor ring under a coupon's foil: ``auto`` (held at its
+            measured edge on coupon runs, none on slug runs), ``held``, ``free``
+            (fitted) or ``none``.
+        wall: The bore wall in the camera-band table: ``one_level`` (flat at its
+            one-level reading) or ``top_bottom`` (the line between top and bottom).
+        subpixels: Subpixels per pixel along each side when the model is drawn.
+        check_fits: Fit the wall one level and the slant free as checks. Off by
+            default: they cost most of the stage's time (up to an hour on a run).
+        checks: The checks' limits.
+    """
+
+    run: bool = True
+    force: bool = False
+    fit_window: str | tuple[float, float] = "auto"
+    fit_seconds: float = Field(default=300.0, gt=0)
+    cold_window: str | tuple[float, float] = "auto"
+    step_s: float = Field(default=1.0, gt=0)
+    anchor: Literal["auto", "held", "free", "none"] = "auto"
+    wall: Literal["one_level", "top_bottom"] = "one_level"
+    subpixels: int = Field(default=4, ge=1, le=8)
+    check_fits: bool = False
+    checks: CavityChecks = Field(default_factory=CavityChecks)
+
+
 class IrRecipe(_Part):
     """IR settings.
 
@@ -224,6 +295,7 @@ class IrRecipe(_Part):
         frames: The frame pass.
         radiometry: The temperature retrieval.
         uncertainty: Its uncertainty.
+        cavity: The cavity bands stage.
     """
 
     camera: str = "ir_cam0"
@@ -234,6 +306,7 @@ class IrRecipe(_Part):
     frames: FramesRecipe = Field(default_factory=FramesRecipe)
     radiometry: RadiometryRecipe = Field(default_factory=RadiometryRecipe)
     uncertainty: UncertaintyRecipe = Field(default_factory=UncertaintyRecipe)
+    cavity: CavityRecipe = Field(default_factory=CavityRecipe)
 
 
 class ManualWindow(_Part):

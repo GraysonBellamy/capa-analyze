@@ -26,7 +26,7 @@ import polars as pl
 
 from capa_analyze.core.errors import CapaAnalyzeError
 from capa_analyze.pipeline.group import PRODUCT_AVG
-from capa_analyze.pipeline.process import PRODUCT, PRODUCT_1S, PRODUCT_SAMPLES
+from capa_analyze.pipeline.process import PRODUCT, PRODUCT_1S, PRODUCT_CAVITY, PRODUCT_SAMPLES
 from capa_analyze.pipeline.revision import Revision
 
 
@@ -312,7 +312,68 @@ AVERAGE = Table(
 AVERAGED_HEADER = tuple(c.name for c in AVERAGE.columns[:10])
 """The columns of ``averaged.csv`` as the research repo reads them."""
 
-RUN_TABLES = {t.key: t for t in (RESULTS, BALANCE, IR_FRAMES)}
+
+def _cavity_columns() -> tuple[Column, ...]:
+    cols = [
+        Column(
+            "time_s",
+            "Time (s)",
+            "Seconds from the start of the exposure: the bin's mean frame time.",
+        ),
+        Column("frames", "Frames", "IR frames in the 1 s bin."),
+        Column(
+            "covered",
+            "Covered",
+            "1 where the bin has enough frames and its wall and holder bore vary round the "
+            "circle as usual.",
+        ),
+        Column("rms_counts", "Residual rms (counts)", "The model's residual, wall top and bottom."),
+        Column(
+            "rms_one_level_counts",
+            "Residual rms, wall one level (counts)",
+            "The model's residual with the wall one level.",
+        ),
+    ]
+    cols.append(
+        Column(
+            "camera_background_k",
+            "Camera-band background (K)",
+            "The camera bands' effective background at the nominal camera response.",
+        )
+    )
+    for stem, label in CAVITY_SURFACES:
+        cols.append(
+            Column(
+                f"{stem}_k", f"{label} (K)", f"{label}: radiosity temperature, median over sectors."
+            )
+        )
+        cols.append(Column(f"{stem}_min_k", f"{label} min (K)", f"{label}: the coldest sector."))
+        cols.append(Column(f"{stem}_max_k", f"{label} max (K)", f"{label}: the hottest sector."))
+    return tuple(cols)
+
+
+CAVITY_SURFACES = (
+    ("wall_one_level", "Wall, one level"),
+    ("wall_top", "Wall, top"),
+    ("wall_bottom", "Wall, bottom"),
+    ("ring_underside_inner", "Ring underside, inner edge"),
+    ("ring_underside_outer", "Ring underside, outer edge"),
+    ("holder_bore_top", "Holder bore, top"),
+    ("holder_bore_bottom", "Holder bore, bottom"),
+    ("holder_underside_inner", "Holder underside, inner edge"),
+    ("holder_underside_outer", "Holder underside, outer edge"),
+    ("beyond", "Beyond the holder"),
+    ("face_centre", "Face, centre"),
+    ("face_edge", "Face, at the opening"),
+    ("face_rim", "Face, its last 4 px"),
+    ("anchor", "Anchor ring"),
+)
+"""The cavity bands' surfaces, by column stem and label."""
+
+CAVITY_BANDS = Table("cavity_bands", "Cavity bands", PRODUCT_CAVITY, _cavity_columns())
+"""The cavity bands, one row per 1 s bin."""
+
+RUN_TABLES = {t.key: t for t in (RESULTS, BALANCE, IR_FRAMES, CAVITY_BANDS)}
 GROUP_TABLES = {AVERAGE.key: AVERAGE}
 
 
@@ -392,6 +453,8 @@ def missing(table: Table, revision: Revision) -> str:
         "results": "no results; process the run first",
         "balance": "no balance readings; process the run first",
         "ir_frames": "no IR data",
+        "cavity_bands": "no cavity bands (the stage did not fit the run, or the run was "
+        "processed before it existed)",
         "average": "no average; average the group first",
     }[table.key]
     return f"Revision {revision.rev_id} has {what}."
@@ -413,6 +476,8 @@ __all__ = [
     "AVERAGE",
     "AVERAGED_HEADER",
     "BALANCE",
+    "CAVITY_BANDS",
+    "CAVITY_SURFACES",
     "GROUP_TABLES",
     "IR_FRAMES",
     "LEGACY_HEADER",

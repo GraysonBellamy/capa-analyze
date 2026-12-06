@@ -84,6 +84,7 @@ class FitResult:
             white noise.
         nfev: Model evaluations the fit took, not counting the differences.
         jacobian: The last Jacobian, residual by offset.
+        converged: False when the fit stopped at its evaluation limit.
     """
 
     geometry: Geometry
@@ -95,6 +96,7 @@ class FitResult:
     err: Array
     nfev: int
     jacobian: Array
+    converged: bool = True
 
     @property
     def rms(self) -> float:
@@ -231,12 +233,15 @@ class GeometryFit:
         *,
         executor: Executor | None = None,
         cancelled: Callable[[], bool] | None = None,
+        max_evaluations: int | None = None,
     ) -> FitResult:
         """Fit the geometry.
 
         Args:
             executor: Threads for the Jacobian's columns; None evaluates them in turn.
             cancelled: Polled before each model evaluation.
+            max_evaluations: Stop after this many model evaluations (not counting the
+                differences); None leaves scipy's limit, 100 per fitted offset.
 
         Raises:
             JobCancelledError: ``cancelled`` returned True.
@@ -255,6 +260,7 @@ class GeometryFit:
             np.zeros(self.n_par()),
             diff_step=DIFF_STEP,
             x_scale=1.0,
+            max_nfev=max_evaluations,
             workers=None if executor is None else _mapper(executor),
         )
         geo = self.geo(sol.x)
@@ -262,7 +268,9 @@ class GeometryFit:
         jac = np.asarray(sol.jac, dtype=float)
         dof = max(res.size - jac.shape[1] - int(keep.sum()), 1)
         err = np.sqrt(np.diag(np.linalg.pinv(jac.T @ jac) * (res @ res) / dof))
-        return FitResult(geo, images, names, coef, keep, res, err, int(sol.nfev), jac)
+        return FitResult(
+            geo, images, names, coef, keep, res, err, int(sol.nfev), jac, converged=sol.status != 0
+        )
 
     def scan_r0(
         self,

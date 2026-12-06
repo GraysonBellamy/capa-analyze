@@ -396,6 +396,78 @@ The band table's view factors were traced for another region than the one used (
 
 **What to do:** Regenerate the band table for this region, or use the detected region.
 
+### CAVITY_SKIPPED {#cavity_skipped}
+
+**Severity:** info, or warning for a failure · **Step:** ir
+
+The [cavity bands](cavity-bands.md) stage did not fit this run: a run that is neither a coupon nor a slug run, a rig entry without cavity facts, no IR frames in a stretch it needs, no holder edge in the image, or the stage turned off (`ir.cavity.run`). As a warning: the stage failed (the message names the error), and the run's temperatures do not use it; with the camera-band background a failure stops processing instead. The message says which.
+
+**What to do:** Nothing, unless the run should have its cavity bands; then follow the message (`ir.cavity.force` runs the stage on another kind of run; a failure names what to fix).
+
+### CAVITY_THICKNESS_MISSING {#cavity_thickness_missing}
+
+**Severity:** warning · **Step:** ir
+
+The run has no sample thickness (specimen profile, manifest or nominal), so the face, and the cavity under it, cannot be placed. With the camera-band background, processing stops with this message.
+
+**What to do:** Set the thickness in the specimen database or the bundle's manifest, then process the run again. For a run without a coupon (a target run read as a coupon run), turn the stage off instead (`ir.cavity.run = false`).
+
+### CAVITY_HOLDER_EDGE {#cavity_holder_edge}
+
+**Severity:** warning · **Step:** ir
+
+The holder's outer edge sits farther from the radius the registry predicts (95.60 px) than the registry's tolerance: the camera or the mirror moved, or the run was on another setup, so the cavity's other edges are not where the registry puts them. With the camera-band background, processing stops with this message.
+
+**What to do:** Re-measure the camera facts on a target run, or choose another background for this run.
+
+### CAVITY_FIT_UNFINISHED {#cavity_fit_unfinished}
+
+**Severity:** warning · **Step:** ir
+
+The residual against the opening's radius, with the rest of the geometry held, is lowest away from the fitted radius: the fit stopped before its minimum, often at a step in the residual where a weakly seen term (the anchor ring's narrow strip, the face's centre on wood runs) enters or leaves the solve. A residual too flat to place its minimum ([`CAVITY_OPENING_LOOSE`](#cavity_opening_loose)) is not held against the fit. With the camera-band background, processing stops with this message.
+
+**What to do:** Look at the residual against the opening's radius on the IR tab's Cavity page; try another fit stretch (`ir.cavity.fit_window`), or choose another background for this run.
+
+### CAVITY_OPENING_LOOSE {#cavity_opening_loose}
+
+**Severity:** info · **Step:** ir
+
+The residual hardly changes as the opening's radius moves ±0.2 px: the image places the opening only loosely. Usual on wood runs, where the anchor ring and the foil's cooler edge sit at the opening.
+
+**What to do:** Nothing.
+
+### CAVITY_WALL_STEEP {#cavity_wall_steep}
+
+**Severity:** warning · **Step:** ir
+
+With the check fits (`ir.cavity.check_fits`): the bore wall fitted as one level puts the opening well inside the top-and-bottom fit's, or fits clearly worse: the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry). Possible on wood runs; under 1 K on the back face.
+
+**What to do:** Nothing; `ir.cavity.wall = "top_bottom"` gives the background the wall's line between top and bottom, for comparison.
+
+### CAVITY_SLANT {#cavity_slant}
+
+**Severity:** warning · **Step:** ir
+
+With the check fits (`ir.cavity.check_fits`): the slant fitted free (the wall one level) puts the bore's bottom edge farther from where the camera's slant (`[camera_view]` in the rig entry) puts it than its limit. The bands move a few kelvin; the back face under 1 K.
+
+**What to do:** If it recurs on several runs, re-measure the camera's slant.
+
+### CAVITY_RESIDUAL {#cavity_residual}
+
+**Severity:** warning · **Step:** ir
+
+The fit's residual is large against the face's signal above the holder's surroundings: the image holds something the model lacks (a ragged foil edge, a reflection, a moved part).
+
+**What to do:** Look at the residual on the IR tab's Cavity page.
+
+### CAVITY_CHECK_NOT_JUDGED {#cavity_check_not_judged}
+
+**Severity:** info · **Step:** ir
+
+A check fit (the wall one level, or the slant free) did not move from the main fit's result, or did not converge within 150 evaluations, so its check cannot be judged: it neither passes nor fails the run. A step in the residual next to the fitted opening holds a check fit at its start.
+
+**What to do:** Look at the residual against the opening's radius on the IR tab's Cavity page for a step.
+
 ## Group average
 
 Averaging a group of replicate runs.

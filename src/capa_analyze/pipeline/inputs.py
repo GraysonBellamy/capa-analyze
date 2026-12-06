@@ -112,6 +112,23 @@ def read_band_table(path: Path) -> BandTable:
     )
 
 
+def band_table_arrays(table: BandTable) -> dict[str, np.ndarray[Any, Any]]:
+    """A band table in its file format (the arrays :func:`read_band_table` reads)."""
+    names = np.array(table.band_names)
+    return {
+        "t": np.asarray(table.t_s, dtype=float),
+        "TJ": np.asarray(table.t_band_k, dtype=np.float32),
+        "w": np.asarray(table.weights, dtype=float),
+        "band_names": names,
+        "camera_mask": np.asarray(table.camera, dtype=bool),
+        "tube_mask": np.asarray(table.tube, dtype=bool),
+        "aperture_mask": np.array([n == "aperture" for n in table.band_names]),
+        "T_wall_nominal": np.asarray(table.t_wall_nominal_k, dtype=float),
+        "covered": np.asarray(table.covered, dtype=bool),
+        "meta": np.array(json.dumps(dict(table.meta), default=str)),
+    }
+
+
 class InputStore:
     """The imported inputs of one run.
 

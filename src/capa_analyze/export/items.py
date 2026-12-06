@@ -3,12 +3,12 @@
 An export is three choices:
 
 - **data**: tables (:mod:`capa_analyze.export.tables`). A run has ``results``,
-  ``balance`` and ``ir_frames``; a group has ``average``.
+  ``balance``, ``ir_frames`` and ``cavity_bands``; a group has ``average``.
 - **formats** of the data: ``excel`` (one workbook, a sheet per table), ``csv``
   and ``parquet`` (a file per table). Every format holds the same columns.
 - **also**: items with their own formats. A run has ``plots`` (PDF, PNG),
-  ``report`` (HTML, PDF), ``ir_maps`` (PNG, CSV) and ``video`` (MP4); a group
-  has ``plots`` and ``report``.
+  ``report`` (HTML, PDF), ``ir_maps`` (PNG, CSV), ``video`` (MP4) and
+  ``band_table`` (NPZ); a group has ``plots`` and ``report``.
 """
 
 from __future__ import annotations
@@ -23,10 +23,13 @@ FORMATS = ("excel", "csv", "parquet")
 
 EXTENSIONS = {"excel": "xlsx", "csv": "csv", "parquet": "parquet"}
 
-DATA = {"run": ("results", "balance", "ir_frames"), "group": ("average",)}
+DATA = {"run": ("results", "balance", "ir_frames", "cavity_bands"), "group": ("average",)}
 """Data tables of a run and of a group, in the order they are offered."""
 
-ALSO = {"run": ("plots", "report", "ir_maps", "video"), "group": ("plots", "report")}
+ALSO = {
+    "run": ("plots", "report", "ir_maps", "video", "band_table"),
+    "group": ("plots", "report"),
+}
 """Other items of a run and of a group, in the order they are offered."""
 
 DEFAULT_DATA = {"run": ("results",), "group": ("average",)}
@@ -35,7 +38,12 @@ DEFAULT_FORMATS = ("excel", "csv")
 NEEDS_BUNDLE = frozenset({"ir_maps", "video"})
 """Items that read the run's own files, not only its result."""
 
-STEMS = {"results": "detailed", "balance": "balance", "ir_frames": "ir_frames"}
+STEMS = {
+    "results": "detailed",
+    "balance": "balance",
+    "ir_frames": "ir_frames",
+    "cavity_bands": "cavity_bands",
+}
 """File name of each run table after ``<run_id>_``."""
 
 

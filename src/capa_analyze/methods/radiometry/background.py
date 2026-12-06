@@ -198,6 +198,8 @@ class BandTable:
         t_wall_nominal_k: Wall temperature the table was made with, K.
         covered: Rows where the bands were measured.
         meta: The table's own description.
+        per_row: Coverage is each row's own (a frame takes its nearest row's), not the
+            span from the first to the last covered row.
     """
 
     t_s: Array
@@ -209,6 +211,7 @@ class BandTable:
     t_wall_nominal_k: Array
     covered: NDArray[np.bool_]
     meta: Mapping[str, object] = field(default_factory=dict)
+    per_row: bool = False
 
     def on(self, t_s: Array) -> tuple[Array, Array, NDArray[np.bool_]]:
         """Band temperatures, nominal wall and coverage at times ``t_s``."""
@@ -219,6 +222,14 @@ class BandTable:
         tw = np.interp(t, self.t_s, self.t_wall_nominal_k)
         tc = self.t_s[self.covered]
         cov = (t >= tc.min()) & (t <= tc.max()) if len(tc) else np.zeros_like(t, bool)
+        if self.per_row and len(tc):
+            if len(self.t_s) == 1:
+                nearest = np.zeros(t.shape, dtype=np.intp)
+            else:
+                i = np.clip(np.searchsorted(self.t_s, t), 1, len(self.t_s) - 1)
+                near_left = np.abs(t - self.t_s[i - 1]) <= np.abs(self.t_s[i] - t)
+                nearest = np.where(near_left, i - 1, i)
+            cov &= self.covered[nearest]
         return tj, tw, np.asarray(cov, dtype=np.bool_)
 
     def group_view(self) -> dict[str, float]:

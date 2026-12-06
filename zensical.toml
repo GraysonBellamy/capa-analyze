@@ -33,6 +33,7 @@ nav = [
         { Filters = "reference/filters.md" },
         { "Adding to a run after the test" = "reference/addenda.md" },
         { "Band tables" = "reference/band-table.md" },
+        { "Cavity bands" = "reference/cavity-bands.md" },
         { "Packed IR files" = "reference/ir-pack.md" },
         { "Instrument registry" = "reference/instrument-registry.md" },
         { "Calibration workflows" = "reference/calibration.md" },
