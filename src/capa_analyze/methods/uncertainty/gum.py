@@ -21,6 +21,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from capa_analyze.methods.radiometry import atmosphere
+from capa_analyze.methods.radiometry.background import BandMove
 from capa_analyze.methods.uncertainty.budget import type_k_sigma
 from capa_analyze.methods.uncertainty.montecarlo import McInputs, McResult, _forward, _tau
 
@@ -61,7 +62,7 @@ def run(inp: McInputs) -> McResult:
         curve: Array | None = None,
         t_atm: float = a.t_atm_k,
         t_mirr: float = a.t_mirr_k,
-        d_band: float = 0.0,
+        d_band: BandMove = 0.0,
     ) -> Array:
         t, _ = _forward(
             inp,
@@ -151,7 +152,19 @@ def run(inp: McInputs) -> McResult:
         ),
         half(fwd(t_wall=inp.t_wall_k + sig_wall), fwd(t_wall=inp.t_wall_k - sig_wall)),
     ]
-    if inp.sigma_band_k:
+    if inp.band_kinds:
+        # Each input of the band table's shifts on its own: a normal one at ±1 sigma,
+        # a uniform one (its draw 0 to 1) by its standard deviation, 1/√12 of its range.
+        n = len(inp.band_kinds)
+        for i, kind in enumerate(inp.band_kinds):
+            up = tuple(1.0 if j == i else 0.0 for j in range(n))
+            if kind == "normal":
+                down = tuple(-1.0 if j == i else 0.0 for j in range(n))
+                refl.append(half(fwd(d_band=up), fwd(d_band=down)))
+            else:
+                flat = (fwd(d_band=up) - fwd(d_band=(0.0,) * n)) / np.sqrt(12.0)
+                refl.append(np.asarray(flat, dtype=float))
+    elif inp.sigma_band_k:
         refl.append(half(fwd(d_band=inp.sigma_band_k), fwd(d_band=-inp.sigma_band_k)))
     sigma_reflected = np.sqrt(np.sum(np.square(refl), axis=0))
 

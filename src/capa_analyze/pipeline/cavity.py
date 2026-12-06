@@ -75,7 +75,7 @@ from capa_analyze.methods.cavity.geometry import (
     in_sectors,
 )
 from capa_analyze.methods.cavity.image_model import Geometry, Term, Window
-from capa_analyze.methods.cavity.series import Projector, projector
+from capa_analyze.methods.cavity.series import Projector, projector, sensitivity
 from capa_analyze.methods.cavity.viewfactors import (
     BAND_COUNTS,
     cavity_bands,
@@ -93,7 +93,7 @@ from capa_analyze.pipeline.products import (
 from capa_analyze.pipeline.recipe import CavityRecipe
 
 STAGE = "ir"
-CAVITY_VERSION = 9
+CAVITY_VERSION = 11
 """Code version in the cavity keys; raise it when a change moves any cavity number."""
 MM = 1e-3
 NS = 1_000_000_000
@@ -122,6 +122,13 @@ UNDERSIDES = ("holderunder", "beyond")
 """Surfaces reported from the clean sectors only."""
 FLAT_SCAN_COUNTS = 1.0
 """A scan that changes the residual by less than this (counts) over ±0.2 px is flat."""
+SCAN_HALF_PX = 0.2
+"""Default half-width of the opening scan and span of the flatness check, px."""
+SCAN_STEP_PX = 0.05
+"""Step of the opening scan, px."""
+SCAN_WIDEN_HALVES_PX = (0.6, 1.0)
+"""Wider half-widths tried in turn when either side of the scan stays within
+:data:`FLAT_SCAN_COUNTS` of the lowest, so flat valleys resolve both crossings."""
 CHECK_FIT_EVALUATIONS = 150
 """A check fit stops after this many model evaluations (the main fit takes 20 to 35);
 one that stops there has not converged and its check is not judged."""
@@ -285,6 +292,9 @@ class CavityResult:
         keys: Product keys.
         reused: Whether each product came from the store.
         qa: Findings.
+        shift_inputs: The geometry's inputs whose shifts the series holds: by name,
+            ``sigma`` (one standard uncertainty), ``unit`` and ``kind`` (how a draw
+            takes it, :data:`SHIFT_KINDS`).
     """
 
     ran: bool
@@ -304,6 +314,7 @@ class CavityResult:
     keys: dict[str, str] = field(default_factory=dict)
     reused: dict[str, bool] = field(default_factory=dict)
     qa: list[QaItem] = field(default_factory=list)
+    shift_inputs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def check(self, name: str) -> Check | None:
         """A gate by name."""
@@ -333,6 +344,7 @@ class CavityResult:
                 "settings": self.settings,
                 "keys": self.keys,
                 "reused": self.reused,
+                "shift_inputs": self.shift_inputs,
             }
         )
         return out
@@ -824,24 +836,29 @@ def run_cavity(
     if not result.ran:
         return result
     assert result.geometry is not None and result.window is not None
+    is_coupon_run = result.settings.get("kind") == "pyrolysis_test"
+    coupon = result.geometry.r_anchor is not None or is_coupon_run
+    sigmas = dict(rig.camera_view.sigmas) if rig.camera_view is not None else {}
+    result.shift_inputs = geometry_inputs(result, sigmas, is_coupon_run)
     series_inputs = {
         "cavity_fit": result.keys["cavity_fit"],
         "frames_sha256": base_inputs["frames_sha256"],
         "step_s": cav.step_s,
+        "shift_inputs": {k: v["sigma"] for k, v in result.shift_inputs.items()},
         "version": CAVITY_VERSION,
     }
     series_key = product_key(CAVITY_SERIES, series_inputs)
     table = products.get_table(CAVITY_SERIES, series_key) if products is not None else None
-    coupon = (
-        result.geometry.r_anchor is not None or result.settings.get("kind") != "emissivity_slug"
-    )
     projectors = series_projectors(result, coupon, cav.subpixels, ties)
     result.names = {form: list(p.names) for form, p in projectors.items()}
     result.reused["cavity_series"] = table is not None
     if table is None:
+        say(0, 1, "Cavity bands: the geometry's shifts")
+        shifts = shift_projectors(result, coupon, cav.subpixels, ties, projectors, threads)
         say(0, 1, "Cavity bands: reading the run")
         raw = source.header
         limits = (raw.raw_min, raw.raw_max) if raw is not None else None
+        assert result.setup is not None
         table = series_pass(
             source,
             frames,
@@ -852,6 +869,8 @@ def run_cavity(
             limits,
             say=say,
             cancelled=cancelled,
+            shifts=shifts,
+            clean=clean_sectors(result.setup),
         )
         if products is not None:
             products.put_table(CAVITY_SERIES, series_key, table, {"inputs": series_inputs})
@@ -959,7 +978,9 @@ def _fit(
             img, window, first.geometry, two, mask, ss=ss, fit_anchor=fit_anchor, ties=ties
         )
         res = main.run(executor=ex, cancelled=cancelled)
-        scan_r, scan_rms, scan_min = main.scan_r0(res.geometry, executor=ex, cancelled=cancelled)
+        scan_r, scan_rms, scan_min = _scan_opening(
+            main, res.geometry, executor=ex, cancelled=cancelled
+        )
         clean = clean_sectors(setup)
         fits: dict[str, dict[str, Any]] = {"top_bottom": _fit_record(res, clean)}
         if cav.check_fits:
@@ -1049,6 +1070,29 @@ def _not_judged(fit: dict[str, Any], main: dict[str, Any], slant_depth: float = 
     return ""
 
 
+def _scan_opening(
+    fit: GeometryFit,
+    geo: Geometry,
+    *,
+    executor: ThreadPoolExecutor | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> tuple[Array, Array, float]:
+    """Scan the residual about ``geo.r0``; widen up to ±1.0 px until both sides of
+    the lowest point rise more than :data:`FLAT_SCAN_COUNTS` above it."""
+    rs, rms, r_min = fit.scan_r0(
+        geo, half=SCAN_HALF_PX, step=SCAN_STEP_PX, executor=executor, cancelled=cancelled
+    )
+    for half in SCAN_WIDEN_HALVES_PX:
+        i = int(np.argmin(rms))
+        top = float(rms[i]) + FLAT_SCAN_COUNTS
+        if bool((rms[:i] > top).any()) and bool((rms[i + 1 :] > top).any()):
+            break
+        rs, rms, r_min = fit.scan_r0(
+            geo, half=half, step=SCAN_STEP_PX, executor=executor, cancelled=cancelled
+        )
+    return rs, rms, r_min
+
+
 def scan_gap(r0_px: Array, rms: Array, r0: float) -> float:
     """How far the residual at the fitted opening ``r0`` sits above the scan's lowest,
     counts: the lowest of the parabola through the scan's three lowest points (or its
@@ -1074,10 +1118,13 @@ def _checks(result: CavityResult, cav: CavityRecipe) -> list[Check]:
     tol = float(holder["tolerance_px"])
     out.append(Check("holder_edge", off, tol, off <= tol, QaCode.CAVITY_HOLDER_EDGE, "px"))
     scan = result.r0_scan
-    off = abs(scan["minimum_px"] - geo.r0)
+    r0_px = np.asarray(scan["r0_px"], dtype=float)
     rms = np.asarray(scan["rms"], dtype=float)
-    span = float(np.max(rms) - np.min(rms))
-    above = scan_gap(np.asarray(scan["r0_px"], dtype=float), rms, geo.r0)
+    core = np.abs(r0_px - geo.r0) <= SCAN_HALF_PX + 1e-6
+    core_rms = rms[core] if core.any() else rms
+    span = float(np.max(core_rms) - np.min(core_rms))
+    off = abs(scan["minimum_px"] - geo.r0)
+    above = scan_gap(r0_px, rms, geo.r0)
     # A flat scan cannot place its minimum (CAVITY_OPENING_LOOSE), and openings whose
     # residual differs by less than the recipe's counts the image cannot tell apart (on
     # wood the residual can hold a fit in a dip a few hundredths of a count deep on the
@@ -1272,8 +1319,10 @@ def _check_qa(result: CavityResult) -> list[QaItem]:
                 Severity.WARNING,
                 f"The wall fitted as one level puts the opening {split.value:.2f} px from the "
                 f"top-and-bottom fit (limit {split.limit:.2f}) with {ratio.value:.2f} times its "
-                f"residual (limit {ratio.limit:.2f}): the wall reads steep, and its one-level "
-                "temperature reads high (0 to +17 K in wood geometry). For the wall's line "
+                f"residual (limit {ratio.limit:.2f}): the wall reads steep. Fitted with its own "
+                "opening, a steep wall's one-level temperature reads high (0 to +17 K in wood "
+                "geometry); the camera bands take it at the main fit's opening, where it reads "
+                "low instead, which their uncertainty draws on coupon runs. For the wall's line "
                 'between its top and bottom in the background instead, set ir.cavity.wall = "top_bottom".',
                 value=round(split.value, 3),
                 limit=split.limit,
@@ -1329,6 +1378,203 @@ def series_projectors(
     }
 
 
+# --- the geometry's uncertainty -------------------------------------------------------------
+
+SHIFT_INPUTS: dict[str, str] = {
+    "opening": "normal",
+    "blur": "normal",
+    "camera_distance": "normal",
+    "bore_taper": "normal",
+    "slant_x": "normal",
+    "slant_y": "normal",
+    "anchor_corner": "normal",
+    "wall_reading": "uniform",
+}
+"""The camera bands' uncertain inputs, and how a draw takes each (a standard normal,
+or uniform on 0 to 1 of a one-sided range): the opening (its residual's valley), the
+camera's blur, distance and slant and the bore's taper (the rig entry's
+``[camera_view.sigmas]``), the anchor ring's corner, and on coupon runs the wall's
+one-level reading (:data:`WOOD_WALL_LOW_K`)."""
+WOOD_WALL_LOW_K = 22.0
+"""How far below its true in-band average a wood run's wall may read, K. On made-up
+images of the wall the wall model gives (as drawn, averaged over its depth, and mixed
+over 3 mm: the shapes nearest DF-72's image), the one-level wall solved at the
+top-and-bottom fit's opening reads 1 to 22 K low, as the fit pulls the opening in on
+a wall hotter at its top. The bore bands are drawn up to this much higher, uniformly."""
+
+
+def opening_sigma(scan: dict[str, Any]) -> float:
+    """The opening's one standard uncertainty, px: the width of the residual's valley
+    within :data:`FLAT_SCAN_COUNTS` of its lowest (widened up to ±1.0 px when either
+    side stays within a count of the lowest; the scan's span if still wider)."""
+    r = np.asarray(scan["r0_px"], dtype=float)
+    v = np.asarray(scan["rms"], dtype=float)
+    top = float(v.min()) + FLAT_SCAN_COUNTS
+    i = int(np.argmin(v))
+    lo, hi = float(r[0]), float(r[-1])
+    for j in range(i, 0, -1):
+        if v[j - 1] > top:
+            lo = float(r[j - 1] + (top - v[j - 1]) / (v[j] - v[j - 1]) * (r[j] - r[j - 1]))
+            break
+    for j in range(i, len(v) - 1):
+        if v[j + 1] > top:
+            hi = float(r[j] + (top - v[j]) / (v[j + 1] - v[j]) * (r[j + 1] - r[j]))
+            break
+    return hi - lo
+
+
+def geometry_inputs(
+    result: CavityResult, sigmas: dict[str, float], coupon: bool
+) -> dict[str, dict[str, Any]]:
+    """The run's uncertain inputs (:data:`SHIFT_INPUTS`): ``sigma``, ``unit`` and
+    ``kind`` of each that applies.
+
+    The camera distance moves with the holder edge's radius held, as each run takes
+    its scale from it: what it changes is the scale between the cavity's depths. The
+    anchor ring's corner is the distance in the image between its lower inner corner,
+    where its edge is placed, and its upper one."""
+    geo = result.geometry
+    assert geo is not None
+    out: dict[str, dict[str, Any]] = {
+        "opening": {"sigma": opening_sigma(result.r0_scan), "unit": "px"}
+    }
+    named = {
+        "blur": "blur_px",
+        "camera_distance": "camera_distance_mm",
+        "bore_taper": "bore_taper_mm",
+    }
+    for name, key in named.items():
+        if sigmas.get(key):
+            out[name] = {"sigma": float(sigmas[key]), "unit": key.rpartition("_")[2]}
+    if sigmas.get("slant_px") and geo.slant is not None:
+        for name in ("slant_x", "slant_y"):
+            out[name] = {"sigma": float(sigmas["slant_px"]), "unit": "px over the cavity"}
+    if geo.r_anchor is not None:
+        d = geo.setup.dims
+        upper = geo.setup.camera.image_radius(0.5 * d.anchor_bore, geo.z_face)
+        out["anchor_corner"] = {"sigma": geo.setup.anchor_px(geo.z_face) - upper, "unit": "px"}
+    if coupon and result.settings.get("kind", "pyrolysis_test") == "pyrolysis_test":
+        out["wall_reading"] = {
+            "sigma": WOOD_WALL_LOW_K,
+            "unit": "K",
+            "basis": (
+                "synthetic wood corner cases (0 to +22 K uniform); "
+                "retained provisionally for gypsum and other coupons without an "
+                "independent bore-wall temperature measurement"
+            ),
+        }
+    for name, facts in out.items():
+        facts["kind"] = SHIFT_INPUTS[name]
+    return out
+
+
+def shifted_geometry(
+    geo: Geometry, name: str, delta: float, *, held_anchor: bool = False
+) -> Geometry:
+    """``geo`` with one input (:func:`geometry_inputs`) moved by ``delta`` in its unit."""
+    if name == "opening":
+        return dataclasses.replace(geo, r0=geo.r0 + delta)
+    if name == "blur":
+        return dataclasses.replace(geo, sigma=geo.sigma + delta)
+    if name == "camera_distance":
+        cam = geo.setup.camera
+        z = geo.setup.dims.holder_edge_depth
+        distance = cam.distance + delta * MM
+        ifov = cam.ifov * (cam.distance - z) / (distance - z)  # the holder edge held
+        camera = dataclasses.replace(cam, distance=distance, ifov=ifov)
+        setup = dataclasses.replace(geo.setup, camera=camera)
+        anchor = setup.anchor_px(geo.z_face) if held_anchor else geo.r_anchor
+        return dataclasses.replace(geo, setup=setup, r_anchor=anchor)
+    if name == "bore_taper":
+        return dataclasses.replace(geo, taper=geo.taper + delta * MM)
+    if name in ("slant_x", "slant_y"):
+        assert geo.slant is not None
+        per_m = delta / (geo.setup.dims.holder_centre_depth - geo.z_face)
+        sx, sy = geo.slant
+        slant = (sx + per_m, sy) if name == "slant_x" else (sx, sy + per_m)
+        return dataclasses.replace(geo, slant=slant)
+    if name == "anchor_corner":
+        assert geo.r_anchor is not None
+        return dataclasses.replace(geo, r_anchor=geo.r_anchor + delta)
+    raise ValueError(f"{name} is not a geometry input")
+
+
+def shift_projectors(
+    result: CavityResult,
+    coupon: bool,
+    ss: int,
+    ties: Ties,
+    nominal: dict[str, Projector],
+    threads: int = 1,
+) -> dict[str, dict[str, Projector]]:
+    """For each geometry input of ``result.shift_inputs`` (the wall's reading aside),
+    the levels' change per one standard uncertainty, by wall form: half the
+    difference of the projectors with the input moved up and down by it, over the
+    nominal's pixels and terms."""
+    geo, window = result.geometry, result.window
+    assert geo is not None and window is not None
+    some = next(iter(nominal.values()))
+    jobs = [
+        (name, form, sign)
+        for name in result.shift_inputs
+        if name != "wall_reading"
+        for form in FORMS
+        for sign in (1.0, -1.0)
+    ]
+
+    def one(job: tuple[str, str, float]) -> Projector:
+        name, form, sign = job
+        moved = shifted_geometry(
+            geo,
+            name,
+            sign * result.shift_inputs[name]["sigma"],
+            held_anchor=geo.r_anchor is not None and result.settings.get("anchor") == "held",
+        )
+        return projector(moved, window, some.mask, _terms(coupon, FORMS[form]), ss=ss, ties=ties)
+
+    with ThreadPoolExecutor(max(1, threads)) as ex:
+        built = dict(zip(jobs, ex.map(one, jobs), strict=True))
+    out: dict[str, dict[str, Projector]] = {}
+    for name, form, sign in jobs:
+        if sign > 0:
+            plus, minus = built[(name, form, 1.0)], built[(name, form, -1.0)]
+            out.setdefault(name, {})[form] = sensitivity(plus, minus, nominal[form].names)
+    return out
+
+
+def label_rows(
+    names: tuple[tuple[str, int, Term], ...] | list[tuple[str, int, Term]],
+    form: str,
+    clean: tuple[int, ...] | None,
+) -> dict[str, tuple[list[int], list[int]]]:
+    """For each label (:data:`LABELS`) a form reports: the rows of its sectors, and
+    the rows added to them (the face's rim on top of its edge), as
+    :func:`temperature_table` takes them."""
+
+    def rows(surface: str, term: str) -> list[int]:
+        return [
+            i
+            for i, (s, k, t) in enumerate(names)
+            if s == surface and t == term and (clean is None or s not in UNDERSIDES or k in clean)
+        ]
+
+    out: dict[str, tuple[list[int], list[int]]] = {}
+    for (f, surface, term), label in LABELS.items():
+        if f != form:
+            continue
+        idx = rows(surface, term)
+        if not idx:
+            continue
+        add = rows("face", "b") if (surface, term) == ("face", "e") else []
+        out[label] = (idx, add)
+    return out
+
+
+def shift_column(name: str, label: str) -> str:
+    """The series column of an input's shift of one label: ``shift|input|label``."""
+    return f"shift|{name}|{label}"
+
+
 def level_column(form: str, name: tuple[str, int, Term]) -> str:
     """The series column of one term: ``form|surface|term|sector``."""
     return f"{form}|{name[0]}|{name[2]}|{name[1]}"
@@ -1345,11 +1591,15 @@ def series_pass(
     *,
     say: Say,
     cancelled: Callable[[], bool] | None,
+    shifts: dict[str, dict[str, Projector]] | None = None,
+    clean: tuple[int, ...] | None = None,
 ) -> pl.DataFrame:
     """Every timed frame once: each ``step_s`` bin's mean over the mask, and its levels.
 
     Bins count from the exposure's start. Frames with a pixel of the mask at the
-    raw limits are left out of their bin's mean.
+    raw limits are left out of their bin's mean. With ``shifts`` (input, then wall
+    form, :func:`shift_projectors`), each label's median over its sectors moved by
+    each input, half the difference up and down (:func:`shift_column`, counts).
     """
     x0, y0, _, _ = window
     some = next(iter(projectors.values()))
@@ -1359,6 +1609,13 @@ def series_pass(
     rows: dict[str, list[float]] = {"bin": [], "time_s": [], "frames": [], "saturated": []}
     levels: dict[str, list[Array]] = {form: [] for form in projectors}
     rms: dict[str, list[float]] = {form: [] for form in projectors}
+    labels = {form: label_rows(p.names, form, clean) for form, p in projectors.items()}
+    moved: dict[str, list[float]] = {
+        shift_column(name, label): []
+        for name, by_form in (shifts or {}).items()
+        for form in by_form
+        for label in labels.get(form, {})
+    }
     state: dict[str, Any] = {"bin": None, "acc": None, "n": 0, "t": 0.0, "sat": 0}
 
     def close() -> None:
@@ -1375,6 +1632,17 @@ def series_pass(
             lv = p.solve_masked(mean)
             levels[form].append(lv)
             rms[form].append(float(np.std(p.design @ lv - mean)) if n else math.nan)
+            for name, by_form in (shifts or {}).items():
+                if form not in by_form:
+                    continue
+                d = by_form[form].solve_masked(mean)
+                for label, (idx, add) in labels[form].items():
+                    up, down = lv[idx] + d[idx], lv[idx] - d[idx]
+                    if add:
+                        up, down = up + lv[add] + d[add], down + lv[add] - d[add]
+                    moved[shift_column(name, label)].append(
+                        0.5 * float(np.median(up) - np.median(down))
+                    )
 
     done = 0
     total = int(frames.size)
@@ -1413,6 +1681,8 @@ def series_pass(
         lv = np.array(levels[form]) if levels[form] else np.zeros((0, len(p.names)))
         for j, name in enumerate(p.names):
             cols[level_column(form, name)] = lv[:, j].astype(np.float32)
+    for column, values in moved.items():
+        cols[column] = np.asarray(values, dtype=np.float32)
     return pl.DataFrame(cols)
 
 
@@ -1493,6 +1763,7 @@ def temperature_table(
     wall: str,
     to_k: Callable[[Array], Array],
     clean: tuple[int, ...] | None = None,
+    wall_low_k: float = 0.0,
 ) -> pl.DataFrame:
     """Per row: each reported surface's median over sectors, and the sector
     minimum and maximum, as radiosity temperatures (K); ``covered`` and the
@@ -1501,6 +1772,10 @@ def temperature_table(
     ``to_k`` turns counts into radiosity temperature (ε = 1) through the run's
     mirror and air. The holder's underside and beyond are taken over the
     ``clean`` sectors only (:func:`clean_sectors`; every sector when None).
+
+    Where the series holds the geometry's shifts, each surface's move under each
+    input, K (``<label>_d_<input>_k``), and with ``wall_low_k`` the wall's one-sided
+    reading doubt on the wall's labels (input ``wall_reading``).
     """
     cols: dict[str, Any] = {
         "time_s": series["time_s"].to_numpy(),
@@ -1516,9 +1791,17 @@ def temperature_table(
         if (surface, term) == ("face", "e"):
             block = block + _sector_block(series, form, "face", "b", clean)
         with np.errstate(invalid="ignore"):
-            cols[f"{label}_k"] = to_k(np.median(block, axis=1))
+            med = np.median(block, axis=1)
+            cols[f"{label}_k"] = to_k(med)
             cols[f"{label}_min_k"] = to_k(np.min(block, axis=1))
             cols[f"{label}_max_k"] = to_k(np.max(block, axis=1))
+            for name in SHIFT_INPUTS:
+                column = shift_column(name, label)
+                if column in series.columns:
+                    d = series[column].to_numpy().astype(float)
+                    cols[f"{label}_d_{name}_k"] = 0.5 * (to_k(med + d) - to_k(med - d))
+            if wall_low_k and label.startswith("wall_"):
+                cols[f"{label}_d_wall_reading_k"] = np.full(med.size, float(wall_low_k))
     return pl.DataFrame(cols)
 
 
@@ -1594,44 +1877,62 @@ def camera_band_table(
     t = temps["time_s"].to_numpy().astype(float)
     covered = temps["covered"].to_numpy().astype(bool)
 
-    def col(label: str) -> Array:
+    def bands(col: Callable[[str], Array]) -> Array:
+        if wall == "one_level":
+            flat = col("wall_one_level")
+            top = bottom = flat
+        else:
+            top, bottom = col("wall_top"), col("wall_bottom")
+        hb_top, hb_bottom = col("holder_bore_top"), col("holder_bore_bottom")
+        hu_in, hu_out = col("holder_underside_inner"), col("holder_underside_outer")
+        # The ceiling's weight is zero; any finite reading of the face will do. A
+        # coupon's face centre term is rarely seen, its edge always.
+        face = col("face_edge") if "face_edge_k" in temps.columns else col("face_centre")
+        n = BAND_COUNTS
+        out = np.zeros((t.size, len(names)))
+        for j, name in enumerate(names):
+            group, _, index = name.rpartition("_")
+            k = int(index) if index.isdigit() else 0
+            if name.startswith("bore_"):
+                out[:, j] = _linear(top, bottom, k, n["bore"])
+            elif name == "ringunder_0":
+                out[:, j] = col("ring_underside_inner")
+            elif name == "ringunder_1":
+                out[:, j] = col("ring_underside_outer")
+            elif name == "cupfloor_edge":
+                out[:, j] = hb_top
+            elif name.startswith("holderbore_"):
+                out[:, j] = _linear(hb_top, hb_bottom, k, n["holderbore"])
+            elif name.startswith("holderunder_"):
+                out[:, j] = _linear(hu_in, hu_out, k, n["holderunder"])
+            elif name.startswith(("cooledwall_", "gap_mouth")):
+                out[:, j] = t_wall_k
+            elif name == "aperture":
+                out[:, j] = t_open_k
+            elif name.startswith("ceiling_"):
+                out[:, j] = face
+            else:
+                raise CapaAnalyzeError(f"band {name} ({group}) has no camera source")
+        return out
+
+    def level(label: str) -> Array:
         return _bridge(t, temps[f"{label}_k"].to_numpy().astype(float), covered)
 
-    if wall == "one_level":
-        flat = col("wall_one_level")
-        top = bottom = flat
-    else:
-        top, bottom = col("wall_top"), col("wall_bottom")
-    hb_top, hb_bottom = col("holder_bore_top"), col("holder_bore_bottom")
-    hu_in, hu_out = col("holder_underside_inner"), col("holder_underside_outer")
-    # The ceiling's weight is zero; any finite reading of the face will do. A
-    # coupon's face centre term is rarely seen, its edge always.
-    face = col("face_edge") if "face_edge_k" in temps.columns else col("face_centre")
-    n = BAND_COUNTS
-    out = np.zeros((t.size, len(names)))
-    for j, name in enumerate(names):
-        group, _, index = name.rpartition("_")
-        k = int(index) if index.isdigit() else 0
-        if name.startswith("bore_"):
-            out[:, j] = _linear(top, bottom, k, n["bore"])
-        elif name == "ringunder_0":
-            out[:, j] = col("ring_underside_inner")
-        elif name == "ringunder_1":
-            out[:, j] = col("ring_underside_outer")
-        elif name == "cupfloor_edge":
-            out[:, j] = hb_top
-        elif name.startswith("holderbore_"):
-            out[:, j] = _linear(hb_top, hb_bottom, k, n["holderbore"])
-        elif name.startswith("holderunder_"):
-            out[:, j] = _linear(hu_in, hu_out, k, n["holderunder"])
-        elif name.startswith(("cooledwall_", "gap_mouth")):
-            out[:, j] = t_wall_k
-        elif name == "aperture":
-            out[:, j] = t_open_k
-        elif name.startswith("ceiling_"):
-            out[:, j] = face
-        else:
-            raise CapaAnalyzeError(f"band {name} ({group}) has no camera source")
+    out = bands(level)
+    # Each input's move of the bands: the same bands from the labels moved by it, less
+    # the nominal ones (the tube's and the open end's bands do not move).
+    inputs = [n for n in SHIFT_INPUTS if any(c.endswith(f"_d_{n}_k") for c in temps.columns)]
+    moves = []
+    for name in inputs:
+
+        def moved(label: str, name: str = name) -> Array:
+            column = f"{label}_d_{name}_k"
+            if column not in temps.columns:
+                return level(label)
+            d = _bridge(t, temps[column].to_numpy().astype(float), covered)
+            return level(label) + d
+
+        moves.append(bands(moved) - out)
     camera = np.array([nm.startswith(CAMERA_PREFIXES) for nm in names])
     tube = np.array([nm.startswith(TUBE_PREFIXES) for nm in names])
     return BandTable(
@@ -1645,6 +1946,9 @@ def camera_band_table(
         covered=covered,
         meta=meta,
         per_row=True,
+        shifts=np.array(moves) if moves else None,
+        shift_names=tuple(inputs),
+        shift_kinds=tuple(SHIFT_INPUTS[n] for n in inputs),
     )
 
 

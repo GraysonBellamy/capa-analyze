@@ -101,6 +101,18 @@ def read_band_table(path: Path) -> BandTable:
             meta = dict(json.loads(str(arrays["meta"])))
         except (ValueError, TypeError):
             meta = {"text": str(arrays["meta"])}
+    shifts = None
+    shift_names: tuple[str, ...] = ()
+    shift_kinds: tuple[str, ...] = ()
+    if "shifts" in arrays:
+        shifts = np.asarray(arrays["shifts"]).astype(float)
+        shift_names = tuple(str(n) for n in arrays.get("shift_names", ()))
+        shift_kinds = tuple(str(n) for n in arrays.get("shift_kinds", ()))
+        if shifts.shape != (len(shift_names), rows, bands) or len(shift_kinds) != len(shift_names):
+            raise CapaAnalyzeError(
+                f"{path.name} is not a usable band table: its shifts have shape {shifts.shape} "
+                f"for {len(shift_names)} inputs over {rows} rows and {bands} bands"
+            )
     return BandTable(
         t_s=t,
         t_band_k=tj,
@@ -112,12 +124,24 @@ def read_band_table(path: Path) -> BandTable:
         covered=np.asarray(arrays["covered"], dtype=bool),
         meta=meta,
         per_row=bool(arrays.get("per_row", meta.get("source") == "camera bands")),
+        shifts=shifts,
+        shift_names=shift_names,
+        shift_kinds=shift_kinds,
     )
 
 
 def band_table_arrays(table: BandTable) -> dict[str, np.ndarray[Any, Any]]:
-    """A band table in its file format (the arrays :func:`read_band_table` reads)."""
+    """A band table in its file format (the arrays :func:`read_band_table` reads);
+    a camera-band table also holds its shifts (``shifts``, ``shift_names``,
+    ``shift_kinds``)."""
     names = np.array(table.band_names)
+    extra: dict[str, np.ndarray[Any, Any]] = {}
+    if table.shifts is not None:
+        extra = {
+            "shifts": np.asarray(table.shifts, dtype=np.float32),
+            "shift_names": np.array(table.shift_names),
+            "shift_kinds": np.array(table.shift_kinds),
+        }
     return {
         "t": np.asarray(table.t_s, dtype=float),
         "TJ": np.asarray(table.t_band_k, dtype=np.float32),
@@ -130,6 +154,7 @@ def band_table_arrays(table: BandTable) -> dict[str, np.ndarray[Any, Any]]:
         "covered": np.asarray(table.covered, dtype=bool),
         "per_row": np.array(table.per_row),
         "meta": np.array(json.dumps(dict(table.meta), default=str)),
+        **extra,
     }
 
 

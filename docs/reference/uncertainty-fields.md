@@ -61,7 +61,7 @@ posterior percentiles.
 | `tc_sigma_shared_k` | K | Part from the roots shared with the emissivity extraction (response constants, reflectance, path length), drawn on both sides, so their cancellation is included. |
 | `tc_sigma_emis_ind_k` | K | Part from the emissivity curve's independent uncertainty (the calibration thermocouple's smooth bias and the per-bin rest). |
 | `tc_sigma_spatial_k` | K | Part from the spatial standard error of the region's mean signal (`sd / √n`, n the region's native pixel count: a quarter of the displayed one, which upsamples it; `ir.uncertainty.spatial_pixels = "displayed"` counts the displayed pixels instead). |
-| `tc_sigma_reflected_k` | K | Part from this run's air and mirror temperature, humidity, wall thermocouple and band offset (one common offset of the camera-read bands, σ `ir.radiometry.background.sigma_band_k`, for an imported table and for the camera bands alike). |
+| `tc_sigma_reflected_k` | K | Part from this run's air and mirror temperature, humidity and wall thermocouple, and the bands the camera reads: for camera bands, the cavity geometry's inputs and on coupon runs the wall's one-sided reading doubt (`ir.cavity.uncertainty = "geometry"`, [the inputs](cavity-bands.md)); for an imported table, one common offset of its camera-read bands (σ `ir.radiometry.background.sigma_band_k`). |
 | `tc_sigma_naive_k` | K | What independent quadrature of the published σ_ε with the other terms would claim. For comparison only; never for fitting. |
 | `tc_sigma_camera_k` | K | The camera-state term: half the temperature change for a ±2 % scale on the emissivity transfer. |
 | `tc_beyond_eps_lookup` | 0 or 1 | 1 where the temperature is outside the emissivity lookup's range (the end value was used; σ not inflated). |
@@ -246,7 +246,9 @@ mirror and air: `wall_one_level`, `wall_top`, `wall_bottom`,
 `ring_underside_inner`, `ring_underside_outer`, `holder_bore_top`,
 `holder_bore_bottom`, `holder_underside_inner`, `holder_underside_outer`,
 `beyond`, `face_centre`, `face_edge`, and on coupon runs `face_rim` and
-`anchor`; and `camera_background_k`, the camera bands' effective background
+`anchor`; each uncertain input's move of each surface, K
+(`<surface>_d_<input>_k`, [the inputs](cavity-bands.md)); and
+`camera_background_k`, the camera bands' effective background
 at the nominal camera response, on covered rows. Exported as Cavity bands, `<run>_cavity_bands.csv`, under the
 names `Time (s)`, `Frames`, `Covered`, `Residual rms (counts)`, and
 `<Surface> (K)`, `<Surface> min (K)`, `<Surface> max (K)` (for example

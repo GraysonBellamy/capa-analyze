@@ -36,7 +36,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from capa_analyze.methods.radiometry import atmosphere
-from capa_analyze.methods.radiometry.background import BackgroundProvider
+from capa_analyze.methods.radiometry.background import BackgroundProvider, BandMove
 from capa_analyze.methods.radiometry.emissivity import Extraction
 from capa_analyze.methods.radiometry.planck import Response
 from capa_analyze.methods.radiometry.solve import solve_together
@@ -88,6 +88,9 @@ class McInputs:
         budget: The curve's binned uncertainty partition.
         background: Makes the background model, or returns None for the wall.
         sigma_band_k: 1 sigma offset of camera-read bands (0 without a band table).
+        band_kinds: How each of the band table's shift inputs is drawn
+            (``normal`` or ``uniform``); empty when the table has none, or when
+            the common offset stands in for them.
         lack_of_fit_k: Calibration fit rms added in quadrature, K (0 to leave out).
         camera_state: 1 sigma scale on the emissivity transfer.
         eps_tol: ε(T) loop tolerance.
@@ -109,6 +112,7 @@ class McInputs:
     budget: CurveBudget
     background: BackgroundFactory
     sigma_band_k: float = 0.0
+    band_kinds: tuple[str, ...] = ()
     lack_of_fit_k: float = 0.0
     camera_state: float = 0.02
     eps_tol: float = 1e-6
@@ -156,7 +160,7 @@ def _forward(
     curve_e: Array,
     t_atm: float,
     t_mirr: float,
-    d_band: float = 0.0,
+    d_band: BandMove = 0.0,
 ) -> tuple[Array, Array]:
     background = None
     if model is not None:
@@ -279,6 +283,11 @@ def run(
     z_rest = rng.standard_normal((k_n, nb)) * sig_rest[None, :]
     sraw_seeds = rng.integers(0, 2**63 - 1, size=k_n)
     z_band = rng.standard_normal(k_n) * inp.sigma_band_k
+    z_shift = np.zeros((k_n, 0))
+    if inp.band_kinds:  # drawn last, so the other draws stay as they were
+        z_shift = rng.standard_normal((k_n, len(inp.band_kinds)))
+        uniform = np.array([kind == "uniform" for kind in inp.band_kinds], dtype=bool)
+        z_shift[:, uniform] = rng.random((k_n, int(uniform.sum())))
 
     sig_wall_f = np.asarray(type_k_sigma(inp.t_wall_k), dtype=float)
 
@@ -310,7 +319,9 @@ def run(
             t_mirr_k = a.t_mirr_k + z_tmirr[k]
             rh_k = max(a.rh_percent + z_rh[k], 0.5)
             t_wall_k = inp.t_wall_k + z_wall[k] * sig_wall_f
-            d_band = float(z_band[k])
+            d_band: BandMove = (
+                tuple(float(x) for x in z_shift[k]) if inp.band_kinds else float(z_band[k])
+            )
         else:
             t_atm_k, t_mirr_k = a.t_atm_k, a.t_mirr_k
             rh_k, t_wall_k = a.rh_percent, inp.t_wall_k

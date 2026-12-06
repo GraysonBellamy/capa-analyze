@@ -70,14 +70,18 @@ A NumPy `.npz` file with these arrays, as the cavity model writes them:
 | `TJ` | rows × bands | radiosity temperature of each band, K |
 | `w` | bands | view factor of each band to the receiver |
 | `band_names` | bands | band names; their prefixes group them (`bore_`, `ringunder_`, `cupfloor_edge`, `holderbore_`, `holderunder_`, `cooledwall`, `gap_mouth`, `aperture`) |
-| `camera_mask` | bands | bands read from camera frames: they shift together in the Monte Carlo (σ 15 K by default) |
+| `camera_mask` | bands | bands read from camera frames: an imported table's shift together in the Monte Carlo (σ 15 K by default) |
 | `tube_mask` | bands | bands that follow the inner-wall thermocouple draw |
 | `T_wall_nominal` | rows | the wall temperature the table was made with, K |
 | `covered` | rows | rows where the bands were measured |
 | `meta` | scalar | JSON text: `run`, `case`, `receiver`, `iterations`, and notes |
 
 Other arrays (the cavity model also writes `aperture_mask` and
-`T_open_nominal`) are kept but not read.
+`T_open_nominal`) are kept but not read. A camera-band table also holds how each
+uncertain input of its geometry moves each band: `shifts` (inputs × rows ×
+bands, K), `shift_names` and `shift_kinds` (`normal`: by one standard
+uncertainty; `uniform`: the whole of a one-sided range); see
+[their uncertainty](cavity-bands.md).
 
 ## How it is used
 

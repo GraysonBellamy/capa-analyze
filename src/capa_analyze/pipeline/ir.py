@@ -1009,6 +1009,7 @@ class Retrieval:
     qa: list[QaItem]
     cavity_table: pl.DataFrame | None = None
     camera_table: bg.BandTable | None = None
+    band_kinds: tuple[str, ...] = ()
 
     @property
     def response(self) -> dict[str, float]:
@@ -1038,8 +1039,9 @@ class Retrieval:
         return bg.ConstantBackground(float(b.constant_k), n)
 
     def key_inputs(self, mass: MassResult) -> dict[str, Any]:
-        """What the retrieval reads, for product keys."""
-        return {
+        """What the retrieval reads, for product keys (a camera-band table's shifts
+        only when the draws take them)."""
+        out: dict[str, Any] = {
             "instruments": self.instruments.digests(),
             "atmosphere": {"source": self.atmo_source, **dataclasses.asdict(self.atmo)},
             "wall_sha256": array_digest(self.wall.t_s, self.wall.inner_k),
@@ -1055,6 +1057,14 @@ class Retrieval:
             "anchor_us": mass.anchor_us,
             "background": {**self.background.model_dump(), "table": self.table_facts.get("table")},
         }
+        if self.band_kinds:
+            assert self.table is not None and self.table.shifts is not None
+            out["band_shifts"] = {
+                "kinds": list(self.band_kinds),
+                "names": list(self.table.shift_names),
+                "sha256": array_digest(self.table.shifts),
+            }
+        return out
 
     def solve(self, signal: Array, ts: Array, t_wall: Array, *, tol: float, max_iter: int) -> Array:
         """Object temperature of each value of ``signal`` with its own ε(T), K.
@@ -1132,7 +1142,11 @@ def _camera_bands(
     to_k = radiosity_converter(instruments, atmo)
     assert cavity.setup is not None
     cavity_table = temperature_table(
-        cavity.series, ir.cavity.wall, to_k, clean_sectors(cavity.setup)
+        cavity.series,
+        ir.cavity.wall,
+        to_k,
+        clean_sectors(cavity.setup),
+        wall_low_k=float(cavity.shift_inputs.get("wall_reading", {}).get("sigma", 0.0)),
     )
     weights, names, view = region_view(cavity, region, face_mm_per_px)
     t_rows = cavity_table["time_s"].to_numpy().astype(float)
@@ -1277,6 +1291,7 @@ def retrieval(
         b = b.model_copy(update={"provider": "fraction_table"})
     table: bg.BandTable | None = None
     sigma_band = 0.0
+    band_kinds: tuple[str, ...] = ()
     if b.provider == "band_table":
         if inputs is None:
             raise CapaAnalyzeError(
@@ -1316,7 +1331,13 @@ def retrieval(
     elif b.provider == "camera_bands":
         assert camera_table is not None and cavity is not None
         table = camera_table
-        sigma_band = b.sigma_band_k
+        if ir.cavity.uncertainty == "geometry" and table.shifts is not None:
+            band_kinds = table.shift_kinds
+            table_facts["uncertainty"] = {
+                name: cavity.shift_inputs.get(name, {}) for name in table.shift_names
+            }
+        else:
+            sigma_band = b.sigma_band_k
         table_facts.update(
             {
                 "table": "camera_bands:"
@@ -1364,6 +1385,7 @@ def retrieval(
         qa,
         cavity_table,
         camera_table,
+        band_kinds,
     )
 
 
@@ -1477,6 +1499,7 @@ def _solution(
         budget=retr.curve_budget,
         background=factory,
         sigma_band_k=retr.sigma_band,
+        band_kinds=retr.band_kinds,
         lack_of_fit_k=camera.rms_kelvin if unc_settings.lack_of_fit else 0.0,
         camera_state=unc_settings.camera_state,
         eps_tol=rad.eps_tol,

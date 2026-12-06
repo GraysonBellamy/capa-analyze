@@ -295,3 +295,124 @@ def test_the_opening_fit_starts_from_the_punched_bore() -> None:
         True,
     )
     assert 2.0 * geo.bore_radius == pytest.approx(s.dims.ring_bore_nominal, rel=1e-12)
+
+
+def test_each_input_moves_the_bands_its_surfaces_feed(tmp_path: object) -> None:
+    from pathlib import Path
+
+    temps = _temps().with_columns(
+        pl.lit(2.0).alias("wall_one_level_d_opening_k"),
+        pl.lit(-1.0).alias("ring_underside_inner_d_opening_k"),
+        pl.lit(0.5).alias("holder_bore_top_d_blur_k"),
+        pl.lit(22.0).alias("wall_one_level_d_wall_reading_k"),
+    )
+    weights = np.full(len(NAMES), 1.0 / len(NAMES))
+    table = camera_band_table(temps, NAMES, weights, "one_level", np.full(ROWS, 300.0), 296.0, {})
+    assert table.shifts is not None
+    assert table.shift_names == ("opening", "blur", "wall_reading")
+    assert table.shift_kinds == ("normal", "normal", "uniform")
+    opening = dict(zip(NAMES, table.shifts[0, 0], strict=True))
+    assert opening["bore_7"] == pytest.approx(2.0) and opening["ringunder_0"] == pytest.approx(-1.0)
+    assert opening["ringunder_1"] == 0.0 and opening["cooledwall_0"] == opening["aperture"] == 0.0
+    blur = dict(zip(NAMES, table.shifts[1, 0], strict=True))
+    assert blur["cupfloor_edge"] == pytest.approx(0.5)
+    assert blur["holderbore_0"] == pytest.approx(0.5 * (1 - 0.5 / 6))  # the line top to bottom
+    assert table.moved((1.0, -2.0, 0.5))[0, NAMES.index("bore_0")] == pytest.approx(2.0 + 11.0)
+    path = Path(str(tmp_path)) / "t.npz"
+    np.savez_compressed(path, **band_table_arrays(table))  # type: ignore[arg-type]
+    back = read_band_table(path)
+    assert back.shift_names == table.shift_names and back.shift_kinds == table.shift_kinds
+    assert back.shifts is not None and np.allclose(back.shifts, table.shifts, atol=1e-5)
+
+
+def test_a_draw_moves_the_blend_as_its_bands_moved_by_hand() -> None:
+    temps = _temps().with_columns(pl.lit(3.0).alias("wall_one_level_d_opening_k"))
+    weights = np.linspace(0.0, 1.0, len(NAMES))
+    weights /= weights.sum()
+    table = camera_band_table(temps, NAMES, weights, "one_level", np.full(ROWS, 300.0), 296.0, {})
+    ts = np.array([0.5, 3.25])
+    provider = bg.BandTableBackground(table, ts, bg.ConstantBackground(250.0, ts.size))
+    resp = response()
+    wall = np.full(ts.size, 300.0)
+    got = provider(np.full(ts.size, 600.0), wall, resp, 296.0, d_band_k=(-1.5,))
+    tj = table.on(ts)[0].copy()
+    tj[:, [i for i, n in enumerate(NAMES) if n.startswith("bore_")]] -= 4.5
+    s = (np.asarray(planck.signal(tj, resp)) * table.weights).sum(axis=1) / table.weights.sum()
+    assert got == pytest.approx(np.asarray(planck.temperature(s, resp)), abs=1e-9)
+    assert provider(np.full(ts.size, 600.0), wall, resp, 296.0, d_band_k=(0.0,)) == pytest.approx(
+        provider(np.full(ts.size, 600.0), wall, resp, 296.0)
+    )
+
+
+def test_the_opening_s_sigma_is_its_valley_s_width_within_a_count() -> None:
+    from capa_analyze.pipeline.cavity import opening_sigma
+
+    r = 65.0 + np.arange(-0.2, 0.2001, 0.05)
+    scan = {"r0_px": r.tolist(), "rms": (494.0 + 100.0 * (r - 65.0) ** 2).tolist()}
+    assert opening_sigma(scan) == pytest.approx(0.2, abs=0.01)  # within 1 count: ±0.1 px
+    flat = {"r0_px": r.tolist(), "rms": (494.0 + 0.5 * (r - 65.0)).tolist()}
+    assert opening_sigma(flat) == pytest.approx(0.4)  # wider than the scan: its span
+
+
+def test_a_shallow_opening_scan_widens_until_both_one_count_crossings_are_found() -> None:
+    from typing import cast
+
+    from capa_analyze.methods.cavity.fit import GeometryFit
+    from capa_analyze.pipeline.cavity import _checks, _scan_opening, opening_sigma
+    from capa_analyze.pipeline.recipe import resolve
+
+    geo = true_geometry(r_anchor=65.0)
+    calls: list[float] = []
+
+    class FakeFit:
+        def __init__(self, curvature: float) -> None:
+            self.curvature = curvature
+
+        def scan_r0(
+            self,
+            g: Any,
+            half: float = 0.2,
+            step: float = 0.05,
+            *,
+            executor: Any = None,
+            cancelled: Any = None,
+        ) -> tuple[np.ndarray, np.ndarray, float]:
+            calls.append(half)
+            rs = g.r0 + np.arange(-half, half + 1e-9, step)
+            rms = 500.0 + self.curvature * (rs - g.r0) ** 2
+            return rs, rms, float(g.r0)
+
+    # Steep valley: crossings at ±0.1 px, stays at ±0.2 px.
+    rs, rms, _ = _scan_opening(cast(GeometryFit, FakeFit(100.0)), geo)
+    assert calls == [0.2] and rs.size == 9
+    assert opening_sigma({"r0_px": rs.tolist(), "rms": rms.tolist()}) == pytest.approx(
+        0.2, abs=0.01
+    )
+
+    # Shallow valley: crossings at ±0.45 px -> widens to ±0.6 px; core ±0.2 px check stays flat.
+    calls.clear()
+    rs, rms, r_min = _scan_opening(cast(GeometryFit, FakeFit(1.0 / 0.45**2)), geo)
+    assert calls == [0.2, 0.6]
+    scan = {"r0_px": rs.tolist(), "rms": rms.tolist(), "minimum_px": r_min}
+    assert opening_sigma(scan) == pytest.approx(0.90, abs=0.01)
+    res = CavityResult(
+        True,
+        setup=geo.setup,
+        geometry=geo,
+        fits={"top_bottom": {"rms": 500.0, "levels": {"face:e": 15000.0, "beyond:c": 2000.0}}},
+        r0_scan=scan,
+        holder={
+            "radius_px": geo.setup.holder_edge_px,
+            "expected_px": geo.setup.holder_edge_px,
+            "tolerance_px": 1.0,
+        },
+    )
+    checks = {c.name: c for c in _checks(res, resolve().ir.cavity)}
+    assert not checks["r0_scan_flat"].passed and checks["r0_scan_flat"].value < 1.0
+    assert checks["r0_scan"].not_judged == "flat"
+
+    # Completely flat valley: stops at the ±1.0 px cap.
+    calls.clear()
+    rs, rms, _ = _scan_opening(cast(GeometryFit, FakeFit(0.1)), geo)
+    assert calls == [0.2, 0.6, 1.0] and rs.size == 41
+    assert opening_sigma({"r0_px": rs.tolist(), "rms": rms.tolist()}) == pytest.approx(2.0)

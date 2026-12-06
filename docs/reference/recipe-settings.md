@@ -232,6 +232,7 @@ The cavity bands stage (`pipeline.cavity`).
 | `ir.cavity.wall` | `"one_level"` | The bore wall in the camera-band table: `one_level` (flat at its one-level reading) or `top_bottom` (the line between top and bottom). |
 | `ir.cavity.subpixels` | `4` | Subpixels per pixel along each side when the model is drawn. |
 | `ir.cavity.check_fits` | `false` | Fit the wall one level and the slant free as checks. Off by default: they cost most of the stage's time (up to an hour on a run). |
+| `ir.cavity.uncertainty` | `"geometry"` | The camera bands' uncertainty: `geometry` (each band moved by the geometry's inputs, drawn one by one, and on coupon runs the wall's reading doubt) or `offset` (one common offset, `ir.radiometry.background.sigma_band_k`, as an imported table's). |
 
 #### ir.cavity.checks
 

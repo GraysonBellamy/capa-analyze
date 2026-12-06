@@ -152,6 +152,11 @@ The first version.
   `emissivity/paint_slug_r1_camera` extraction under the updated +0.0456 px/mm
   slant keeps all 21,867 valid rows and moves `T_amb_eff_K` by −0.017 K median
   and emissivity by at most +8.1e-6 (median +3.5e-6).
+- The camera-distance uncertainty now reprojects a held anchor at its measured depth.
+  At 13 mm nearer on DF-72 its image radius decreases by 0.195 px. A free anchor retains its fitted pixel radius.
+- Flat or shallow opening scans now widen beyond ±0.2 px (up to ±1.0 px in 0.05 px steps)
+  until both one-count crossings are resolved, so `opening_sigma` measures the true valley width
+  instead of capping at 0.400 px while the flatness check keeps its ±0.2 px span.
 
 The defaults reproduce production's numbers except for the following.
 
@@ -220,3 +225,13 @@ The defaults reproduce production's numbers except for the following.
   `"band_table"` gives the old numbers. The first processing of a run adds
   about 3 to 10 minutes (4 threads) for the cavity fit and one more read of
   the IR file.
+- **The camera bands' uncertainty is their geometry's**
+  (`ir.cavity.uncertainty = "geometry"`): the opening (its residual's valley,
+  0.4 px on DF-72, where the image places it loosely), the blur, the camera's
+  distance, the bore's taper, the slant and the anchor ring's corner each move
+  the bands their own way, and on coupon runs the bore bands may read up to
+  22 K low (a one-sided draw). It replaces the one 15 K offset of the
+  camera-read bands for camera bands: on DF-72 `tc_sigma_reflected_k` is
+  0.28 K (median) where the offset gave 0.37 K; `tc_back_1_sigma_k` moves
+  by under 0.01 K. `"offset"` gives the 15 K offset, which imported tables
+  keep.

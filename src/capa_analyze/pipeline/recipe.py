@@ -279,6 +279,10 @@ class CavityRecipe(_Part):
         check_fits: Fit the wall one level and the slant free as checks. Off by
             default: they cost most of the stage's time (up to an hour on a run).
         checks: The checks' limits.
+        uncertainty: The camera bands' uncertainty: ``geometry`` (each band moved by
+            the geometry's inputs, drawn one by one, and on coupon runs the wall's
+            reading doubt) or ``offset`` (one common offset,
+            ``ir.radiometry.background.sigma_band_k``, as an imported table's).
     """
 
     run: bool = True
@@ -292,6 +296,7 @@ class CavityRecipe(_Part):
     subpixels: int = Field(default=4, ge=1, le=8)
     check_fits: bool = False
     checks: CavityChecks = Field(default_factory=CavityChecks)
+    uncertainty: Literal["geometry", "offset"] = "geometry"
 
 
 class IrRecipe(_Part):

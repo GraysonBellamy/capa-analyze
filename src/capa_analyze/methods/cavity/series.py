@@ -77,19 +77,41 @@ def projector(
     return Projector(op, kept, mask, window, mk)
 
 
-def sensitivity(plus: Projector, minus: Projector) -> Projector:
+def sensitivity(
+    plus: Projector,
+    minus: Projector,
+    names: Sequence[tuple[str, int, Term]] | None = None,
+) -> Projector:
     """Half the difference of two projectors: the levels' change per unit change
     of an input, when ``plus`` and ``minus`` are the projectors at the input moved
     by plus and minus one step.
 
+    With ``names`` (the nominal projector's), the rows follow them, and a term one
+    geometry keeps and the other does not (its weight crossing zero at the window's
+    edge) counts as zero where it is not kept.
+
     Raises:
-        ValueError: The two keep different terms or use different pixels.
+        ValueError: The two use different pixels, or keep different terms without
+            ``names``.
     """
-    if plus.names != minus.names or not np.array_equal(plus.mask, minus.mask):
-        raise ValueError(
-            "the two geometries keep different terms or pixels; take a smaller step for this input"
-        )
-    return Projector(0.5 * (plus.operator - minus.operator), plus.names, plus.mask, plus.window)
+    if not np.array_equal(plus.mask, minus.mask):
+        raise ValueError("the two geometries use different pixels")
+    if names is None:
+        if plus.names != minus.names:
+            raise ValueError(
+                "the two geometries keep different terms; take a smaller step for this input"
+            )
+        return Projector(0.5 * (plus.operator - minus.operator), plus.names, plus.mask, plus.window)
+
+    def rows(p: Projector) -> Array:
+        at = {n: i for i, n in enumerate(p.names)}
+        out = np.zeros((len(names), p.operator.shape[1]))
+        for i, n in enumerate(names):
+            if n in at:
+                out[i] = p.operator[at[n]]
+        return out
+
+    return Projector(0.5 * (rows(plus) - rows(minus)), tuple(names), plus.mask, plus.window)
 
 
 def sector_medians(proj: Projector, levels: Array) -> dict[tuple[str, Term], float]:

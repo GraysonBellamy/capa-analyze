@@ -346,3 +346,41 @@ def test_a_failed_gate_stops_named_camera_bands_and_the_default_falls_back(tmp_p
     facts = revision.json("provenance.json")["inputs"]["ir"]["background"]
     assert facts["provider"] == "fraction_table" and "holder edge" in facts["camera_bands_refused"]
     assert "fraction table (camera bands not used" in cavity_report(revision).background_in_use
+
+
+def test_camera_bands_carry_the_geometry_s_uncertainty(
+    processed: tuple[Revision, ProductStore, Path], bundle: Path
+) -> None:
+    from capa_analyze.pipeline.process import PRODUCT_1S
+
+    _, _, project = processed
+    camera = {**FAST, "ir.radiometry.background.provider": "camera_bands"}
+    sigma = {}
+    for how in ("geometry", "offset"):
+        recipe = resolve().with_settings(
+            {**camera, "ir.uncertainty.method": "gum", "ir.cavity.uncertainty": how}
+        )
+        revision, _ = _process_in_project(bundle, project, recipe)
+        sigma[how] = revision.table(PRODUCT_1S)["tc_sigma_reflected_k"].to_numpy()
+        if how == "geometry":
+            table = read_band_table(revision.path / CAMERA_BAND_TABLE)
+            assert table.shifts is not None
+            assert set(table.shift_names) == {
+                "opening",
+                "blur",
+                "camera_distance",
+                "bore_taper",
+                "slant_x",
+                "slant_y",
+                "anchor_corner",
+                "wall_reading",
+            }
+            assert table.shift_kinds[table.shift_names.index("wall_reading")] == "uniform"
+            bore = [i for i, n in enumerate(table.band_names) if n.startswith("bore_")]
+            reading = table.shifts[table.shift_names.index("wall_reading")]
+            assert np.allclose(reading[:, bore], 22.0) and not reading[:, ~table.camera].any()
+            facts = revision.json("provenance.json")["inputs"]["ir"]["background"]
+            assert facts["uncertainty"]["opening"]["unit"] == "px"
+    hot = np.isfinite(sigma["geometry"]) & np.isfinite(sigma["offset"])
+    assert hot.any() and (sigma["geometry"][hot] > 0).all()
+    assert not np.allclose(sigma["geometry"][hot], sigma["offset"][hot])

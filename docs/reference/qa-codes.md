@@ -448,7 +448,7 @@ The residual hardly changes as the opening's radius moves ±0.2 px: the image pl
 
 **Severity:** warning · **Step:** ir
 
-With the check fits (`ir.cavity.check_fits`): the bore wall fitted as one level puts the opening well inside the top-and-bottom fit's, or fits clearly worse: the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry). Possible on wood runs; under 1 K on the back face.
+With the check fits (`ir.cavity.check_fits`): the bore wall fitted as one level puts the opening well inside the top-and-bottom fit's, or fits clearly worse: the wall is far from flat. Fitted with its own opening, a steep wall's one-level temperature reads high (0 to +17 K in wood geometry); the camera bands take it at the main fit's opening, where it reads low instead (up to 22 K), which their uncertainty draws on coupon runs. Possible on wood runs; under 1 K on the back face.
 
 **What to do:** Nothing; `ir.cavity.wall = "top_bottom"` gives the background the wall's line between top and bottom, for comparison.
 

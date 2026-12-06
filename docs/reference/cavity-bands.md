@@ -92,7 +92,7 @@ the recipe's limits.
 | The holder's outer edge against the radius the registry predicts (95.60 px) | the registry's `holder_edge_tolerance_px` (1 px, about 1 %: the camera's moves between sessions are a quarter of that) | [`CAVITY_HOLDER_EDGE`](qa-codes.md#cavity_holder_edge): the run was probably on another setup |
 | The residual's minimum against the fitted opening (not judged when the residual is flat, below, or when the residual at the fitted opening sits within `r0_scan_counts` of the lowest: openings the image cannot tell apart) | `ir.cavity.checks.r0_scan_px` (0.02 px), `r0_scan_counts` (1 count) | [`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished) |
 | The residual over ±0.2 px of the opening changes by at least 1 count | — | [`CAVITY_OPENING_LOOSE`](qa-codes.md#cavity_opening_loose), information: the image places the opening only loosely (wood runs) |
-| With the check fits: the one-level fit's opening against the top-and-bottom fit's, and its residual | `wall_split_px` (0.15 px), `wall_residual_ratio` (1.2) | [`CAVITY_WALL_STEEP`](qa-codes.md#cavity_wall_steep): the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry) |
+| With the check fits: the one-level fit's opening against the top-and-bottom fit's, and its residual | `wall_split_px` (0.15 px), `wall_residual_ratio` (1.2) | [`CAVITY_WALL_STEEP`](qa-codes.md#cavity_wall_steep): the wall is far from flat (fitted with its own opening, a steep wall's one-level temperature reads 0 to 17 K high) |
 | With the check fits: the slant fitted free (wall one level) against the camera's, where each puts the bore's bottom edge against the opening | `slant_px` (0.3 px) | [`CAVITY_SLANT`](qa-codes.md#cavity_slant) |
 | The residual's rms against the face's signal above the holder's surroundings | `residual_ratio` (0.045) | [`CAVITY_RESIDUAL`](qa-codes.md#cavity_residual) |
 
@@ -143,9 +143,30 @@ rows the series does not cover use the fraction table, are marked ambient
 unmeasured and are counted in
 [`BACKGROUND_FALLBACK_FRAMES`](qa-codes.md#background_fallback_frames). (In
 the stored table those rows hold their neighbours' values; an imported table
-covers the span from its first to its last covered row.) The camera bands move together
-by one draw of `ir.radiometry.background.sigma_band_k` in the uncertainty, as
-an imported table's do.
+covers the span from its first to its last covered row.)
+
+**Their uncertainty** (`ir.cavity.uncertainty = "geometry"`, the default). Each
+uncertain input of the cavity's geometry moves the bands its own way, and the
+series records how: the pseudo-inverse is taken again with the input moved up
+and down by its standard uncertainty, and each surface's median over sectors
+under the two, half their difference, is kept per row. The inputs:
+
+| Input | Standard uncertainty | From |
+|---|---|---|
+| The opening | the width of the residual's valley within 1 count of its lowest (widened up to ±1.0 px when either side stays within 1 count of the lowest) | the r0 scan |
+| The blur | 0.1 px | `[camera_view.sigmas]` `blur_px` |
+| The camera's distance | 13 mm, with the holder edge's radius held (the run's scale is taken from it), so it changes the scale between the cavity's depths: about 0.3 % between the face and the holder's edge | `camera_distance_mm` |
+| The bore's taper | 0.2 mm (bottom minus top diameter) | `bore_taper_mm` |
+| The slant, along x and along y | 0.3 px over the cavity's depth | `slant_px` |
+| The anchor ring's corner (coupon runs) | the image distance between its lower inner corner, where its edge is placed, and its upper one (about 0.11 px) | the ring's thickness |
+| The wall's reading (coupon runs) | one-sided: the bore bands up to 22 K higher, uniformly | made-up images of a wood run's wall: the one-level wall solved at the top-and-bottom fit's opening reads 1 to 22 K below its true average for the wall shapes nearest DF-72's image; retained provisionally for gypsum and other coupons without an independent bore-wall temperature measurement |
+
+In the Monte Carlo each draw takes one value per input, shared by every frame of
+the run (a standard normal, or uniform on 0 to 1 for the wall's reading); in the
+first-order budget each input counts on its own (the wall's reading by its
+standard deviation, 22 K over √12). It shows in `tc_sigma_reflected_k`.
+`ir.cavity.uncertainty = "offset"` moves the camera bands together by one draw
+of `ir.radiometry.background.sigma_band_k` instead, as an imported table's do.
 
 Every revision the stage ran in holds the table (`band_table_camera.npz`),
 whatever the background, so the two can be compared before choosing.
@@ -166,7 +187,7 @@ It reads the revision only; processing fits.
 
 | File | What |
 |---|---|
-| `product_cavity.parquet` | One row per 1 s bin: `time_s`, `frames`, `covered`, the residual's rms (`rms_counts`, `rms_one_level_counts`), and per surface its median over sectors and the sector minimum and maximum, K: `wall_one_level_k`, `wall_top_k`, `wall_bottom_k`, `ring_underside_inner_k`, `ring_underside_outer_k`, `holder_bore_top_k`, `holder_bore_bottom_k`, `holder_underside_inner_k`, `holder_underside_outer_k`, `beyond_k`, `face_centre_k`, `face_edge_k`, and on coupon runs `face_rim_k` and `anchor_k` (each with `_min_k` and `_max_k`); `camera_background_k`, the camera bands' effective background at the nominal camera response, on covered rows |
+| `product_cavity.parquet` | One row per 1 s bin: `time_s`, `frames`, `covered`, the residual's rms (`rms_counts`, `rms_one_level_counts`), and per surface its median over sectors and the sector minimum and maximum, K: `wall_one_level_k`, `wall_top_k`, `wall_bottom_k`, `ring_underside_inner_k`, `ring_underside_outer_k`, `holder_bore_top_k`, `holder_bore_bottom_k`, `holder_underside_inner_k`, `holder_underside_outer_k`, `beyond_k`, `face_centre_k`, `face_edge_k`, and on coupon runs `face_rim_k` and `anchor_k` (each with `_min_k` and `_max_k`, and each input's move of it, `<surface>_d_<input>_k`); `camera_background_k`, the camera bands' effective background at the nominal camera response, on covered rows |
 | `cavity_fit.npz` | The fit and cold images, the model, the residual and the fit's pixels, over the fit's window |
 | `cavity.json` | The geometry (px and mm), every fit, the residual against the opening, the holder edge, the checks with their values and limits, the settings and the product keys |
 | `band_table_camera.npz` | The run's camera-band table |
@@ -177,9 +198,13 @@ other results.
 ## Limits
 
 - **The wall's shape.** The camera sees the bore wall nearly edge-on and
-  places its level well and its slope poorly; on wood runs a steep wall read as
-  one level reads up to 17 K high. The background takes the wall flat, under
-  1 K on the face either way.
+  places its level well and its slope poorly. On made-up wood images whose wall
+  is hotter at its top, the one-level wall solved at the main fit's opening (as
+  the camera bands take it) reads 1 to 22 K below the wall's true average, as
+  the fit pulls the opening in; a one-level fit with its own opening reads up
+  to 17 K high instead. The background takes the wall flat, and its
+  uncertainty draws the bore bands up to 22 K higher on coupon runs; under 1 K
+  on the face either way.
 - **The opening on wood runs.** With the anchor ring and the foil's cooler
   edge beside it, the residual changes by only a few counts over half a pixel
   of the opening's radius, so the image places the opening loosely; over that
