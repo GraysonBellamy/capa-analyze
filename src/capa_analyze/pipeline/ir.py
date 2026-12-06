@@ -1363,9 +1363,10 @@ def camera_bands_refusal(cavity: CavityResult | None) -> str:
         h = cavity.holder
         return (
             f"The background is camera bands, but the holder edge reads {h['radius_px']:.2f} px "
-            f"against {h['expected_px']:.2f} ± {failed.limit:.2f}: the camera or mirror moved. "
-            "Re-measure the camera facts on a target run, or choose another background for "
-            "this run (ir.radiometry.background.provider)."
+            f"against the rig entry's {h['expected_px']:.2f} ± {failed.limit:.2f}, further off "
+            "than the camera's small moves between sessions: the run was probably on another "
+            "setup. Re-measure the camera facts on a target run, or choose another background "
+            "for this run (ir.radiometry.background.provider)."
         )
     return (
         "The background is camera bands, but the cavity fit did not run to its end (the "

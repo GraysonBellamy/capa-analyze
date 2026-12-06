@@ -136,6 +136,8 @@ class CavityScene:
         holder_centre: ``(x, y)`` of the holder's outer edge, px.
         ring_offset_px: The face centre minus the holder's, px.
         noise: Standard deviation of the per-pixel noise, counts.
+        image_scale: The image's scale against the rig entry's: above 1 the
+            camera sits a little nearer than the entry says (or is refocused).
     """
 
     wall_c: tuple[float, float] = (250.0, 250.0)
@@ -148,6 +150,7 @@ class CavityScene:
     holder_centre: tuple[float, float] = (158.6, 121.3)
     ring_offset_px: tuple[float, float] = (1.0, -1.4)
     noise: float = 2.0
+    image_scale: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -498,6 +501,7 @@ def _cavity_basis(
 
     setup = cavity_setup(Registry.builtin().resolve(day).rig)
     assert setup is not None
+    setup = setup.scaled(scene.image_scale)
     mm = 1e-3
     z_face = CAVITY_FACE_MM * mm
     probe = Geometry(

@@ -165,9 +165,11 @@ Two values follow from these and are not stored, so they cannot disagree with
 them: the angle of a pixel, `mm_per_px / camera_distance_mm` (1.2486 mrad), and
 the radius at which the holder's outer edge should image, `holder_od_mm / 2`
 over the pixel size at `cup_depth_mm + cup_floor_thickness_mm +
-holder_bore_depth_mm − holder_outer_chamfer_mm` (95.60 px). The camera
-distance was measured from that edge, so a run whose holder edge sits farther
-than `holder_edge_tolerance_px` from it was taken on another setup. A rig file
+holder_bore_depth_mm − holder_outer_chamfer_mm` (95.60 px). The camera moves
+and is refocused a little between sessions, so each run takes its own image
+scale from where its holder edge sits against that radius (on the runs of
+2026-11, 95.64 to 95.85 px); a run whose holder edge sits farther than
+`holder_edge_tolerance_px` from it (1 px, about 1 %) was taken on another setup. A rig file
 without `[cavity]` or `[camera_view]` has no cavity facts; nothing fills them in.
 
 **timeline.** `facts`: a list of `{from, fact, note}`.

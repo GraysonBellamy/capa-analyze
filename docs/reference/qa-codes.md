@@ -416,7 +416,7 @@ The run has no sample thickness (specimen profile, manifest or nominal), so the 
 
 **Severity:** warning · **Step:** ir
 
-The holder's outer edge sits farther from the radius the registry predicts (95.60 px) than the registry's tolerance: the camera or the mirror moved, or the run was on another setup, so the cavity's other edges are not where the registry puts them. With the camera-band background, processing stops with this message.
+The holder's outer edge sits farther from the radius the registry predicts (95.60 px) than the registry's tolerance (1 px, about 1 %). Each run takes its own image scale from this edge, since the camera moves and is refocused a little between sessions (up to 0.3 % so far); an edge further off than that means the run was probably on another setup, where the cavity's facts may not hold. With the camera-band background, processing stops with this message.
 
 **What to do:** Re-measure the camera facts on a target run, or choose another background for this run.
 

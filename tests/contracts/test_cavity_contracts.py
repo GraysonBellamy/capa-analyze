@@ -3,9 +3,11 @@
 The stage: the fit on SLUG_r1 (hold 5) and DF-72 (the last 300 s), from the
 validation's start and from the region processing finds, must agree with the
 image model's validated fits redone with the registry's constants, within
-0.03 px on the opening and 1.5 K on each band; the differences are printed. The holder edge: on SLUG_r1, TARGETA_r1 and every
-bundle run of November 2026, within the registry's tolerance of the radius it
-predicts. Bundles are searched under ``CAPA_ANALYZE_DATA`` and the folders of
+0.03 px on the opening and 1.5 K on each band; the differences are printed. The holder: on SLUG_r1, TARGETA_r1 and every
+bundle run of November 2026, the run's image scale from its outer edge within
+half a percent of the rig entry's, and the holder bore's corner within 0.2 px of
+where that scale puts it; the two gypsum runs set up
+otherwise show no edge, and the stage must say so. Bundles are searched under ``CAPA_ANALYZE_DATA`` and the folders of
 ``CAPA_ANALYZE_EXTRA_DATA``. Several minutes.
 
 The view factors: the cavity's bands traced with the research's own dimensions
@@ -119,7 +121,7 @@ def test_the_traced_rows_are_the_research_s(research_rows: ReceiverRows, product
 
 
 def test_df72_s_region_weights_are_its_band_table_s(
-    research_rows: ReceiverRows, production: Path
+    research_rows: ReceiverRows, data: Path, production: Path
 ) -> None:
     species, flux = CASE
     geo = json.loads(
@@ -155,6 +157,69 @@ def test_df72_s_region_weights_are_its_band_table_s(
     )
     for group, value in want.items():
         assert got[group] == pytest.approx(value, abs=GROUP_TOL), group
+
+    # The pipeline's region_view and camera_band_table must reproduce the same weights
+    # on DF-72's matched receiver and cavity geometry.
+    import polars as pl
+
+    from capa_analyze.methods.cavity.geometry import CameraGeometry, CavitySetup
+    from capa_analyze.methods.cavity.image_model import Geometry
+    from capa_analyze.pipeline.cavity import CavityResult, camera_band_table, region_view
+
+    face = (_case_thickness_mm(data) + FOIL_LAYERS_MM) * MM
+    cam = CameraGeometry(
+        distance=0.4054,
+        ifov=(geo["mm_per_px"] * MM) / (0.4054 - face),
+        blur_sigma_px=1.05,
+        slant_px_per_m=(0.0, 45.6),
+        side_sectors_deg=((145.0, 210.0), (335.0, 20.0)),
+    )
+    setup_c5 = CavitySetup(RESEARCH_DIMS, cam)
+    z_bore_top = face + RESEARCH_DIMS.anchor_thickness
+    r0_punched = (0.5 * RESEARCH_DIMS.ring_bore_nominal) / cam.scale_at(z_bore_top)
+    c5_geo = Geometry(
+        setup_c5,
+        r0_punched,
+        (float(geo["cx_px"]), float(geo["cy_px"])),
+        (float(geo["cx_px"]), float(geo["cy_px"])),
+        face,
+        1.05,
+        r_anchor=setup_c5.anchor_px(face),
+    )
+    c5_weights, c5_names, _ = region_view(
+        CavityResult(True, setup=setup_c5, geometry=c5_geo, holder={"scale": 1.0}),
+        region,
+        float(geo["mm_per_px"]),
+    )
+    assert list(c5_names) == names
+    np.testing.assert_allclose(c5_weights, weights, atol=1e-12)
+    temps = pl.DataFrame(
+        {
+            "time_s": [0.0],
+            "covered": [True],
+            **{
+                f"{col}_k": [400.0]
+                for col in (
+                    "wall_one_level",
+                    "wall_top",
+                    "wall_bottom",
+                    "ring_underside_inner",
+                    "ring_underside_outer",
+                    "holder_bore_top",
+                    "holder_bore_bottom",
+                    "holder_underside_inner",
+                    "holder_underside_outer",
+                    "face_centre",
+                )
+            },
+        }
+    )
+    cam_table = camera_band_table(
+        temps, c5_names, c5_weights, "one_level", np.array([300.0]), 296.0, {"run": DF72}
+    )
+    np.testing.assert_allclose(cam_table.weights, weights, atol=1e-12)
+    for group, value in want.items():
+        assert by_group(cam_table.weights)[group] == pytest.approx(value, abs=GROUP_TOL), group
 
 
 # --- the stage on the bundles ----------------------------------------------------------------
@@ -298,7 +363,9 @@ def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, c
         o.run, cav, ins.rig, o.source, o.frames, o.ts, o.span_us, o.anchor_us, (160.0, 120.0), face
     )
     assert isinstance(plan, Plan), plan
-    edge = measure_holder(o.source, plan.fit_frames, plan.cold_frames, _centre_guess(o, plan))
+    edge = measure_holder(
+        o.source, plan.fit_frames, plan.cold_frames, _centre_guess(o, plan), plan.setup
+    )
     assert edge is not None and edge.found
     centre = STARTS[(name, start)]
     cx, cy = (edge.circle.cx + 0.5, edge.circle.cy - 1.8) if centre is None else centre
@@ -308,7 +375,7 @@ def test_the_stage_fits_the_runs_as_the_validated_model(name: str, start: str, c
             o.run,
             cav,
             ins.rig,
-            "contract",
+            ins.loaded("rig").digest,
             o.source,
             o.frames,
             o.ts,
@@ -358,8 +425,23 @@ def _holder_runs() -> list[str]:
     return names
 
 
+NO_HOLDER_EDGE = {
+    # Set up otherwise than the day's other gypsum runs: the whole view sits about
+    # 52 px further left, so the holder's left edge falls at the image's border.
+    "2026-11-30_173329_USG-UL-1",
+    # The holder's right side barely warmed: no step at its edge in the clean right
+    # sector, so the edge points scatter about 1 px.
+    "2026-11-30_225446_USG-UL-5",
+}
+SCALE_RANGE = 0.005
+"""The runs' image scales sit within 0.3 % of the rig entry's; more is another setup."""
+CORNER_PX = 0.2
+"""On these runs the holder bore's corner sits 0.16 px inside to 0.01 px outside where
+the edge's scale puts it (its steepest fall depends on the holder's temperatures)."""
+
+
 @pytest.mark.parametrize("name", _holder_runs())
-def test_the_holder_edge_sits_where_the_registry_puts_it(name: str, cache: Path) -> None:
+def test_the_holder_corner_sits_where_the_edge_puts_it(name: str, cache: Path) -> None:
     from capa_analyze.instrument import Registry
     from capa_analyze.pipeline.cavity import FaceFacts, measure_holder, plan_cavity
     from capa_analyze.pipeline.recipe import resolve
@@ -386,13 +468,21 @@ def test_the_holder_edge_sits_where_the_registry_puts_it(name: str, cache: Path)
     )
     assert isinstance(plan, Plan), plan
     centre = _centre_guess(o, plan)
-    edge = measure_holder(o.source, plan.fit_frames, plan.cold_frames, centre)
+    edge = measure_holder(o.source, plan.fit_frames, plan.cold_frames, centre, plan.setup)
     o.source.close()
-    assert edge is not None and edge.found
-    expected = plan.setup.holder_edge_px
-    radius = edge.circle.radius
+    assert edge is not None
+    if name in NO_HOLDER_EDGE:
+        print(f"\n{name}: no holder edge (points scatter {edge.circle.rms:.2f} px), as expected")
+        assert not edge.found
+        return
+    assert edge.found and edge.corner is not None and edge.corner_found
+    corner = edge.corner
+    at = plan.setup.scaled(edge.scale).corner_px
     print(
-        f"\n{name}: holder edge {radius:.3f} px (expected {expected:.2f} ± {plan.tolerance_px}), "
-        f"centre ({edge.circle.cx:.2f}, {edge.circle.cy:.2f}), rms {edge.circle.rms:.3f} px"
+        f"\n{name}: holder edge {edge.circle.radius:.3f} px (the rig entry's "
+        f"{plan.setup.holder_edge_px:.2f}), image scale {edge.scale:.5f}; corner "
+        f"{corner.radius:.3f} px against {at:.3f} ± {CORNER_PX}; centre "
+        f"({edge.circle.cx:.2f}, {edge.circle.cy:.2f}), rms {edge.circle.rms:.3f} / {corner.rms:.3f} px"
     )
-    assert abs(radius - expected) <= plan.tolerance_px
+    assert abs(edge.scale - 1.0) <= SCALE_RANGE
+    assert abs(corner.radius - at) <= CORNER_PX

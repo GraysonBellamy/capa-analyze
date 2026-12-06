@@ -207,14 +207,15 @@ class CavityModel(QObject):
         return rows
 
     def summary(self) -> str:
-        """One line: the opening, the bore and the holder edge."""
+        """One line: the opening, the bore, the holder edge and the run's image scale."""
         report = self.report
         if report is None:
             return ""
         g, h = report.geometry, report.holder
         text = (
             f"Opening {g['r0_px']:.3f} px, bore {g['bore_mm']:.2f} mm across; holder edge "
-            f"{h['radius_px']:.2f} px (expected {h['expected_px']:.2f})"
+            f"{h['radius_px']:.2f} px (the rig entry's {h['expected_px']:.2f}: image scale "
+            f"{h['scale']:.4f})"
         )
         if g.get("r_anchor_px") is not None:
             text += f"; anchor ring's edge {g['r_anchor_px']:.2f} px"

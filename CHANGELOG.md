@@ -118,7 +118,9 @@ The first version.
 - **Cavity bands.** Processing a run with IR fits the cavity under the face
   once with the image model, reads each surface's radiance through the run,
   and checks itself (`ir.cavity`, on by default; it changes no number unless
-  the background uses it, and a failure inside it is then a warning). Two
+  the background uses it, and a failure inside it is then a warning). Each
+  run takes its own image scale from the holder's outer edge, since the
+  camera moves and is refocused a little between sessions. Two
   more fits that check the wall's shape and the slant are off by default
   (`ir.cavity.check_fits`). `capa-analyze ir cavity` and `Result.cavity()`
   report it; the exports gain Cavity bands (one row per second) and Band table
@@ -127,6 +129,9 @@ The first version.
   residual against the opening's radius, and the checks.
 
 ### Numbers
+
+- The rig entry's camera slant uses the calipered 32.89 mm depth from the holder
+  edge to a 7.25 mm coupon face (+0.0456 rather than +0.0449 px/mm along image y).
 
 The defaults reproduce production's numbers except for the following.
 

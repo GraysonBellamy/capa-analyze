@@ -49,10 +49,10 @@ def test_the_camera_view_reads_back() -> None:
     view = _rig().camera_view
     assert view is not None
     assert view.blur_sigma_px == 1.05
-    assert view.slant_px_per_mm == (0.0, 0.0449)
+    assert view.slant_px_per_mm == (0.0, 0.0456)
     assert view.side_sectors_deg == ((145.0, 210.0), (335.0, 20.0))
     assert view.rod_sectors_deg == ()
-    assert view.holder_edge_tolerance_px == 0.2
+    assert view.holder_edge_tolerance_px == 1.0
     assert view.sigmas == {
         "blur_px": 0.1,
         "slant_px": 0.3,

@@ -35,6 +35,7 @@ import csv
 import hashlib
 import json
 import math
+import subprocess
 import tomllib
 from pathlib import Path
 
@@ -239,10 +240,19 @@ CAVITY_LEDGER = {
 }
 
 
+def _committed_bytes(repo: Path, rel: str) -> bytes:
+    """Read the committed bytes of ``rel`` at ``HEAD`` in ``repo``."""
+    return subprocess.run(
+        ["git", "-C", str(repo), "show", f"HEAD:{rel}"],
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
 def cavity(research: Path) -> tuple[dict[str, object], str]:
-    """The cavity's dimensions, mm, each with its source, and the ledger's digest."""
-    src = research / "scripts/capa_thermal/parameters.toml"
-    ledger = tomllib.loads(src.read_text(encoding="utf-8"))["geometry"]
+    """The cavity's dimensions, mm, each with its source, and the committed ledger's digest."""
+    raw = _committed_bytes(research, "scripts/capa_thermal/parameters.toml")
+    ledger = tomllib.loads(raw.decode("utf-8"))["geometry"]
     values: dict[str, object] = {}
     sources: dict[str, str] = {}
     for key, name in CAVITY_LEDGER.items():
@@ -259,17 +269,17 @@ def cavity(research: Path) -> tuple[dict[str, object], str]:
     )
     sources["ring_bore_nominal_mm"] += "; punched, fitted on every run (65.2 to 65.8 mm)"
     values["sources"] = sources
-    return values, _sha256(src)
+    return values, hashlib.sha256(raw).hexdigest()
 
 
 def camera_view() -> dict[str, object]:
     """The camera's view of the cavity, measured on the bundle runs' setup."""
     return {
         "blur_sigma_px": 1.05,
-        "slant_px_per_mm": [0.0, 0.0449],
+        "slant_px_per_mm": [0.0, 0.0456],
         "side_sectors_deg": [[145.0, 210.0], [335.0, 20.0]],
         "rod_sectors_deg": [],
-        "holder_edge_tolerance_px": 0.2,
+        "holder_edge_tolerance_px": 1.0,
         "sigmas": {
             "blur_px": 0.1,
             "slant_px": 0.3,
@@ -281,13 +291,18 @@ def camera_view() -> dict[str, object]:
             "1.1 px at the opening's radius, holder edges 1.0 to 1.1 px; fits with the blur "
             "free on SLUG_r1 1.04 to 1.08 px",
             "slant_px_per_mm": "the holder edge's centre 1.4 to 1.6 px below the disc's on "
-            "seven November 2026 runs: 1.5 px over 33.4 mm of depth, along the image's y",
+            "seven November 2026 runs: 1.5 px over 32.89 mm of depth (40.14 mm holder edge "
+            "to 7.25 mm coupon face), along the image's y",
             "side_sectors_deg": "the mirror's clean sectors for the holder's underside, from "
             "its warming by azimuth (research repo ir_band_geometry.py, 2026-07-23)",
             "rod_sectors_deg": "not measured; the three support rods show in the holder "
             "photographs",
-            "holder_edge_tolerance_px": "the holder's outer edge at 95.61 to 95.67 px on "
-            "SLUG_r1, TARGETA_r1, DF-72 and RO-63",
+            "holder_edge_tolerance_px": (
+                "each run takes its own image scale from its holder edge: the camera moves and "
+                "is refocused a little between sessions (the edge at 95.64 to 95.85 px on the "
+                "runs of 2026-11 and SLUG_r1, the holder bore's corner following within 0.1 "
+                "px); about 1 % further off means another setup"
+            ),
             "sigmas": "blur: edge widths across the image; slant: the spread over runs; "
             "camera distance: 0.5 mm on the holder edge's depth and the edge's 0.2 px; "
             "bore taper: not measured (ring photographs at both faces would)",

@@ -2,7 +2,7 @@
 each surface's in-band radiance through the run.
 
 ```
-stretches ─► pass A: mean images of the fit and cold stretches ─► holder edge (gate)
+stretches ─► pass A: mean images of the fit and cold stretches ─► holder: the run's scale (gate)
           ─► fit: wall top and bottom ─► r0 scan (─► one-level and free-slant checks)  keyed: cavity_fit
           ─► pass B: every timed frame once, 1 s bins over the fit's mask, levels      keyed: cavity_series
 ```
@@ -14,9 +14,14 @@ stretches ─► pass A: mean images of the fit and cold stretches ─► holder
   stretch is the baseline or cold window, else the minute before exposure.
 - **Pass A.** The mean counts of each stretch; frames with a pixel at the
   camera's raw limits near the cavity are left out.
-- **Holder edge.** On warm minus cold, the steepest fall in the mirror's clean
-  sectors gives the holder's outer edge. Without such an edge the stage does
-  not run; an edge off the registry's radius means another setup.
+- **Holder.** On warm minus cold, the steepest fall in the mirror's clean
+  sectors gives the holder's outer edge. The camera moves and is refocused a
+  little between sessions, so the edge's radius against the rig entry's gives
+  the run's own image scale, and the whole cavity is placed with it. An edge
+  further off than such moves (the gate) means another setup; without an edge
+  the stage does not run. The holder bore's visible corner is measured too, as
+  a second circle that should follow the same scale (shown, not gated: where its
+  steepest fall sits depends on the holder's temperatures by about ±0.2 px).
 - **Fit.** The image model (``methods.cavity``) with the wall top and bottom:
   the opening, the face centre and the opening's 2θ and 3θ terms, fitted again
   on the pixels about the first result; then the residual against ``r0`` (its
@@ -53,7 +58,7 @@ from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.core.quality import QaCode, QaItem, Severity
 from capa_analyze.instrument.models import RigEntry
 from capa_analyze.ir.sources import FrameSource
-from capa_analyze.methods.cavity.edges import Circle, holder_circle
+from capa_analyze.methods.cavity.edges import Circle, holder_circle, side_azimuths
 from capa_analyze.methods.cavity.fit import FitResult, GeometryFit, default_mask
 from capa_analyze.methods.cavity.geometry import CameraGeometry, CavityDims, CavitySetup
 from capa_analyze.methods.cavity.image_model import Geometry, Term, Window
@@ -74,7 +79,7 @@ from capa_analyze.pipeline.products import (
 from capa_analyze.pipeline.recipe import CavityRecipe
 
 STAGE = "ir"
-CAVITY_VERSION = 2
+CAVITY_VERSION = 6
 """Code version in the cavity keys; raise it when a change moves any cavity number."""
 MM = 1e-3
 NS = 1_000_000_000
@@ -92,6 +97,8 @@ HOLDER_FOUND_RMS_PX = 0.5
 beyond this there is no edge to measure."""
 HOLDER_FOUND_SHARE = 0.5
 """...and at least this share of the rays must keep their point."""
+CORNER_SEARCH_PX = 2.5
+"""Span searched each side of where the run's scale puts the holder bore's corner, px."""
 SATURATION_MARGIN_PX = 6
 """Frames with a pixel at the raw limits this close round the window are left out."""
 FIRED_GROWTH = 0.5 * MM
@@ -468,14 +475,19 @@ class FaceFacts:
 
 @dataclass(frozen=True)
 class HolderEdge:
-    """Pass A and the holder's outer edge.
+    """Pass A, the holder's outer edge and its bore's corner.
 
     Attributes:
         hot: Mean counts of the fit stretch, full frame.
         cold: Mean counts of the cold stretch.
-        circle: The edge's circle on hot minus cold.
+        circle: The outer edge's circle on hot minus cold.
         found: Whether it is an edge (its points sit tight about their circle).
         frames: Frames in the fit and cold means, and frames left out as saturated.
+        scale: The run's image scale against the rig entry's: the edge's radius
+            over the radius the entry predicts.
+        corner: The holder bore's visible corner, searched where the run's scale
+            puts it; None when there is no outer edge.
+        corner_found: Whether the corner is an edge.
     """
 
     hot: Array
@@ -483,6 +495,13 @@ class HolderEdge:
     circle: Circle
     found: bool
     frames: dict[str, int]
+    scale: float = 1.0
+    corner: Circle | None = None
+    corner_found: bool = False
+
+
+def _found(circle: Circle) -> bool:
+    return circle.rms <= HOLDER_FOUND_RMS_PX and circle.n >= HOLDER_FOUND_SHARE * len(circle.points)
 
 
 def measure_holder(
@@ -490,11 +509,13 @@ def measure_holder(
     fit_frames: NDArray[np.int64],
     cold_frames: NDArray[np.int64],
     centre: tuple[float, float],
+    setup: CavitySetup,
     cancelled: Callable[[], bool] | None = None,
 ) -> HolderEdge | None:
-    """The mean images of the two stretches and the holder's outer edge on their
-    difference, searched about ``centre``; None when every frame of a stretch
-    touches the raw limits."""
+    """The mean images of the two stretches, and on their difference the holder's
+    outer edge, searched about ``centre`` along rays in the mirror's clean sectors,
+    the run's image scale from it, and the holder bore's corner where that scale
+    puts it; None when every frame of a stretch touches the raw limits."""
     h, w = source.shape
     raw = source.header
     limits = (raw.raw_min, raw.raw_max) if raw is not None else None
@@ -509,12 +530,19 @@ def measure_holder(
     cold, n_cold, sat_cold = mean_images(source, cold_frames, box, limits, cancelled)
     if n_hot == 0 or n_cold == 0:
         return None
-    circle = holder_circle(hot - cold, centre, HOLDER_RADII_PX)
-    found = circle.rms <= HOLDER_FOUND_RMS_PX and circle.n >= HOLDER_FOUND_SHARE * len(
-        circle.points
-    )
+    rays = side_azimuths(setup.camera.side_sectors_deg)
+    diff = hot - cold
+    circle = holder_circle(diff, centre, HOLDER_RADII_PX, rays)
+    found = _found(circle)
     frames = {"fit": n_hot, "cold": n_cold, "saturated_fit": sat_hot, "saturated_cold": sat_cold}
-    return HolderEdge(hot, cold, circle, found, frames)
+    if not found:
+        return HolderEdge(hot, cold, circle, False, frames)
+    scale = circle.radius / setup.holder_edge_px
+    at = setup.corner_px * scale
+    corner = holder_circle(
+        diff, (circle.cx, circle.cy), (at - CORNER_SEARCH_PX, at + CORNER_SEARCH_PX), rays
+    )
+    return HolderEdge(hot, cold, circle, True, frames, scale, corner, _found(corner))
 
 
 @dataclass(frozen=True)
@@ -832,11 +860,13 @@ def _fit(
     cancelled: Callable[[], bool] | None,
 ) -> CavityResult:
     assert face.depth_m is not None
-    setup, coupon = plan.setup, plan.coupon
+    coupon = plan.coupon
     h, w = source.shape
     ww, wh = WINDOW_PX
     say(0, 4, "Cavity bands: mean images")
-    edge = measure_holder(source, plan.fit_frames, plan.cold_frames, (roi.cx, roi.cy), cancelled)
+    edge = measure_holder(
+        source, plan.fit_frames, plan.cold_frames, (roi.cx, roi.cy), plan.setup, cancelled
+    )
     if edge is None:
         return skipped(
             "Every frame of the fit or cold stretch touches the camera's raw limits; the "
@@ -850,6 +880,11 @@ def _fit(
             "circle; a real edge scatters about 0.1 px): the cavity cannot be placed, and the "
             "cavity bands stage did not run."
         )
+    corner = edge.corner
+    assert corner is not None
+    # The camera moves and is refocused a little between sessions: the whole cavity
+    # is placed with the run's own scale.
+    setup = plan.setup.scaled(edge.scale)
     x0, y0 = round(holder.cx) - ww // 2, max(round(holder.cy) - wh // 2, 0)
     hh = min(wh, h - y0)
     if x0 < 0 or x0 + ww > w:
@@ -909,7 +944,11 @@ def _fit(
             "radius_px": holder.radius,
             "rms_px": holder.rms,
             "points": holder.n,
-            "expected_px": setup.holder_edge_px,
+            "expected_px": plan.setup.holder_edge_px,
+            "scale": edge.scale,
+            "corner_px": corner.radius if edge.corner_found else None,
+            "corner_expected_px": setup.corner_px,
+            "corner_rms_px": corner.rms,
             "tolerance_px": plan.tolerance_px,
             **{f"frames_{k}": v for k, v in edge.frames.items()},
         },
@@ -1068,10 +1107,11 @@ def _check_qa(result: CavityResult) -> list[QaItem]:
                 _qa(
                     QaCode.CAVITY_HOLDER_EDGE,
                     Severity.WARNING,
-                    f"The holder's outer edge reads {h['radius_px']:.2f} px against "
-                    f"{h['expected_px']:.2f} ± {c.limit:.2f} px: the camera or mirror moved, or the "
-                    "run was on another setup. Re-measure the camera facts on a target run, or "
-                    "choose another background for this run.",
+                    f"The holder's outer edge reads {h['radius_px']:.2f} px against the rig "
+                    f"entry's {h['expected_px']:.2f} ± {c.limit:.2f} px (an image scale of "
+                    f"{h['scale']:.4f}), further off than the camera's small moves between "
+                    "sessions: the run was probably on another setup. Re-measure the camera "
+                    "facts on a target run, or choose another background for this run.",
                     value=round(h["radius_px"], 3),
                     limit=round(c.limit, 3),
                 )
@@ -1182,6 +1222,7 @@ def _from_product(
     setup: CavitySetup, arrays: dict[str, NDArray[Any]], record: dict[str, Any]
 ) -> CavityResult:
     w = record["window"]
+    setup = setup.scaled(float(record["holder"]["scale"]))
     return CavityResult(
         ran=True,
         setup=setup,
@@ -1389,7 +1430,8 @@ def region_view(
     """View factors of the run's region to the cavity's bands.
 
     The cavity is the run's own: its face's depth and its fitted bore. Each pixel
-    of the region is placed about the fitted face centre with the face's scale.
+    of the region is placed about the fitted face centre with the face's scale,
+    taken with the run's own image scale (from its holder edge).
 
     Returns:
         The weights, the band names and what was traced.
@@ -1399,6 +1441,7 @@ def region_view(
     bore = 2.0 * geo.bore_radius
     bands = cavity_bands(geo.setup.dims, geo.z_face, bore, anchor=geo.r_anchor is not None)
     rows = receiver_rows(bands, 0.5 * bore)
+    mm_per_px = mm_per_px / float(result.holder.get("scale", 1.0))
     yy, xx = np.nonzero(region)
     radius = np.hypot(xx - geo.c_face[0], yy - geo.c_face[1]) * mm_per_px * MM
     weights, beyond = region_weights(rows, radius)

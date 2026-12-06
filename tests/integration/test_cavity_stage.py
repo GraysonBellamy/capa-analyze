@@ -94,6 +94,12 @@ def test_the_drawn_surfaces_come_back(processed: tuple[Revision, ProductStore, P
     report = cavity_report(revision)
     assert report.ran and report.series is not None
     assert report.holder["radius_px"] == pytest.approx(report.holder["expected_px"], abs=0.05)
+    assert report.holder["scale"] == pytest.approx(1.0, abs=5e-4)
+    # The corner follows the scale; where its steepest fall sits depends on the holder's
+    # temperatures (here about 0.15 px inside the drawn corner), so it is shown, not gated.
+    assert report.holder["corner_px"] == pytest.approx(
+        report.holder["corner_expected_px"], abs=0.25
+    )
     # After contact the cavity is at its drawn values.
     rows = report.series.filter((pl.col("time_s") > 1.0) & pl.col("covered"))
     med = {c[:-2]: float(np.median(rows[c].to_numpy())) for c in rows.columns if c.endswith("_k")}
@@ -256,4 +262,28 @@ def test_the_command_reads_the_result(processed: tuple[Revision, ProductStore, P
     assert report["ran"]
     assert report["geometry"]["bore_mm"] == pytest.approx(SCENE.bore_mm, abs=BORE_MM)
     text = CliRunner().invoke(app, ["ir", "cavity", run_id, "-p", str(project)])
-    assert "Holder edge against the registry" in text.output
+    assert "Holder edge against the rig entry" in text.output
+
+
+NEARER = 1.004
+"""A camera 0.4 % nearer than the rig entry says (1.6 mm): its holder edge reads 0.38 px
+out, more than the sessions of 2026-11 show (0.26 px), yet the run is measured as it is."""
+
+
+def test_a_camera_a_little_nearer_is_measured_not_refused(
+    processed: tuple[Revision, ProductStore, Path], tmp_path: Path
+) -> None:
+    from capa_analyze.testing import BundleSpec, make_bundle
+
+    scene = CavityScene(image_scale=NEARER)
+    path = make_bundle(tmp_path / "run", BundleSpec(**{**CAVITY, "cavity": scene}))
+    camera = resolve().with_settings({**FAST, "ir.radiometry.background.provider": "camera_bands"})
+    revision, _ = _process(path, tmp_path / "project", camera)
+    report = cavity_report(revision)
+    assert report.ran
+    assert report.holder["scale"] == pytest.approx(NEARER, abs=5e-4)
+    assert "CAVITY_HOLDER_EDGE" not in _codes(revision)
+    # The bore, in mm, is the same as at the rig entry's scale: without the run's own
+    # scale it would read 0.4 % (0.26 mm) wider.
+    level = cavity_report(processed[0]).geometry["bore_mm"]
+    assert report.geometry["bore_mm"] == pytest.approx(level, abs=0.05)

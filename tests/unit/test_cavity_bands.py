@@ -9,22 +9,24 @@ import numpy as np
 import polars as pl
 import pytest
 
-from capa_analyze.methods.cavity.viewfactors import cavity_bands
+from capa_analyze.methods.cavity.viewfactors import cavity_bands, receiver_rows, region_weights
 from capa_analyze.methods.radiometry import background as bg
 from capa_analyze.methods.radiometry import planck
 from capa_analyze.methods.uncertainty.montecarlo import Atmosphere
 from capa_analyze.pipeline.cavity import (
     CAMERA_PREFIXES,
     TUBE_PREFIXES,
+    CavityResult,
     _not_judged,
     camera_band_table,
     covered_rows,
     level_column,
+    region_view,
 )
 from capa_analyze.pipeline.inputs import band_table_arrays, read_band_table
 from capa_analyze.pipeline.ir import radiosity_converter
 
-from .cavity_scene import MM, response, setup
+from .cavity_scene import MM, response, setup, true_geometry
 
 NAMES = tuple(b.name for b in cavity_bands(setup().dims, 7.25 * MM, 65.6 * MM, anchor=True))
 ROWS = 5
@@ -190,3 +192,39 @@ def test_a_stored_check_reads_back_as_written() -> None:
     back = Check(**json.loads(json.dumps(check.to_dict(), default=str)))
     assert back.passed is False and back.value == 0.1
     assert Check(**{**check.to_dict(), "passed": "False"}).passed is False
+
+
+def test_region_view_and_band_table_match_traced_weights_and_track_bore_and_scale() -> None:
+    geo = true_geometry(r_anchor=65.0)
+    yy, xx = np.indices((240, 320))
+    region = np.hypot(xx - geo.c_face[0], yy - geo.c_face[1]) <= 50.0
+    mm_per_px = geo.setup.camera.scale_at(geo.z_face) / MM
+    cavity = CavityResult(True, setup=geo.setup, geometry=geo, holder={"scale": 1.0})
+    weights, names, facts = region_view(cavity, region, mm_per_px)
+    bore = 2.0 * geo.bore_radius
+    rows = receiver_rows(cavity_bands(geo.setup.dims, geo.z_face, bore, anchor=True), 0.5 * bore)
+    direct, beyond = region_weights(
+        rows, np.hypot(xx[region] - geo.c_face[0], yy[region] - geo.c_face[1]) * mm_per_px * MM
+    )
+    assert beyond == 0 and facts["pixels"] == int(region.sum())
+    assert names == rows.names
+    np.testing.assert_allclose(weights, direct, atol=1e-12)
+    table = camera_band_table(
+        _temps(), names, weights, "one_level", np.full(ROWS, 300.0), 296.0, {"run": "x"}
+    )
+    np.testing.assert_allclose(table.weights, direct, atol=1e-12)
+    # Changing the fitted bore or holder scale changes the bore view-factor share.
+    wider = dataclasses.replace(geo, r0=geo.r0 + 2.0)
+    w_wider, _, _ = region_view(
+        CavityResult(True, setup=geo.setup, geometry=wider, holder={"scale": 1.0}),
+        region,
+        mm_per_px,
+    )
+    w_scaled, _, _ = region_view(
+        CavityResult(True, setup=geo.setup, geometry=geo, holder={"scale": 1.05}),
+        region,
+        mm_per_px,
+    )
+    bore_idx = [i for i, n in enumerate(names) if n.startswith("bore_")]
+    assert w_wider[bore_idx].sum() < weights[bore_idx].sum()
+    assert w_scaled[bore_idx].sum() < weights[bore_idx].sum()

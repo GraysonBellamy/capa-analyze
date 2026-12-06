@@ -36,8 +36,15 @@ the reflected background is taken from it
 2. **Mean images.** The mean counts of each stretch, frames with a pixel at
    the camera's raw limits near the cavity left out.
 3. **The holder's outer edge**, on the warm image minus the cold one: the
-   steepest fall along rays in the mirror's clean sectors, and a circle
-   through it. Without such an edge the stage does not run.
+   steepest fall along rays in the mirror's clean sectors (`side_sectors_deg`,
+   2° inside each end), and a circle through it. Without such an edge the stage
+   does not run. The camera moves and is refocused a little between sessions,
+   so the edge's radius against the one the rig entry predicts (95.60 px) is the
+   run's own image scale, and the whole cavity is placed with it (on the runs of
+   2026-11 the scale is 1.0004 to 1.0027). The holder bore's visible corner is
+   measured the same way and shown beside it: it should follow the same scale,
+   but where its steepest fall sits depends on the holder's temperatures by
+   about ±0.2 px, so it is not a check.
 4. **The fit.** The image model draws every surface as a ring at its own
    depth from the rig entry's cavity facts (`[cavity]`), blurred and slanted as
    the camera sees it (`[camera_view]`), and fits the opening's radius, the face
@@ -70,7 +77,7 @@ the recipe's limits.
 
 | Check | Limit | When it fails |
 |---|---|---|
-| The holder's outer edge against the radius the registry predicts (95.60 px) | the registry's `holder_edge_tolerance_px` (0.2 px) | [`CAVITY_HOLDER_EDGE`](qa-codes.md#cavity_holder_edge): the camera or mirror moved, or the run was on another setup |
+| The holder's outer edge against the radius the registry predicts (95.60 px) | the registry's `holder_edge_tolerance_px` (1 px, about 1 %: the camera's moves between sessions are a quarter of that) | [`CAVITY_HOLDER_EDGE`](qa-codes.md#cavity_holder_edge): the run was probably on another setup |
 | The residual's minimum against the fitted opening (not judged when the residual is flat, below) | `ir.cavity.checks.r0_scan_px` (0.02 px) | [`CAVITY_FIT_UNFINISHED`](qa-codes.md#cavity_fit_unfinished) |
 | The residual over ±0.2 px of the opening changes by at least 1 count | — | [`CAVITY_OPENING_LOOSE`](qa-codes.md#cavity_opening_loose), information: the image places the opening only loosely (wood runs) |
 | With the check fits: the one-level fit's opening against the top-and-bottom fit's, and its residual | `wall_split_px` (0.15 px), `wall_residual_ratio` (1.2) | [`CAVITY_WALL_STEEP`](qa-codes.md#cavity_wall_steep): the wall is far from flat, and its one-level temperature reads high (0 to +17 K in wood geometry) |

@@ -34,6 +34,16 @@ def test_the_registry_places_the_edges_where_the_runs_show_them() -> None:
     assert s.anchor_px(7.17 * MM) - on_face == pytest.approx(0.105, abs=0.01)
 
 
+def test_a_run_s_image_scale_moves_every_edge_with_it() -> None:
+    s = setup()
+    big = s.scaled(1.003)
+    assert big.holder_edge_px == pytest.approx(1.003 * s.holder_edge_px, rel=1e-12)
+    assert big.corner_px == pytest.approx(1.003 * s.corner_px, rel=1e-12)
+    assert big.anchor_px(7.17 * MM) == pytest.approx(1.003 * s.anchor_px(7.17 * MM), rel=1e-12)
+    assert big.camera.slant_px_per_m[1] == pytest.approx(1.003 * s.camera.slant_px_per_m[1])
+    assert big.camera.distance == s.camera.distance
+
+
 def test_coverage_sums_to_one_on_every_subpixel() -> None:
     geo = true_geometry(r_anchor=64.0)
     reg = regions(geo, 60, 30, 180, 200, SS)
@@ -108,3 +118,30 @@ def test_sectors_wrap_through_zero() -> None:
     az = np.array([0.0, 20.0, 21.0, 144.9, 145.0, 210.0, 334.0, 335.0, 359.0])
     sides = in_sectors(az, ((145.0, 210.0), (335.0, 20.0)))
     assert sides.tolist() == [True, True, False, False, True, True, False, True, True]
+
+
+def test_positive_slant_shifts_deeper_surfaces_downward() -> None:
+    # When the deeper holder sits below (+y) the face disc by 1.5 px, positive slant_y
+    # shifts every deeper circle downward (+y) identically to coaxial perspective.
+    geo = true_geometry()
+    assert geo.setup.camera.slant_px_per_m[1] > 0.0
+    depth = geo.setup.dims.holder_centre_depth - geo.z_face
+    coaxial_holder = (geo.c_face[0], geo.c_face[1] + 1.5)
+    interp = dataclasses.replace(geo, c_holder=coaxial_holder, slant=None)
+    slanted = dataclasses.replace(geo, c_holder=coaxial_holder, slant=(0.0, 1.5 / depth))
+    z_bot = geo.setup.dims.cup_depth
+    assert slanted.centre_ring(z_bot) == pytest.approx(interp.centre(z_bot))
+    assert slanted.centre_cup(z_bot) == pytest.approx(interp.centre(z_bot))
+    assert float(slanted.centre_ring(z_bot)[1]) > geo.c_face[1]
+
+    # Along the vertical axis, a positive y slant exposes more bore wall below (+y)
+    # the face centre than above (-y); reversing the slant flips the asymmetry.
+    cx, cy = round(geo.c_face[0]), round(geo.c_face[1])
+    above = regions(slanted, cx - 2, cy - 80, 5, 80, SS)["W"][1].sum()
+    below = regions(slanted, cx - 2, cy + 1, 5, 80, SS)["W"][1].sum()
+    assert below > above
+    flipped = dataclasses.replace(slanted, slant=(0.0, -1.5 / depth))
+    above_flip = regions(flipped, cx - 2, cy - 80, 5, 80, SS)["W"][1].sum()
+    below_flip = regions(flipped, cx - 2, cy + 1, 5, 80, SS)["W"][1].sum()
+    assert above_flip > below_flip
+    assert below == pytest.approx(above_flip, rel=0.05)

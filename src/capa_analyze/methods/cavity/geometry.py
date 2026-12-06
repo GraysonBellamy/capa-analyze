@@ -12,6 +12,7 @@ pixels.
 
 from __future__ import annotations
 
+import dataclasses
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -125,6 +126,21 @@ class CavitySetup:
         """Image radius of the holder bore's visible bottom corner, px."""
         d = self.dims
         return self.camera.image_radius(d.holder_corner_visible, d.holder_underside)
+
+    def scaled(self, factor: float) -> CavitySetup:
+        """The same cavity with every image length ``factor`` times what the camera
+        facts give: the camera a little nearer or further, or refocused. Over the
+        cavity's few centimetres of depth the two look the same, so the pixel's angle
+        takes the whole factor (and the slant, in px, with it)."""
+        cam = self.camera
+        return dataclasses.replace(
+            self,
+            camera=dataclasses.replace(
+                cam,
+                ifov=cam.ifov / factor,
+                slant_px_per_m=(cam.slant_px_per_m[0] * factor, cam.slant_px_per_m[1] * factor),
+            ),
+        )
 
     def anchor_px(self, face_depth: float) -> float:
         """Image radius, px, of the anchor ring's inner edge under a face at

@@ -9,7 +9,7 @@ description = "The UMD CAPA rig: optical path, segmentation imager, fraction tab
 [source]
 file = "capa-tools src/capa/config.py, src/capa/processing/environment.py; research repo charts/capa/ir_uncertainty/view_factors.json; research repo scripts/capa_thermal/parameters.toml"
 view_factors_sha256 = "0e8ea1c4a386bcf9435e45bcac54afa6f8cb412a57734ff48854828d3fd5481b"
-ledger_sha256 = "cf114f50f5380d361c488af85f820ed20ef1a8990642d313f6c05b939317e003"
+ledger_sha256 = "05368e512f84417e985245c256ce1c26d4f420a73bc8f1d88084ac5bcf11fe7f"
 
 [optical_path]
 kind = "mirror"
@@ -123,7 +123,7 @@ holder_corner_visible_mm = "the holder bore's camera-side corner at 79.49 px (SL
 blur_sigma_px = 1.05
 slant_px_per_mm = [
     0.0,
-    0.0449,
+    0.0456,
 ]
 side_sectors_deg = [
     [
@@ -136,7 +136,7 @@ side_sectors_deg = [
     ],
 ]
 rod_sectors_deg = []
-holder_edge_tolerance_px = 0.2
+holder_edge_tolerance_px = 1.0
 
 [camera_view.sigmas]
 blur_px = 0.1
@@ -146,8 +146,8 @@ bore_taper_mm = 0.2
 
 [camera_view.sources]
 blur_sigma_px = "TARGETA_r1 bar edges 0.87 px at the centre rising to 1.0 to 1.1 px at the opening's radius, holder edges 1.0 to 1.1 px; fits with the blur free on SLUG_r1 1.04 to 1.08 px"
-slant_px_per_mm = "the holder edge's centre 1.4 to 1.6 px below the disc's on seven November 2026 runs: 1.5 px over 33.4 mm of depth, along the image's y"
+slant_px_per_mm = "the holder edge's centre 1.4 to 1.6 px below the disc's on seven November 2026 runs: 1.5 px over 32.89 mm of depth (40.14 mm holder edge to 7.25 mm coupon face), along the image's y"
 side_sectors_deg = "the mirror's clean sectors for the holder's underside, from its warming by azimuth (research repo ir_band_geometry.py, 2026-07-23)"
 rod_sectors_deg = "not measured; the three support rods show in the holder photographs"
-holder_edge_tolerance_px = "the holder's outer edge at 95.61 to 95.67 px on SLUG_r1, TARGETA_r1, DF-72 and RO-63"
+holder_edge_tolerance_px = "each run takes its own image scale from its holder edge: the camera moves and is refocused a little between sessions (the edge at 95.64 to 95.85 px on the runs of 2026-11 and SLUG_r1, the holder bore's corner following within 0.1 px); about 1 % further off means another setup"
 sigmas = "blur: edge widths across the image; slant: the spread over runs; camera distance: 0.5 mm on the holder edge's depth and the edge's 0.2 px; bore taper: not measured (ring photographs at both faces would)"

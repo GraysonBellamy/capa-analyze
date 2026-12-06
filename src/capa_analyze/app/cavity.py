@@ -47,7 +47,7 @@ SURFACES = (
 """Each reported surface's column stem and its label."""
 
 CHECK_LABELS = {
-    "holder_edge": "Holder edge against the registry",
+    "holder_edge": "Holder edge against the rig entry",
     "r0_scan": "Residual's minimum against the opening",
     "r0_scan_flat": "Residual's change over ±0.2 px",
     "wall_split": "One-level wall: opening apart",

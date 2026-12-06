@@ -87,7 +87,7 @@ def test_the_page_fills_from_a_processed_run(qtbot: QtBot, processed: Revision) 
     assert len(panel.scan.getPlotItem().listDataItems()) == 1
     items = [panel.checks.item(i, 0) for i in range(panel.checks.rowCount())]
     labels = [item.text() for item in items if item is not None]
-    assert "Holder edge against the registry" in labels
+    assert "Holder edge against the rig entry" in labels
     assert "Free slant against the camera's" in labels
     panel.show_box.setCurrentIndex(panel.show_box.findData("residual"))
     assert panel.image.title.text().startswith("Residual")
