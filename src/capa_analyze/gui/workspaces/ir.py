@@ -50,10 +50,12 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.gui import colours
 from capa_analyze.gui.units import TEMPERATURE
+from capa_analyze.gui.viewmodels.cavity import CavityModel
 from capa_analyze.gui.viewmodels.filter import FilterModel
 from capa_analyze.gui.viewmodels.ir import MODE_HELP, MODES, OVERVIEW_MODES, IrModel
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
+from capa_analyze.gui.widgets.cavity_panel import CavityPanel
 from capa_analyze.gui.widgets.filter_panel import FilterLegend, FilterPanel
 from capa_analyze.gui.widgets.frame_bar import FrameBar
 from capa_analyze.gui.widgets.hint import hint
@@ -131,6 +133,8 @@ class IrWorkspace(QWidget):
         self.model = IrModel(review, self)
         self.filter_model = FilterModel(review, self.model, self)
         self.filter_panel = FilterPanel(self.filter_model)
+        self.cavity_model = CavityModel(review, self)
+        self.cavity_panel = CavityPanel(self.cavity_model)
         self.legend = FilterLegend(self.filter_model)
         self.legend.setVisible(False)
         self._map_step: str | None = None
@@ -191,7 +195,7 @@ class IrWorkspace(QWidget):
                 exposure_s + (self._exposure_origin() or 0.0)
             ),
         )
-        for widget in (self.temperature, self.signal, self.budget):
+        for widget in (self.temperature, self.signal, self.budget, self.cavity_panel.bands):
             self.time_cursor.attach(widget.getPlotItem())
         # Keys sit outside the plots, so nothing covers the curves.
         self.temperature.getPlotItem().setTitle(
@@ -256,6 +260,7 @@ class IrWorkspace(QWidget):
         self.side_tabs = QTabWidget()
         self.side_tabs.addTab(plots, "Temperature")
         self.side_tabs.addTab(self.filter_panel, "Filter")
+        self.side_tabs.addTab(self.cavity_panel, "Cavity")
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
         split.addWidget(self.side_tabs)

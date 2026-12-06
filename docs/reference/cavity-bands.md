@@ -127,6 +127,18 @@ an imported table's do.
 Every revision the stage ran in holds the table (`band_table_camera.npz`),
 whatever the background, so the two can be compared before choosing.
 
+## The Cavity page
+
+The IR workspace's **Cavity** side tab shows the stage's result for the run's
+accepted revision: the fit image (or the model, or the residual, the pixels
+the fit did not use shaded) with the fitted circles drawn on it (the opening,
+the bore's bottom edge, the cup floor's opening, the holder bore's corner, the
+holder's outer edge and, on coupon runs, the anchor ring's edge); each
+surface's temperature through the run with the camera bands' effective
+background, and the background in use when that is another; the residual
+against the opening's radius; and the checks with their values and limits.
+It reads the revision only; processing fits.
+
 ## Files
 
 | File | What |

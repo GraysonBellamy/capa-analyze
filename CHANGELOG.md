@@ -122,7 +122,9 @@ The first version.
   more fits that check the wall's shape and the slant are off by default
   (`ir.cavity.check_fits`). `capa-analyze ir cavity` and `Result.cavity()`
   report it; the exports gain Cavity bands (one row per second) and Band table
-  (NPZ).
+  (NPZ). The IR workspace's **Cavity** page shows the fit image with the fitted
+  circles, the model and the residual, each surface through the run, the
+  residual against the opening's radius, and the checks.
 
 ### Numbers
 
