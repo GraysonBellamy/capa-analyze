@@ -4,11 +4,12 @@ id = "rig/umd_capa"
 kind = "rig"
 measured_on = "2026-07-23"
 applies_from = "2025-01-01"
-description = "The UMD CAPA rig: optical path, segmentation imager, fraction table, image scale, foil."
+description = "The UMD CAPA rig: optical path, segmentation imager, fraction table, image scale, foil, the cavity under the face and the camera's view of it."
 
 [source]
-file = "capa-tools src/capa/config.py, src/capa/processing/environment.py; research repo charts/capa/ir_uncertainty/view_factors.json"
+file = "capa-tools src/capa/config.py, src/capa/processing/environment.py; research repo charts/capa/ir_uncertainty/view_factors.json; research repo scripts/capa_thermal/parameters.toml"
 view_factors_sha256 = "0e8ea1c4a386bcf9435e45bcac54afa6f8cb412a57734ff48854828d3fd5481b"
+ledger_sha256 = "cf114f50f5380d361c488af85f820ed20ef1a8990642d313f6c05b939317e003"
 
 [optical_path]
 kind = "mirror"
@@ -73,9 +74,9 @@ receiver = "3 mm emitter at the disc centre (pre-2026-07-23 geometry)"
 [image_scale]
 mm_per_px = 0.4912
 reference_depth_mm = 12.0
-camera_distance_mm = 397.0
+camera_distance_mm = 393.4
 back_layer_mm = 0.25
-source = "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, 31.95 mm by photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; camera distance from the holder's 87.2 mm outer edge (95.6 px, 28.4 mm below the face); back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, and the foil"
+source = "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, 31.95 mm by photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; camera distance from the holder's 87.2 mm outer edge (95.6 px), seen at the top of its 0.5 mm chamfer, 25 + 0.889 + 14.75 - 0.5 = 40.14 mm below the cup's top, 28.14 mm below the face; back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, and the foil"
 
 [foil]
 material = "C11000 copper, annealed (110-ANN)"
@@ -83,3 +84,70 @@ thickness_um = 12.7
 density_kg_m3 = 8960.0
 cp_j_kgk = 385.0
 k_293_w_mk = 391.0
+
+[cavity]
+cup_depth_mm = 25.0
+cup_floor_thickness_mm = 0.889
+cup_floor_bore_mm = 71.9
+holder_bore_mm = 71.8
+holder_bore_depth_mm = 14.75
+holder_od_mm = 87.2
+ring_bore_nominal_mm = 65.0
+tube_bore_mm = 90.0
+tube_length_mm = 44.0
+anchor_bore_mm = 64.6
+anchor_od_mm = 74.9
+anchor_thickness_mm = 0.66
+anchor_mass_g = 6.39
+holder_outer_chamfer_mm = 0.5
+holder_corner_visible_mm = 36.2
+
+[cavity.sources]
+cup_depth_mm = "research ledger [geometry.cup_depth], measured-caliper-2026-07-23"
+cup_floor_thickness_mm = "research ledger [geometry.cup_floor_thickness], measured-caliper-2026-07-25"
+cup_floor_bore_mm = "research ledger [geometry.cup_bottom_flange_id], measured-caliper-2026-07-23"
+holder_bore_mm = "research ledger [geometry.holder_bore_d], measured-caliper-2026-07-23"
+holder_bore_depth_mm = "research ledger [geometry.holder_bore_depth], measured-caliper-2026-07-25"
+holder_od_mm = "research ledger [geometry.holder_od], measured-caliper-2026-07-25"
+ring_bore_nominal_mm = "research ledger [geometry.ring_id], measured-caliper-2026-07-23; punched, fitted on every run (65.2 to 65.8 mm)"
+tube_bore_mm = "research ledger [geometry.cooled_bore_d], measured-caliper-2026-07-23"
+tube_length_mm = "research ledger [geometry.cooled_len_cavity], measured-stack-2026-07-25"
+anchor_bore_mm = "research ledger [geometry.copper_ring_id], measured-caliper-2026-07-23"
+anchor_od_mm = "research ledger [geometry.copper_ring_od], measured-caliper-2026-07-23"
+anchor_thickness_mm = "research ledger [geometry.copper_ring_thickness], measured-caliper-2026-07-23"
+anchor_mass_g = "research ledger [geometry.copper_ring_mass], measured-balance"
+holder_outer_chamfer_mm = "about 0.5 mm, estimated by eye (2026-11-27); not measured"
+holder_corner_visible_mm = "the holder bore's camera-side corner at 79.49 px (SLUG_r1) and 79.50 px (TARGETA_r1), 0.831 of the outer edge's radius, at the holder's underside; the corner is rounded by about 0.3 mm (holder photographs)"
+
+[camera_view]
+blur_sigma_px = 1.05
+slant_px_per_mm = [
+    0.0,
+    0.0449,
+]
+side_sectors_deg = [
+    [
+        145.0,
+        210.0,
+    ],
+    [
+        335.0,
+        20.0,
+    ],
+]
+rod_sectors_deg = []
+holder_edge_tolerance_px = 0.2
+
+[camera_view.sigmas]
+blur_px = 0.1
+slant_px = 0.3
+camera_distance_mm = 13.0
+bore_taper_mm = 0.2
+
+[camera_view.sources]
+blur_sigma_px = "TARGETA_r1 bar edges 0.87 px at the centre rising to 1.0 to 1.1 px at the opening's radius, holder edges 1.0 to 1.1 px; fits with the blur free on SLUG_r1 1.04 to 1.08 px"
+slant_px_per_mm = "the holder edge's centre 1.4 to 1.6 px below the disc's on seven November 2026 runs: 1.5 px over 33.4 mm of depth, along the image's y"
+side_sectors_deg = "the mirror's clean sectors for the holder's underside, from its warming by azimuth (research repo ir_band_geometry.py, 2026-07-23)"
+rod_sectors_deg = "not measured; the three support rods show in the holder photographs"
+holder_edge_tolerance_px = "the holder's outer edge at 95.61 to 95.67 px on SLUG_r1, TARGETA_r1, DF-72 and RO-63"
+sigmas = "blur: edge widths across the image; slant: the spread over runs; camera distance: 0.5 mm on the holder edge's depth and the edge's 0.2 px; bore taper: not measured (ring photographs at both faces would)"

@@ -156,3 +156,9 @@ The defaults reproduce production's numbers except for the following.
   (the default `whole_circle` has none) and the slug calibration's 5 mm
   region: 10.18 px on SLUG_r1's 12 mm slug, where it was 10.31 px. The
   thickness is the bundle's; the filter's facts record it and its source.
+- The rig's stack is the calipered one (cup floor 0.889 mm, holder bore
+  14.75 mm deep), so the camera sits 393.4 mm from the 12 mm reference face,
+  not 397 mm: the image scale under a 7 mm coupon moves from 0.49708 to
+  0.49713 mm/px. The rig entry gains `[cavity]` (the cavity's measured
+  dimensions) and `[camera_view]` (the camera's blur, slant and clean
+  sectors), each value with its source.

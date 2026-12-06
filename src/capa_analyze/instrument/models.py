@@ -250,14 +250,26 @@ class ImageScale(_Model):
 
     mm_per_px: float = Field(default=0.4912, gt=0)
     reference_depth_mm: float = Field(default=12.0, ge=0)
-    camera_distance_mm: float = Field(default=397.0, gt=0)
+    camera_distance_mm: float = Field(default=393.4, gt=0)
     back_layer_mm: float = Field(default=0.25, ge=0)
     source: str = (
         "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, 31.95 mm by "
         "photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; camera "
-        "distance from the holder's 87.2 mm outer edge (95.6 px, 28.4 mm below the face); "
-        "back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, and the foil"
+        "distance from the holder's 87.2 mm outer edge (95.6 px), seen at the top of its "
+        "0.5 mm chamfer, 25 + 0.889 + 14.75 - 0.5 = 40.14 mm below the cup's top, 28.14 mm "
+        "below the face; back layer: Resbond 904, 0.19 to 0.29 mm from its mass at "
+        "2700 kg/m3, and the foil"
     )
+
+    @property
+    def ifov_rad(self) -> float:
+        """Angle a displayed pixel subtends at the camera, rad."""
+        return self.mm_per_px / self.camera_distance_mm
+
+    @property
+    def camera_to_cup_top_mm(self) -> float:
+        """Distance from the camera's projection point to the cup's top plane, mm."""
+        return self.camera_distance_mm + self.reference_depth_mm
 
     def at_depth(self, depth_mm: float | None) -> float:
         """mm per displayed pixel on a face ``depth_mm`` below the cup's top.
@@ -268,6 +280,106 @@ class ImageScale(_Model):
             return self.mm_per_px
         rise = self.reference_depth_mm - depth_mm
         return self.mm_per_px * (1.0 + rise / self.camera_distance_mm)
+
+    def radius_px(self, radius_mm: float, depth_mm: float) -> float:
+        """Image radius, displayed px, of a circle of ``radius_mm`` centred on the
+        optical axis ``depth_mm`` below the cup's top."""
+        return radius_mm / self.at_depth(depth_mm)
+
+
+class CavityFacts(_Model):
+    """The cavity under the painted face, as the camera sees it: the insulation
+    ring's bore, the cup floor's opening, the holder's bore and underside, the
+    cooled tube below, and the copper anchor ring under a coupon's foil.
+
+    Depths are below the cup's top, where a sample's top sits. Every length is mm.
+
+    Attributes:
+        cup_depth_mm: Cup depth from its top to the insulation ring's underside.
+        cup_floor_thickness_mm: The cup floor sheet under the ring.
+        cup_floor_bore_mm: Diameter of the cup floor's opening.
+        holder_bore_mm: Diameter of the holder's bore.
+        holder_bore_depth_mm: Depth of the holder's bore, from the cup floor's
+            underside to the holder's underside.
+        holder_od_mm: The holder's outer diameter.
+        holder_outer_chamfer_mm: The chamfer on the holder's outer bottom corner;
+            the camera sees the outer edge at the chamfer's top.
+        holder_corner_visible_mm: Radius of the holder bore's bottom corner as
+            the camera sees it (the corner is rounded), at the holder's underside.
+        ring_bore_nominal_mm: The insulation ring's punched bore. Each run's
+            ring is fitted; this is only a starting value.
+        tube_bore_mm: Diameter of the cooled tube below the holder.
+        tube_length_mm: Length of the cooled tube below the holder's exit.
+        anchor_bore_mm: Inner diameter of the copper anchor ring under a coupon.
+        anchor_od_mm: Its outer diameter.
+        anchor_thickness_mm: Its thickness.
+        anchor_mass_g: Its mass, g.
+        sources: Where each value comes from, by key.
+    """
+
+    cup_depth_mm: float = Field(gt=0)
+    cup_floor_thickness_mm: float = Field(ge=0)
+    cup_floor_bore_mm: float = Field(gt=0)
+    holder_bore_mm: float = Field(gt=0)
+    holder_bore_depth_mm: float = Field(gt=0)
+    holder_od_mm: float = Field(gt=0)
+    holder_outer_chamfer_mm: float = Field(ge=0)
+    holder_corner_visible_mm: float = Field(gt=0)
+    ring_bore_nominal_mm: float = Field(gt=0)
+    tube_bore_mm: float = Field(gt=0)
+    tube_length_mm: float = Field(gt=0)
+    anchor_bore_mm: float = Field(gt=0)
+    anchor_od_mm: float = Field(gt=0)
+    anchor_thickness_mm: float = Field(gt=0)
+    anchor_mass_g: float = Field(gt=0)
+    sources: dict[str, str] = Field(default_factory=dict)
+
+    @property
+    def holder_top_mm(self) -> float:
+        """Depth of the holder bore's top, under the cup floor, mm."""
+        return self.cup_depth_mm + self.cup_floor_thickness_mm
+
+    @property
+    def holder_underside_mm(self) -> float:
+        """Depth of the holder's underside, mm."""
+        return self.holder_top_mm + self.holder_bore_depth_mm
+
+    @property
+    def holder_edge_depth_mm(self) -> float:
+        """Depth at which the camera sees the holder's outer edge (the chamfer's top), mm."""
+        return self.holder_underside_mm - self.holder_outer_chamfer_mm
+
+
+class CameraView(_Model):
+    """How the IR camera sees the cavity: its blur, the slant of the cavity's
+    axis in the image, which azimuths are clean, and the holder-edge gate.
+
+    Azimuths are degrees about the face centre in image convention (x right,
+    y down). A sector ``[a, b]`` with ``a > b`` wraps through 0.
+
+    Attributes:
+        blur_sigma_px: The blur, one Gaussian, displayed px.
+        slant_px_per_mm: Shift of the cavity's circles' centres per mm of depth,
+            displayed px (x, y).
+        side_sectors_deg: The fold mirror's clean sectors, where the holder's
+            underside and beyond it are used.
+        rod_sectors_deg: Sectors the holder's support rods cut; none is mapped yet.
+        holder_edge_tolerance_px: How far a run's holder outer edge may sit from
+            the radius the registry predicts before the run is taken to be on
+            another setup, px.
+        sigmas: One standard uncertainty of the camera facts, by name:
+            ``blur_px``, ``slant_px`` (over the cavity's depth),
+            ``camera_distance_mm`` and ``bore_taper_mm``.
+        sources: Where each value comes from, by key.
+    """
+
+    blur_sigma_px: float = Field(gt=0)
+    slant_px_per_mm: tuple[float, float]
+    side_sectors_deg: tuple[tuple[float, float], ...]
+    rod_sectors_deg: tuple[tuple[float, float], ...] = ()
+    holder_edge_tolerance_px: float = Field(gt=0)
+    sigmas: dict[str, float] = Field(default_factory=dict)
+    sources: dict[str, str] = Field(default_factory=dict)
 
 
 class FoilFacts(_Model):
@@ -291,10 +403,12 @@ class FoilFacts(_Model):
 
 class RigEntry(Entry):
     """The rig: optical path, segmentation imager, fraction-table background, the IR
-    image's scale and the foil under the coupons.
+    image's scale, the foil under the coupons, and the cavity and the camera's
+    view of it.
 
     The scale and the foil take the UMD CAPA values when an older rig file does
-    not give them.
+    not give them. The cavity and the camera's view have no such fallback: a rig
+    file without them has no cavity facts, and the stages that need them say so.
     """
 
     kind: Literal["rig"] = "rig"
@@ -303,6 +417,18 @@ class RigEntry(Entry):
     fraction_table: FractionTable
     image_scale: ImageScale = Field(default_factory=ImageScale)
     foil: FoilFacts = Field(default_factory=FoilFacts)
+    cavity: CavityFacts | None = None
+    camera_view: CameraView | None = None
+
+    @property
+    def expected_holder_edge_px(self) -> float | None:
+        """Image radius, displayed px, at which the holder's outer edge should sit,
+        from the cavity facts and the image scale; None without cavity facts."""
+        if self.cavity is None:
+            return None
+        return self.image_scale.radius_px(
+            0.5 * self.cavity.holder_od_mm, self.cavity.holder_edge_depth_mm
+        )
 
 
 class TimelineFact(_Model):
@@ -366,6 +492,8 @@ __all__ = [
     "PLANCK_KEYS",
     "CameraEntry",
     "CameraIdentity",
+    "CameraView",
+    "CavityFacts",
     "EmissivityEntry",
     "Entry",
     "EntryKind",

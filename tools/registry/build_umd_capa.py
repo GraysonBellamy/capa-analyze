@@ -11,7 +11,9 @@ values the research repo's production chain used, copied bit for bit:
   ``charts/capa/mdh5/extract_emissivity.{csv,json}``), valid rows only;
 - the NI 9214 offsets (``scripts/gas_temp_tools/probe_config.toml``);
 - the 3 mm-emitter view factors of the fraction-table background
-  (``charts/capa/ir_uncertainty/view_factors.json``).
+  (``charts/capa/ir_uncertainty/view_factors.json``);
+- the cavity's measured dimensions, read by name from the research repo's
+  parameter ledger (``scripts/capa_thermal/parameters.toml``, ``[geometry]``).
 
 The SLUG_r1 entries are not written here and are left as they are:
 ``emissivity/paint_slug_r1`` (``capa-analyze calibrate emissivity
@@ -218,7 +220,83 @@ def thermocouples(research: Path) -> None:
     )
 
 
+# The cavity's dimensions in the research repo's parameter ledger, by the rig's
+# key for them. The ledger gives metres (kilograms for the mass).
+CAVITY_LEDGER = {
+    "cup_depth_mm": "cup_depth",
+    "cup_floor_thickness_mm": "cup_floor_thickness",
+    "cup_floor_bore_mm": "cup_bottom_flange_id",
+    "holder_bore_mm": "holder_bore_d",
+    "holder_bore_depth_mm": "holder_bore_depth",
+    "holder_od_mm": "holder_od",
+    "ring_bore_nominal_mm": "ring_id",
+    "tube_bore_mm": "cooled_bore_d",
+    "tube_length_mm": "cooled_len_cavity",
+    "anchor_bore_mm": "copper_ring_id",
+    "anchor_od_mm": "copper_ring_od",
+    "anchor_thickness_mm": "copper_ring_thickness",
+    "anchor_mass_g": "copper_ring_mass",
+}
+
+
+def cavity(research: Path) -> tuple[dict[str, object], str]:
+    """The cavity's dimensions, mm, each with its source, and the ledger's digest."""
+    src = research / "scripts/capa_thermal/parameters.toml"
+    ledger = tomllib.loads(src.read_text(encoding="utf-8"))["geometry"]
+    values: dict[str, object] = {}
+    sources: dict[str, str] = {}
+    for key, name in CAVITY_LEDGER.items():
+        item = ledger[name]
+        values[key] = round(float(item["value"]) * 1e3, 6)
+        sources[key] = f"research ledger [geometry.{name}], {item['source']}"
+    values["holder_outer_chamfer_mm"] = 0.5
+    sources["holder_outer_chamfer_mm"] = "about 0.5 mm, estimated by eye (2026-11-27); not measured"
+    values["holder_corner_visible_mm"] = 36.2
+    sources["holder_corner_visible_mm"] = (
+        "the holder bore's camera-side corner at 79.49 px (SLUG_r1) and 79.50 px "
+        "(TARGETA_r1), 0.831 of the outer edge's radius, at the holder's underside; "
+        "the corner is rounded by about 0.3 mm (holder photographs)"
+    )
+    sources["ring_bore_nominal_mm"] += "; punched, fitted on every run (65.2 to 65.8 mm)"
+    values["sources"] = sources
+    return values, _sha256(src)
+
+
+def camera_view() -> dict[str, object]:
+    """The camera's view of the cavity, measured on the bundle runs' setup."""
+    return {
+        "blur_sigma_px": 1.05,
+        "slant_px_per_mm": [0.0, 0.0449],
+        "side_sectors_deg": [[145.0, 210.0], [335.0, 20.0]],
+        "rod_sectors_deg": [],
+        "holder_edge_tolerance_px": 0.2,
+        "sigmas": {
+            "blur_px": 0.1,
+            "slant_px": 0.3,
+            "camera_distance_mm": 13.0,
+            "bore_taper_mm": 0.2,
+        },
+        "sources": {
+            "blur_sigma_px": "TARGETA_r1 bar edges 0.87 px at the centre rising to 1.0 to "
+            "1.1 px at the opening's radius, holder edges 1.0 to 1.1 px; fits with the blur "
+            "free on SLUG_r1 1.04 to 1.08 px",
+            "slant_px_per_mm": "the holder edge's centre 1.4 to 1.6 px below the disc's on "
+            "seven November 2026 runs: 1.5 px over 33.4 mm of depth, along the image's y",
+            "side_sectors_deg": "the mirror's clean sectors for the holder's underside, from "
+            "its warming by azimuth (research repo ir_band_geometry.py, 2026-07-23)",
+            "rod_sectors_deg": "not measured; the three support rods show in the holder "
+            "photographs",
+            "holder_edge_tolerance_px": "the holder's outer edge at 95.61 to 95.67 px on "
+            "SLUG_r1, TARGETA_r1, DF-72 and RO-63",
+            "sigmas": "blur: edge widths across the image; slant: the spread over runs; "
+            "camera distance: 0.5 mm on the holder edge's depth and the edge's 0.2 px; "
+            "bore taper: not measured (ring photographs at both faces would)",
+        },
+    }
+
+
 def rig(research: Path) -> None:
+    cavity_facts, ledger_sha = cavity(research)
     vf_src = research / "charts/capa/ir_uncertainty/view_factors.json"
     vf = {k: float(v) for k, v in json.loads(vf_src.read_text()).items()}
     data = {
@@ -227,11 +305,13 @@ def rig(research: Path) -> None:
         "measured_on": "2026-07-23",
         "applies_from": "2025-01-01",
         "description": "The UMD CAPA rig: optical path, segmentation imager, fraction table, "
-        "image scale, foil.",
+        "image scale, foil, the cavity under the face and the camera's view of it.",
         "source": {
             "file": "capa-tools src/capa/config.py, src/capa/processing/environment.py; "
-            "research repo charts/capa/ir_uncertainty/view_factors.json",
+            "research repo charts/capa/ir_uncertainty/view_factors.json; "
+            "research repo scripts/capa_thermal/parameters.toml",
             "view_factors_sha256": _sha256(vf_src),
+            "ledger_sha256": ledger_sha,
         },
         "optical_path": {
             "kind": "mirror",
@@ -259,13 +339,14 @@ def rig(research: Path) -> None:
         "image_scale": {
             "mm_per_px": 0.4912,
             "reference_depth_mm": 12.0,
-            "camera_distance_mm": 397.0,
+            "camera_distance_mm": 393.4,
             "back_layer_mm": 0.25,
             "source": "painted-bar target TARGETA_r1 (2026-12-05): bars 1 to 3 at 65.40 px, "
             "31.95 mm by photograph, grown 0.55 % at 270.6 C, face 12 mm below the cup's top; "
-            "camera distance from the holder's 87.2 mm outer edge (95.6 px, 28.4 mm below the "
-            "face); back layer: Resbond 904, 0.19 to 0.29 mm from its mass at 2700 kg/m3, "
-            "and the foil",
+            "camera distance from the holder's 87.2 mm outer edge (95.6 px), seen at the top "
+            "of its 0.5 mm chamfer, 25 + 0.889 + 14.75 - 0.5 = 40.14 mm below the cup's top, "
+            "28.14 mm below the face; back layer: Resbond 904, 0.19 to 0.29 mm from its mass "
+            "at 2700 kg/m3, and the foil",
         },
         "foil": {
             "material": "C11000 copper, annealed (110-ANN)",
@@ -274,6 +355,8 @@ def rig(research: Path) -> None:
             "cp_j_kgk": 385.0,
             "k_293_w_mk": 391.0,
         },
+        "cavity": cavity_facts,
+        "camera_view": camera_view(),
     }
     _write(
         OUT / "rig.toml",

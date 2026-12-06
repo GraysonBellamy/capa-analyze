@@ -136,4 +136,38 @@ at 12 mm, measured on a painted-bar target, and 0.497 mm under a 7 mm coupon) an
 `density_kg_m3`, `cp_j_kgk`, `k_293_w_mk`), which the [filters](filters.md)
 read. An older rig file without the last two takes the UMD CAPA values.
 
+Two more tables describe the cavity under the painted face and how the camera
+sees it. Each has a `sources` table that names, key by key, where its values
+come from.
+
+- `[cavity]`, every length in mm, depths below the cup's top:
+  `cup_depth_mm` (to the insulation ring's underside), `cup_floor_thickness_mm`,
+  `cup_floor_bore_mm`, `holder_bore_mm`, `holder_bore_depth_mm`,
+  `holder_od_mm`, `holder_outer_chamfer_mm` (the camera sees the holder's outer
+  edge at the chamfer's top), `holder_corner_visible_mm` (the radius of the
+  holder bore's rounded bottom corner as the camera sees it),
+  `ring_bore_nominal_mm` (the punched bore; every run's ring is fitted),
+  `tube_bore_mm`, `tube_length_mm`, and the copper anchor ring under a
+  coupon's foil: `anchor_bore_mm`, `anchor_od_mm`, `anchor_thickness_mm`,
+  `anchor_mass_g`. The UMD CAPA values are the research repo's parameter
+  ledger's calipered ones: the cup floor 0.889 mm, the holder bore 14.75 mm
+  deep, so the holder's underside is 40.64 mm below the cup's top.
+- `[camera_view]`: `blur_sigma_px` (one Gaussian), `slant_px_per_mm` (how far the
+  cavity's circles' centres move per mm of depth, x and y), `side_sectors_deg`
+  (the mirror's clean sectors, degrees about the face centre, x right and y
+  down; a sector whose start exceeds its end wraps through 0),
+  `rod_sectors_deg` (the support rods' sectors; none mapped yet),
+  `holder_edge_tolerance_px`, and `[camera_view.sigmas]`: one standard
+  uncertainty each of `blur_px`, `slant_px`, `camera_distance_mm` and
+  `bore_taper_mm`.
+
+Two values follow from these and are not stored, so they cannot disagree with
+them: the angle of a pixel, `mm_per_px / camera_distance_mm` (1.2486 mrad), and
+the radius at which the holder's outer edge should image, `holder_od_mm / 2`
+over the pixel size at `cup_depth_mm + cup_floor_thickness_mm +
+holder_bore_depth_mm − holder_outer_chamfer_mm` (95.60 px). The camera
+distance was measured from that edge, so a run whose holder edge sits farther
+than `holder_edge_tolerance_px` from it was taken on another setup. A rig file
+without `[cavity]` or `[camera_view]` has no cavity facts; nothing fills them in.
+
 **timeline.** `facts`: a list of `{from, fact, note}`.

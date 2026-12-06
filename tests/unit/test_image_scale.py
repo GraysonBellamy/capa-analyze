@@ -79,4 +79,4 @@ def test_the_builtin_rig_has_the_target_scale() -> None:
     )
     assert scale.mm_per_px == 0.4912 and scale.reference_depth_mm == 12.0
     # A 7 mm wood coupon's face, 0.25 mm of adhesive and foil under it.
-    assert scale.at_depth(7.25) == pytest.approx(0.4971, abs=5e-5)
+    assert scale.at_depth(7.25) == pytest.approx(0.49713, abs=5e-6)
