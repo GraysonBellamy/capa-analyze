@@ -108,6 +108,13 @@ The first version.
   version 15 or newer. On a Mac numpy and scipy use Accelerate, which
   processing in the caller's own process cannot hold to one thread, so the
   region detector's ellipse fit there may differ slightly from a lab PC's.
+- **The cavity's image model** (`capa_analyze.methods.cavity`): the IR image
+  round the face drawn from the cavity's measured geometry and the camera's
+  blur and slant, the opening fitted to an image with every surface's radiance
+  solved inside each step, the holder's outer edge, radiances through a run
+  with the geometry held, and the face's view factors of the cavity's 43
+  bands, traced as the research's band tables were. A recovery set
+  (`tests/recovery`) checks it at full size on made-up images.
 
 ### Numbers
 

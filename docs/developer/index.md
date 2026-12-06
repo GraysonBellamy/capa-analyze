@@ -145,7 +145,8 @@ tests/
 ├── unit/         fast tests of one module on synthetic input
 ├── gui/          pytest-qt tests, offscreen
 ├── integration/  several layers together on a synthetic bundle
-└── contracts/    comparisons against the current pipeline on real bundles
+├── contracts/    comparisons against the current pipeline on real bundles
+└── recovery/     the cavity image model on made-up images at full size
 ```
 
 - Every test under `tests/contracts` is marked `contracts` by its
@@ -181,6 +182,19 @@ tests/
   blackbody extraction from capa-tools (beside the research repo, or
   `CAPA_ANALYZE_CAPA_TOOLS`) and its MDH_5 emissivity rows from the research
   repo's `charts/capa/mdh5` (seconds).
+  The cavity contracts (`test_cavity_contracts.py`) trace the cavity's view
+  factors with the research's own dimensions and compare them with its
+  receiver rows and DF-72's band-table weights (seconds).
+- The recovery set (`tests/recovery`) draws made-up images of the cavity
+  round the face at twice the fit's resolution, with one thing in each case
+  that the extraction does not know about (the blur, the slant, a tapered
+  bore, a face dimmer at its edge, the anchor's edge), fits them at full size,
+  and compares every fitted temperature within 1 K and the opening within
+  0.02 px with the values the image model gave when it was validated. It takes
+  about 10 minutes on 16 cores, so it runs only with
+  `CAPA_ANALYZE_RECOVERY=1`; `CAPA_ANALYZE_RECOVERY_WORKERS` sets the
+  processes (default 16). The fast unit tests fit smaller versions of the same
+  images in CI.
 - Tests that open a bundle compare it before and after with
   `capa_analyze.testing.snapshot`.
 - Jobs in integration and GUI tests run in real worker processes.
