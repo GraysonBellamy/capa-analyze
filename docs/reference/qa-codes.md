@@ -400,7 +400,7 @@ The band table's view factors were traced for another region than the one used (
 
 **Severity:** info, or warning for a failure · **Step:** ir
 
-The [cavity bands](cavity-bands.md) stage did not fit this run: a run that is neither a coupon nor a slug run, a rig entry without cavity facts, no IR frames in a stretch it needs, no holder edge in the image, or the stage turned off (`ir.cavity.run`). As a warning: the stage failed (the message names the error), and the run's temperatures do not use it; with the camera-band background a failure stops processing instead. The message says which.
+The [cavity bands](cavity-bands.md) stage did not fit this run: a run that is neither a coupon nor a slug run (an IR scale target, tagged `ir-scale` or `target-…`, among them), a rig entry without cavity facts, no IR frames in a stretch it needs, no holder edge in the image, or the stage turned off (`ir.cavity.run`). As a warning: the stage failed (the message names the error), and the run's temperatures do not use it; with the camera-band background a failure stops processing instead. The message says which.
 
 **What to do:** Nothing, unless the run should have its cavity bands; then follow the message (`ir.cavity.force` runs the stage on another kind of run; a failure names what to fix).
 
@@ -410,7 +410,7 @@ The [cavity bands](cavity-bands.md) stage did not fit this run: a run that is ne
 
 The run has no sample thickness (specimen profile, manifest or nominal), so the face, and the cavity under it, cannot be placed. With the camera-band background, processing stops with this message.
 
-**What to do:** Set the thickness in the specimen database or the bundle's manifest, then process the run again. For a run without a coupon (a target run read as a coupon run), turn the stage off instead (`ir.cavity.run = false`).
+**What to do:** Set the thickness in the specimen database or the bundle's manifest, then process the run again. For a run without a coupon, turn the stage off instead (`ir.cavity.run = false`).
 
 ### CAVITY_HOLDER_EDGE {#cavity_holder_edge}
 

@@ -60,6 +60,8 @@ def test_block_stats() -> None:
         ),
         (["real", "heat-flux", "hf-transient"], "capa.builtin.recipe_runner", "heat_flux"),
         (["slug"], "capa.builtin.recipe_runner", "emissivity_slug"),
+        (["real", "capa", "target-a", "ir-scale"], "capa.builtin.recipe_runner", "ir_scale_target"),
+        (["real", "target-b"], "capa.builtin.recipe_runner", "ir_scale_target"),
         ([], "capa.builtin.free_run", "free_run"),
     ],
 )

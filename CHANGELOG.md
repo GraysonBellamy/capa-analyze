@@ -120,7 +120,9 @@ The first version.
   and checks itself (`ir.cavity`, on by default; it changes no number unless
   the background uses it, and a failure inside it is then a warning). Each
   run takes its own image scale from the holder's outer edge, since the
-  camera moves and is refocused a little between sessions. Two
+  camera moves and is refocused a little between sessions. IR scale target
+  runs (tagged `ir-scale` or `target-…`) are a run kind of their own and are
+  skipped, as other runs that are neither coupon nor slug runs. Two
   more fits that check the wall's shape and the slant are off by default
   (`ir.cavity.check_fits`). `capa-analyze ir cavity` and `Result.cavity()`
   report it; the exports gain Cavity bands (one row per second) and Band table

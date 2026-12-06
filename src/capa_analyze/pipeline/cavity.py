@@ -589,9 +589,9 @@ def plan_cavity(
         return skipped("The cavity bands stage is turned off (ir.cavity.run).")
     kind = run.kind
     if kind not in ("pyrolysis_test", "emissivity_slug") and not cav.force:
+        words = "IR scale target" if kind == "ir_scale_target" else kind.replace("_", " ")
         return skipped(
-            f"The cavity bands stage does not run on {kind.replace('_', ' ')} runs "
-            "(ir.cavity.force runs it anyway)."
+            f"The cavity bands stage does not run on {words} runs (ir.cavity.force runs it anyway)."
         )
     setup = cavity_setup(rig)
     if setup is None or rig.camera_view is None:
@@ -603,8 +603,8 @@ def plan_cavity(
         return skipped(
             "The run has no sample thickness (specimen profile, manifest or nominal), so the "
             "face cannot be placed. Set the thickness in the specimen database or the bundle's "
-            "manifest, then process the run again; for a run without a coupon (a target run), "
-            "turn the stage off instead (ir.cavity.run = false).",
+            "manifest, then process the run again; for a run without a coupon, turn the stage "
+            "off instead (ir.cavity.run = false).",
             QaCode.CAVITY_THICKNESS_MISSING,
             Severity.WARNING,
         )

@@ -94,8 +94,9 @@ Every failure is a warning. When the reflected background is
 instead, with the remedy, and so does a run whose face cannot be placed for
 want of a thickness
 ([`CAVITY_THICKNESS_MISSING`](qa-codes.md#cavity_thickness_missing)). A run
-the stage does not apply to (a run that is neither a coupon nor a slug run, a
-rig entry without cavity facts, no holder edge in the image, the stage turned
+the stage does not apply to (a run that is neither a coupon nor a slug run,
+such as an IR scale target tagged `ir-scale` or `target-…`, a rig entry
+without cavity facts, no holder edge in the image, the stage turned
 off) gets [`CAVITY_SKIPPED`](qa-codes.md#cavity_skipped), and so does a
 failure inside the stage, as a warning; with camera bands such a failure stops
 processing instead.

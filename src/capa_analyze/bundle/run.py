@@ -54,6 +54,7 @@ RunKind = Literal[
     "heat_flux_tune",
     "heat_flux",
     "free_run",
+    "ir_scale_target",
 ]
 """What a run was."""
 
@@ -166,10 +167,11 @@ class Run:
         """What the run was, from its tags and procedure.
 
         ``blackbody_calibration`` (tagged ``blackbody``), ``emissivity_slug``
-        (tagged ``emissivity`` or ``slug``), ``heat_flux_tune`` (tagged
-        ``tune``, or the ``heat_flux_tune`` procedure), ``heat_flux`` (tagged
-        ``heat-flux``), ``free_run`` (the ``free_run`` procedure), otherwise
-        ``pyrolysis_test``.
+        (tagged ``emissivity`` or ``slug``), ``ir_scale_target`` (an IR scale
+        target, tagged ``ir-scale`` or ``target-<name>``), ``heat_flux_tune``
+        (tagged ``tune``, or the ``heat_flux_tune`` procedure), ``heat_flux``
+        (tagged ``heat-flux``), ``free_run`` (the ``free_run`` procedure),
+        otherwise ``pyrolysis_test``.
         """
         tags = {t.lower() for t in self.manifest.tags}
         procedure = self.manifest.procedure.id if self.manifest.procedure else ""
@@ -177,6 +179,8 @@ class Run:
             return "blackbody_calibration"
         if tags & {"emissivity", "slug"}:
             return "emissivity_slug"
+        if "ir-scale" in tags or any(t.startswith("target-") for t in tags):
+            return "ir_scale_target"
         if "tune" in tags or procedure.endswith("heat_flux_tune"):
             return "heat_flux_tune"
         if "heat-flux" in tags:

@@ -188,6 +188,20 @@ def test_a_run_without_a_cavity_is_skipped_and_its_numbers_kept(
     assert CAMERA_BAND_TABLE not in revision.manifest["files"]
 
 
+def test_an_ir_scale_target_run_is_skipped(bundle_factory: BundleFactory, tmp_path: Path) -> None:
+    target = bundle_factory(ir_frames=320, ir_rate_hz=10.0)
+    path = target / "manifest.json"
+    manifest = json.loads(path.read_text())
+    manifest["tags"] = ["real", "capa", "target-a", "ir-scale"]
+    path.write_text(json.dumps(manifest))
+    revision, _ = _process(
+        target, tmp_path, resolve().with_settings({"ir.uncertainty.method": "none"})
+    )
+    skipped = [q for q in revision.json("qa.json") if q["code"] == "CAVITY_SKIPPED"]
+    assert skipped and skipped[0]["severity"] == "info"
+    assert "IR scale target runs" in skipped[0]["message"]
+
+
 def test_camera_bands_without_a_cavity_stop_with_the_remedy(
     bundle_factory: BundleFactory, tmp_path: Path
 ) -> None:

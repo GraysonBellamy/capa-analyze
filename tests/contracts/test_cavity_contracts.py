@@ -452,8 +452,11 @@ def test_the_holder_corner_sits_where_the_edge_puts_it(name: str, cache: Path) -
     o = _open(path, cache / "frames")
     ins = Registry.builtin().resolve(o.run.clock.started_utc.date())
     cav = resolve().ir.cavity
-    if name == TARGET_A:  # the bars at their first position, hot, and the cold window
-        cav = cav.model_copy(update={"fit_window": "pos1#1", "cold_window": "cold#1"})
+    if name == TARGET_A:  # the bars at their first position, hot, and the cold window;
+        # an IR scale target, which the stage skips unless forced
+        cav = cav.model_copy(
+            update={"fit_window": "pos1#1", "cold_window": "cold#1", "force": True}
+        )
     plan = plan_cavity(
         o.run,
         cav,
