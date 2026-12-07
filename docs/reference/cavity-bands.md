@@ -5,17 +5,18 @@ description: The cavity bands stage. The cavity under the painted face fitted on
 # Cavity bands
 
 The IR camera looks up through the fold mirror at the painted face and the
-cavity under it. Each surface of the cavity shows as a thin ring round the
-face in the image:
+cavity under it (see [Instrument nomenclature](instrument-nomenclature.md) for
+1:1 drawings of every part and edge). Each surface of the cavity shows as a
+thin ring round the painted face in the image:
 
 | Surface | In the image |
 |---|---|
-| The insulation ring's bore wall | from the opening (the bore's top edge) out to the bore's bottom edge |
-| The ring's underside | out to the cup floor's opening |
-| The holder's bore | the cup floor's edge and the holder's bore wall, out to its visible bottom corner |
-| The holder's underside | out to its outer edge |
-| Beyond | past the holder's outer edge |
-| The copper anchor ring (coupon runs) | a narrow ring just inside the bore's top edge |
+| **Insulation bore wall** | from the **insulation bore top edge** (`r0`) out to the **insulation bore bottom edge** |
+| **Insulation underside** | out to the **cup floor cutout** |
+| **Pedestal bore wall** | the **cup floor cutout** and the **pedestal bore wall**, out to the **pedestal inner corner** |
+| **Pedestal underside** | out to the **pedestal outer edge** |
+| **Beyond pedestal** | past the **pedestal outer edge** (clearance gap and **cooled tube wall**) |
+| **Anchor ring** (coupon runs) | a narrow copper strip from the **anchor inner edge** out to the **insulation bore top edge** |
 
 The **cavity bands** stage fits where these rings sit once per run, then reads
 each surface's in-band radiance through the run. Processing a run with IR runs

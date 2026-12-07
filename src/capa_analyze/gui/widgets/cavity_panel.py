@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from capa_analyze.gui import colours
+from capa_analyze.gui import colours, links
 from capa_analyze.gui.units import TEMPERATURE
 from capa_analyze.gui.viewmodels.cavity import CavityModel
 from capa_analyze.gui.widgets.plot_pane import style_plot
@@ -83,6 +83,12 @@ class CavityPanel(QWidget):
         self.zoom_button.clicked.connect(self.zoomCavity.emit)
         view_row.addWidget(self.zoom_button)
         view_row.addStretch(1)
+        self.nomenclature_button = QPushButton("Nomenclature")
+        self.nomenclature_button.setToolTip(
+            "Standardized rig part names and cross-section drawings; opens in your browser"
+        )
+        self.nomenclature_button.clicked.connect(lambda: links.open_link(links.nomenclature()))
+        view_row.addWidget(self.nomenclature_button)
 
         self.bands = pg.PlotWidget()
         style_plot(self.bands.getPlotItem(), "Radiosity temperature (K)", "Exposure time (s)")
@@ -92,7 +98,9 @@ class CavityPanel(QWidget):
         self.tsurr.getPlotItem().addLegend(offset=(5, 5), labelTextSize="8pt")
         self.tsurr.setXLink(self.bands)
         self.scan = pg.PlotWidget()
-        style_plot(self.scan.getPlotItem(), "Residual rms (counts)", "Opening's radius r0 (px)")
+        style_plot(
+            self.scan.getPlotItem(), "Residual rms (counts)", "Insulation bore top edge r0 (px)"
+        )
         self.checks = QTableWidget(0, 4)
         self.checks.setHorizontalHeaderLabels(["Check", "Value", "Limit", "Outcome"])
         self.checks.verticalHeader().setVisible(False)

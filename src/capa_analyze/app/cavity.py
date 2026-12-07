@@ -32,29 +32,29 @@ from capa_analyze.pipeline.process import (
 from capa_analyze.pipeline.revision import Revision
 
 SURFACES = (
-    ("wall_one_level", "Wall, one level"),
-    ("wall_top", "Wall, top"),
-    ("wall_bottom", "Wall, bottom"),
-    ("ring_underside_inner", "Ring underside, inner edge"),
-    ("ring_underside_outer", "Ring underside, outer edge"),
-    ("holder_bore_top", "Holder bore, top"),
-    ("holder_bore_bottom", "Holder bore, bottom"),
-    ("holder_underside_inner", "Holder underside, inner edge"),
-    ("holder_underside_outer", "Holder underside, outer edge"),
-    ("beyond", "Beyond the holder"),
+    ("wall_one_level", "Insulation bore wall, one level"),
+    ("wall_top", "Insulation bore wall, top"),
+    ("wall_bottom", "Insulation bore wall, bottom"),
+    ("ring_underside_inner", "Insulation underside, inner edge"),
+    ("ring_underside_outer", "Insulation underside, outer edge"),
+    ("holder_bore_top", "Pedestal bore wall, top"),
+    ("holder_bore_bottom", "Pedestal bore wall, bottom"),
+    ("holder_underside_inner", "Pedestal underside, inner edge"),
+    ("holder_underside_outer", "Pedestal underside, outer edge"),
+    ("beyond", "Beyond pedestal"),
     ("anchor", "Anchor ring"),
-    ("face_edge", "Face, at the opening"),
+    ("face_edge", "Painted face, at bore edge"),
 )
 """Each reported surface's column stem and its label."""
 
 CHECK_LABELS = {
-    "holder_edge": "Holder edge against the rig entry",
-    "r0_scan": "Residual's minimum against the opening",
+    "holder_edge": "Pedestal outer edge against rig entry",
+    "r0_scan": "Residual's minimum against bore top edge",
     "r0_scan_flat": "Residual's change over ±0.2 px",
-    "wall_split": "One-level wall: opening apart",
-    "wall_residual": "One-level wall: residual ratio",
-    "slant": "Free slant against the camera's",
-    "residual": "Residual against the face's signal",
+    "wall_split": "One-level bore wall: top edge apart",
+    "wall_residual": "One-level bore wall: residual ratio",
+    "slant": "Free slant against camera's",
+    "residual": "Residual against painted face signal",
 }
 
 NOT_PROCESSED = (
@@ -184,15 +184,15 @@ class CavityReport:
         g = self.geometry
         out = [
             f"{self.run_id} ({self.rev_id})",
-            f"  opening r0 {g['r0_px']:.3f} px, bore {g['bore_mm']:.2f} mm across; face centre "
-            f"({g['c_face_px'][0]:.2f}, {g['c_face_px'][1]:.2f}), holder "
+            f"  insulation bore top edge r0 {g['r0_px']:.3f} px (bore Ø {g['bore_mm']:.2f} mm); "
+            f"face centre ({g['c_face_px'][0]:.2f}, {g['c_face_px'][1]:.2f}), pedestal "
             f"({g['c_holder_px'][0]:.2f}, {g['c_holder_px'][1]:.2f})",
         ]
         if g.get("slant_px_per_m") is not None:
             s = g["slant_px_per_m"]
             out.append(f"  slant ({s[0] * 1e-3:+.4f}, {s[1] * 1e-3:+.4f}) px per mm of depth")
         if g.get("r_anchor_px") is not None:
-            out.append(f"  anchor ring's edge {g['r_anchor_px']:.3f} px")
+            out.append(f"  anchor inner edge {g['r_anchor_px']:.3f} px")
         if self.background_in_use:
             out.append(f"  background in use: {self.background_in_use}")
         out.append("  checks:")
@@ -209,7 +209,7 @@ class CavityReport:
             out.append("  run medians (covered rows):")
             for stem, label in SURFACES:
                 if stem in med:
-                    out.append(f"    {label:30s} {med[stem] - 273.15:7.1f} °C")
+                    out.append(f"    {label:34s} {med[stem] - 273.15:7.1f} °C")
         return out
 
 

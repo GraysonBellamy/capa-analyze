@@ -353,19 +353,19 @@ def _cavity_columns() -> tuple[Column, ...]:
 
 
 CAVITY_SURFACES = (
-    ("wall_one_level", "Wall, one level"),
-    ("wall_top", "Wall, top"),
-    ("wall_bottom", "Wall, bottom"),
-    ("ring_underside_inner", "Ring underside, inner edge"),
-    ("ring_underside_outer", "Ring underside, outer edge"),
-    ("holder_bore_top", "Holder bore, top"),
-    ("holder_bore_bottom", "Holder bore, bottom"),
-    ("holder_underside_inner", "Holder underside, inner edge"),
-    ("holder_underside_outer", "Holder underside, outer edge"),
-    ("beyond", "Beyond the holder"),
-    ("face_centre", "Face, centre"),
-    ("face_edge", "Face, at the opening"),
-    ("face_rim", "Face, its last 4 px"),
+    ("wall_one_level", "Insulation bore wall, one level"),
+    ("wall_top", "Insulation bore wall, top"),
+    ("wall_bottom", "Insulation bore wall, bottom"),
+    ("ring_underside_inner", "Insulation underside, inner edge"),
+    ("ring_underside_outer", "Insulation underside, outer edge"),
+    ("holder_bore_top", "Pedestal bore wall, top"),
+    ("holder_bore_bottom", "Pedestal bore wall, bottom"),
+    ("holder_underside_inner", "Pedestal underside, inner edge"),
+    ("holder_underside_outer", "Pedestal underside, outer edge"),
+    ("beyond", "Beyond pedestal"),
+    ("face_centre", "Painted face, centre"),
+    ("face_edge", "Painted face, at bore edge"),
+    ("face_rim", "Painted face, last 4 px"),
     ("anchor", "Anchor ring"),
 )
 """The cavity bands' surfaces, by column stem and label."""

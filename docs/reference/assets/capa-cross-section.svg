@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 925 530" width="925" height="530" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+  <defs>
+    <pattern id="hatch-kaowool" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <rect width="6" height="6" fill="#dfd9ce"/>
+      <line x1="0" y1="0" x2="0" y2="6" stroke="#8c8375" stroke-width="1" stroke-opacity="0.6"/>
+    </pattern>
+    <pattern id="hatch-wood" width="10" height="4" patternUnits="userSpaceOnUse">
+      <rect width="10" height="4" fill="#d4aa7d"/>
+      <line x1="0" y1="2" x2="10" y2="2" stroke="#8c6239" stroke-width="0.8" stroke-opacity="0.5"/>
+    </pattern>
+    <pattern id="hatch-water" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <rect width="7" height="7" fill="#e0f2fe"/>
+      <line x1="0" y1="0" x2="0" y2="7" stroke="#0284c7" stroke-width="1" stroke-opacity="0.45"/>
+    </pattern>
+    <clipPath id="clip-detail">
+      <rect x="424.0" y="44.0" width="144.0" height="397.8" rx="4"/>
+    </clipPath>
+  </defs>
+
+  <!-- Crisp light card canvas for consistent light/dark markdown rendering -->
+  <rect x="0.5" y="0.5" width="924" height="529" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+
+  <!-- LEFT: 1:1 FULL CAVITY CROSS-SECTION -->
+  <text x="224.0" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">Full Cavity Cross-Section — True 1:1 Scale (Coupon Run)</text>
+  <line x1="224.0" y1="30" x2="224.0" y2="416" stroke="#94a3b8" stroke-width="1" stroke-dasharray="5 4"/>
+
+  <!-- Depth datum axis -->
+  <line x1="56" y1="86.0" x2="56" y2="348.4" stroke="#cbd5e1" stroke-width="1.2"/>
+  <line x1="51" y1="86.0" x2="61" y2="86.0" stroke="#64748b" stroke-width="1.1"/><text x="47" y="90.0" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#475569">0.0</text><line x1="51" y1="108.5" x2="61" y2="108.5" stroke="#64748b" stroke-width="1.1"/><text x="47" y="112.5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#475569">7.25</text><line x1="51" y1="163.5" x2="61" y2="163.5" stroke="#64748b" stroke-width="1.1"/><text x="47" y="167.5" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#475569">25.0</text><line x1="51" y1="212.0" x2="61" y2="212.0" stroke="#64748b" stroke-width="1.1"/><text x="47" y="216.0" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#475569">40.64</text><line x1="51" y1="348.4" x2="61" y2="348.4" stroke="#64748b" stroke-width="1.1"/><text x="47" y="352.4" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#475569">84.64</text>
+  <text x="28" y="74.0" text-anchor="middle" font-size="11.5" font-weight="600" fill="#475569">z (mm)</text>
+
+  <!-- Cone heater -->
+  <polygon points="132.0,34 176.0,34 160.0,68 116.0,68" fill="#fee2e2" stroke="#ef4444" stroke-width="1.4"/>
+  <polygon points="316.0,34 272.0,34 288.0,68 332.0,68" fill="#fee2e2" stroke="#ef4444" stroke-width="1.4"/>
+  <text x="224.0" y="55" text-anchor="middle" font-size="12" font-weight="600" fill="#dc2626">Cone heater</text>
+
+  <!-- Water-cooled tube (full 84.64 mm at true 1:1 scale) -->
+  <rect x="69.0" y="91.4" width="15.5" height="257.0" fill="url(#hatch-water)" stroke="#0284c7" stroke-width="1.4"/>
+  <rect x="363.5" y="91.4" width="15.5" height="257.0" fill="url(#hatch-water)" stroke="#0284c7" stroke-width="1.4"/>
+  <line x1="84.5" y1="212.0" x2="84.5" y2="348.4" stroke="#0284c7" stroke-width="2.6"/>
+  <line x1="363.5" y1="212.0" x2="363.5" y2="348.4" stroke="#0284c7" stroke-width="2.6"/>
+  <text x="224.0" y="284.4" text-anchor="middle" font-size="12" font-weight="600" fill="#0369a1">Cooled tube wall (Ø 90.0 × 44 mm)</text>
+
+  <!-- Clearance gap -->
+  <rect x="84.5" y="91.4" width="4.3" height="120.6" fill="#ccfbf1"/>
+  <rect x="359.2" y="91.4" width="4.3" height="120.6" fill="#ccfbf1"/>
+
+  <!-- Pedestal (Option B counterbored socket) -->
+  <path d="M 88.8,89.9 L 93.2,89.9 L 93.2,166.3 L 112.7,166.3 L 112.7,212.0 L 90.3,212.0 L 88.8,210.4 Z" fill="#334155" stroke="#0f172a" stroke-width="1.2"/>
+  <path d="M 354.8,89.9 L 359.2,89.9 L 359.2,210.4 L 357.7,212.0 L 335.3,212.0 L 335.3,166.3 L 354.8,166.3 Z" fill="#334155" stroke="#0f172a" stroke-width="1.2"/>
+
+  <!-- Support rods -->
+  <rect x="98.1" y="212.0" width="5" height="168.4" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+  <rect x="344.9" y="212.0" width="5" height="168.4" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+  <text x="108.6" y="381.4" text-anchor="start" font-size="11.5" fill="#475569">Support rods (×3)</text>
+
+  <!-- Sample cup -->
+  <path d="M 73.7,86.0 L 96.9,86.0 L 96.9,163.5 L 112.6,163.5 L 112.6,166.3 L 93.8,166.3 L 93.8,89.9 L 73.7,89.9 Z" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+  <path d="M 351.1,86.0 L 374.4,86.0 L 374.4,89.9 L 354.2,89.9 L 354.2,166.3 L 335.4,166.3 L 335.4,163.5 L 351.1,163.5 Z" fill="#94a3b8" stroke="#475569" stroke-width="1"/>
+
+  <!-- Upper insulation ring -->
+  <rect x="96.9" y="86.0" width="18.6" height="22.5" fill="url(#hatch-kaowool)" stroke="#8c8375" stroke-width="0.9"/>
+  <rect x="332.5" y="86.0" width="18.6" height="22.5" fill="url(#hatch-kaowool)" stroke="#8c8375" stroke-width="0.9"/>
+
+  <!-- Sample -->
+  <rect x="115.5" y="86.0" width="217.0" height="21.7" fill="url(#hatch-wood)" stroke="#8c6239" stroke-width="1.2"/>
+  <text x="224.0" y="100.8" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3b240e">Sample / Coupon (7 mm)</text>
+
+  <!-- Lower insulation ring -->
+  <rect x="96.9" y="110.5" width="26.4" height="53.0" fill="url(#hatch-kaowool)" stroke="#78716c" stroke-width="1"/>
+  <rect x="324.8" y="110.5" width="26.4" height="53.0" fill="url(#hatch-kaowool)" stroke="#78716c" stroke-width="1"/>
+
+  <!-- Anchor ring -->
+  <rect x="107.9" y="108.5" width="16.0" height="2.2" fill="#d97742" stroke="#9a3412" stroke-width="0.9"/>
+  <rect x="324.1" y="108.5" width="16.0" height="2.2" fill="#d97742" stroke="#9a3412" stroke-width="0.9"/>
+
+  <!-- Painted face & highlighted cavity surfaces -->
+  <line x1="123.9" y1="108.5" x2="324.1" y2="108.5" stroke="#f59e0b" stroke-width="2.8"/>
+  <text x="224.0" y="125.5" text-anchor="middle" font-size="11.5" font-weight="600" fill="#b45309">Painted face</text>
+  <line x1="123.2" y1="110.5" x2="123.2" y2="163.5" stroke="#e11d48" stroke-width="3"/>
+  <line x1="324.8" y1="110.5" x2="324.8" y2="163.5" stroke="#e11d48" stroke-width="3"/>
+  <line x1="112.6" y1="163.5" x2="123.2" y2="163.5" stroke="#f97316" stroke-width="3"/>
+  <line x1="324.8" y1="163.5" x2="335.4" y2="163.5" stroke="#f97316" stroke-width="3"/>
+  <line x1="112.7" y1="166.3" x2="112.7" y2="212.0" stroke="#8b5cf6" stroke-width="3"/>
+  <line x1="335.3" y1="166.3" x2="335.3" y2="212.0" stroke="#8b5cf6" stroke-width="3"/>
+  <line x1="88.8" y1="212.0" x2="112.7" y2="212.0" stroke="#2563eb" stroke-width="3"/>
+  <line x1="335.3" y1="212.0" x2="359.2" y2="212.0" stroke="#2563eb" stroke-width="3"/>
+
+  <!-- Cavity exit -->
+  <line x1="84.5" y1="348.4" x2="363.5" y2="348.4" stroke="#059669" stroke-width="2.8" stroke-dasharray="6 4"/>
+  <text x="224.0" y="366.4" text-anchor="middle" font-size="12" font-weight="600" fill="#059669">Cavity exit (open end) ↓ to fold mirror</text>
+
+  <!-- Zoom box linking to Detail A -->
+  <rect x="318.6" y="82.9" width="49.6" height="137.0" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="4 3" rx="2"/>
+  <line x1="368.2" y1="82.9" x2="424.0" y2="44.0" stroke="#0f766e" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/>
+  <line x1="368.2" y1="219.9" x2="424.0" y2="441.8" stroke="#0f766e" stroke-width="1" stroke-dasharray="3 3" opacity="0.6"/>
+  <text x="343.4" y="76.9" text-anchor="middle" font-size="11.5" font-weight="700" fill="#0f766e">Detail A</text>
+
+  <!-- 1:1 Scale bar -->
+  <line x1="72" y1="454" x2="149.5" y2="454" stroke="#0f172a" stroke-width="2"/>
+  <line x1="72" y1="449" x2="72" y2="459" stroke="#0f172a" stroke-width="1.5"/>
+  <line x1="149.5" y1="449" x2="149.5" y2="459" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="110.8" y="472" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#334155">25 mm (1:1)</text>
+  <text x="275" y="458" text-anchor="middle" font-size="11.5" fill="#475569">Ø 90 mm bore × 84.6 mm deep</text>
+  <text x="275" y="473" text-anchor="middle" font-size="11.5" fill="#64748b">(strict 1:1 aspect ratio)</text>
+
+  <!-- RIGHT: DETAIL A — 3x ZOOM (STRICT 1:1 ASPECT RATIO) -->
+  <text x="496.0" y="22" text-anchor="middle" font-size="13" font-weight="700" fill="#0f766e">Detail A — 3× Zoom (1:1)</text>
+  <rect x="424.0" y="44.0" width="144.0" height="397.8" rx="4" fill="#f8fafc" stroke="#0f766e" stroke-width="1.5"/>
+
+  <g clip-path="url(#clip-detail)">
+    <rect x="554.5" y="68.7" width="13.5" height="373.1" fill="url(#hatch-water)" stroke="#0284c7" stroke-width="1.5"/>
+    <rect x="541.9" y="68.7" width="12.6" height="350.0" fill="#ccfbf1"/>
+    <line x1="541.9" y1="418.8" x2="554.5" y2="418.8" stroke="#0d9488" stroke-width="2.5"/>
+
+    <!-- Pedestal -->
+    <path d="M 529.3,64.2 L 541.9,64.2 L 541.9,414.3 L 537.4,418.8 L 475.3,418.8 Q 472.6,418.8 472.6,416.1 L 472.6,286.0 L 529.3,286.0 Z" fill="#334155" stroke="#0f172a" stroke-width="1.4"/>
+
+    <!-- Support rod stub -->
+    <rect x="499.7" y="418.8" width="16" height="23.0" fill="#94a3b8" stroke="#475569" stroke-width="1.2"/>
+
+    <!-- Sample cup -->
+    <path d="M 518.5,53.0 L 568.0,53.0 L 568.0,64.2 L 527.5,64.2 L 527.5,286.0 L 473.1,286.0 L 473.1,278.0 L 518.5,278.0 Z" fill="#94a3b8" stroke="#475569" stroke-width="1.3"/>
+
+    <!-- Sample + Upper insulation -->
+    <rect x="424.0" y="53.0" width="40.5" height="63.0" fill="url(#hatch-wood)" stroke="#8c6239" stroke-width="1.3"/>
+    <rect x="464.5" y="53.0" width="54.0" height="65.2" fill="url(#hatch-kaowool)" stroke="#8c8375" stroke-width="1.2"/>
+
+    <!-- Lower insulation + Anchor ring + Back layer -->
+    <rect x="442.0" y="124.2" width="76.5" height="153.8" fill="url(#hatch-kaowool)" stroke="#78716c" stroke-width="1.3"/>
+    <rect x="440.2" y="118.2" width="46.4" height="5.9" fill="#d97742" stroke="#9a3412" stroke-width="1.2"/>
+    <rect x="424.0" y="116.0" width="40.5" height="2.2" fill="#f59e0b" stroke="#b45309" stroke-width="0.9"/>
+    <line x1="424.0" y1="118.2" x2="440.2" y2="118.2" stroke="#f59e0b" stroke-width="3.2"/>
+
+    <!-- Highlighted surfaces & corners -->
+    <line x1="442.0" y1="124.2" x2="442.0" y2="278.0" stroke="#e11d48" stroke-width="4"/>
+    <line x1="442.0" y1="278.0" x2="473.1" y2="278.0" stroke="#f97316" stroke-width="4"/>
+    <line x1="473.1" y1="278.0" x2="473.1" y2="286.0" stroke="#475569" stroke-width="4"/>
+    <line x1="472.6" y1="286.0" x2="472.6" y2="416.1" stroke="#8b5cf6" stroke-width="4"/>
+    <line x1="475.3" y1="418.8" x2="537.4" y2="418.8" stroke="#2563eb" stroke-width="4"/>
+
+    <circle cx="440.2" cy="124.2" r="3.6" fill="#ea580c" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="442.0" cy="124.2" r="3.6" fill="#dc2626" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="472.6" cy="418.8" r="3.6" fill="#9333ea" stroke="#ffffff" stroke-width="1.2"/>
+    <circle cx="541.9" cy="414.3" r="3.6" fill="#0891b2" stroke="#ffffff" stroke-width="1.2"/>
+  </g>
+
+  <!-- Detail A scale bar -->
+  <line x1="452.0" y1="456" x2="542.0" y2="456" stroke="#0f766e" stroke-width="2"/>
+  <line x1="452.0" y1="451" x2="452.0" y2="461" stroke="#0f766e" stroke-width="1.5"/>
+  <line x1="542.0" y1="451" x2="542.0" y2="461" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="497.0" y="474" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#0f766e">10 mm (3×, 1:1)</text>
+
+  <!-- Right-side callouts -->
+  <polyline points="550.0,58.4 578.0,40 590.0,40" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="550.0" cy="58.4" r="2.6" fill="#64748b"/><text x="595.0" y="44" font-size="12" font-weight="600" fill="#0f172a">Sample cup</text><text x="784" y="44" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 0 · 1.25 flange</text><polyline points="491.5,84.5 578.0,68 590.0,68" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="491.5" cy="84.5" r="2.6" fill="#8c8375"/><text x="595.0" y="72" font-size="12" font-weight="600" fill="#0f172a">Upper insulation ring</text><text x="784" y="72" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 0→7 mm</text><polyline points="433.9,118.2 578.0,96 590.0,96" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="433.9" cy="118.2" r="2.6" fill="#d97706"/><text x="595.0" y="100" font-size="12" font-weight="600" fill="#0f172a">Back layer &amp; Painted face</text><text x="784" y="100" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 7.25 (+0.25)</text><polyline points="440.2,124.2 578.0,124 590.0,124" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="440.2" cy="124.2" r="2.6" fill="#ea580c"/><text x="595.0" y="128" font-size="12" font-weight="600" fill="#0f172a">Anchor inner edge</text><text x="784" y="128" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">Ø 64.6 · 65.1 px</text><polyline points="471.7,121.2 578.0,152 590.0,152" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="471.7" cy="121.2" r="2.6" fill="#d97742"/><text x="595.0" y="156" font-size="12" font-weight="600" fill="#0f172a">Anchor ring (Cu)</text><text x="784" y="156" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">0.66 mm thick</text><polyline points="442.0,124.2 578.0,180 590.0,180" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="442.0" cy="124.2" r="2.6" fill="#dc2626"/><text x="595.0" y="184" font-size="12" font-weight="600" fill="#0f172a">Insulation bore top edge</text><text x="784" y="184" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">r0 ≈ 66.1 px</text><polyline points="487.0,201.1 578.0,208 590.0,208" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="487.0" cy="201.1" r="2.6" fill="#78716c"/><text x="595.0" y="212" font-size="12" font-weight="600" fill="#0f172a">Lower insulation ring</text><text x="784" y="212" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">Kaowool ~65×82</text><polyline points="442.0,234.9 578.0,236 590.0,236" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="442.0" cy="234.9" r="2.6" fill="#e11d48"/><text x="595.0" y="240" font-size="12" font-weight="600" fill="#0f172a">Insulation bore wall</text><text x="784" y="240" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">VF 38% · ~85°</text><polyline points="457.3,278.0 578.0,264 590.0,264" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="457.3" cy="278.0" r="2.6" fill="#f97316"/><text x="595.0" y="268" font-size="12" font-weight="600" fill="#0f172a">Insulation underside</text><text x="784" y="268" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 25.0 face-on</text><polyline points="473.1,282.0 578.0,292 590.0,292" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="473.1" cy="282.0" r="2.6" fill="#475569"/><text x="595.0" y="296" font-size="12" font-weight="600" fill="#0f172a">Cup floor cutout</text><text x="784" y="296" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">Ø 71.9 × 0.89</text><polyline points="535.6,291.5 578.0,320 590.0,320" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="535.6" cy="291.5" r="2.6" fill="#334155"/><text x="595.0" y="324" font-size="12" font-weight="600" fill="#0f172a">Pedestal (socket + ledge)</text><text x="784" y="324" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 25.9 ledge</text><polyline points="472.6,352.4 578.0,348 590.0,348" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="472.6" cy="352.4" r="2.6" fill="#8b5cf6"/><text x="595.0" y="352" font-size="12" font-weight="600" fill="#0f172a">Pedestal bore wall</text><text x="784" y="352" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">Ø 71.8 × 14.75</text><polyline points="473.6,417.8 578.0,376 590.0,376" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="473.6" cy="417.8" r="2.6" fill="#9333ea"/><text x="595.0" y="380" font-size="12" font-weight="600" fill="#0f172a">Pedestal inner corner</text><text x="784" y="380" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">R~0.3 · 79.5 px</text><polyline points="507.7,418.8 578.0,404 590.0,404" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="507.7" cy="418.8" r="2.6" fill="#2563eb"/><text x="595.0" y="408" font-size="12" font-weight="600" fill="#0f172a">Pedestal underside</text><text x="784" y="408" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">z = 40.64 face-on</text><polyline points="541.9,414.3 578.0,432 590.0,432" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="541.9" cy="414.3" r="2.6" fill="#0891b2"/><text x="595.0" y="436" font-size="12" font-weight="600" fill="#0f172a">Pedestal outer edge</text><text x="784" y="436" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">Ø 87.2 · 95.6 px</text><polyline points="548.2,377.0 578.0,458 590.0,458" fill="none" stroke="#64748b" stroke-width="1.05" opacity="0.8"/><circle cx="548.2" cy="377.0" r="2.6" fill="#0d9488"/><text x="595.0" y="462" font-size="12" font-weight="600" fill="#0f172a">Pedestal–tube gap</text><text x="784" y="462" font-size="11.5" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" fill="#475569">1.4 mm air gap</text>
+
+  <!-- Bottom Material Legend -->
+  <line x1="20" y1="494" x2="905" y2="494" stroke="#e2e8f0" stroke-width="1"/>
+  <g font-size="11.5" fill="#334155">
+    <rect x="24" y="505" width="12" height="12" rx="2" fill="#d4aa7d" stroke="#8c6239"/>
+    <text x="41" y="515">Sample / Coupon</text>
+    <rect x="158" y="505" width="12" height="12" rx="2" fill="#d97742" stroke="#9a3412"/>
+    <text x="175" y="515">Copper (Foil / Anchor / Slug)</text>
+    <rect x="355" y="505" width="12" height="12" rx="2" fill="#dfd9ce" stroke="#8c8375"/>
+    <text x="372" y="515">Kaowool Insulation</text>
+    <rect x="502" y="505" width="12" height="12" rx="2" fill="#94a3b8" stroke="#475569"/>
+    <text x="519" y="515">Stainless Steel (Cup / Rods)</text>
+    <rect x="692" y="505" width="12" height="12" rx="2" fill="#334155" stroke="#0f172a"/>
+    <text x="709" y="515">Painted Pedestal</text>
+    <rect x="822" y="505" width="12" height="12" rx="2" fill="#bae6fd" stroke="#0284c7"/>
+    <text x="839" y="515">Cooled Tube</text>
+  </g>
+</svg>

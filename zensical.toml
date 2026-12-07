@@ -36,6 +36,7 @@ nav = [
         { "Cavity bands" = "reference/cavity-bands.md" },
         { "Packed IR files" = "reference/ir-pack.md" },
         { "Instrument registry" = "reference/instrument-registry.md" },
+        { "Instrument nomenclature" = "reference/instrument-nomenclature.md" },
         { "Calibration workflows" = "reference/calibration.md" },
         { "Recipe and settings" = "reference/settings.md" },
         { "All recipe settings" = "reference/recipe-settings.md" },

@@ -23,3 +23,6 @@ description: The words CAPA Analyzer and these pages use, each in one or two sen
 | **Specimen database** | The lab's record of each specimen and foil: weighings, dimensions, drying, oxidation and mounting. Processing takes the dry mass and diameter from it. |
 | **Instrument registry** | The calibrations of the camera and other instruments, each with the date it applies from. |
 | **Band table** | A run's measured background for the IR temperature. See [Band tables](../reference/band-table.md). |
+
+For the physical parts, cavity surfaces, and drawings of the CAPA rig, see
+[Instrument nomenclature](../reference/instrument-nomenclature.md).

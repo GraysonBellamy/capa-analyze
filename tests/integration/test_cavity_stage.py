@@ -284,7 +284,7 @@ def test_the_command_reads_the_result(processed: tuple[Revision, ProductStore, P
     assert report["ran"]
     assert report["geometry"]["bore_mm"] == pytest.approx(SCENE.bore_mm, abs=BORE_MM)
     text = CliRunner().invoke(app, ["ir", "cavity", run_id, "-p", str(project)])
-    assert "Holder edge against the rig entry" in text.output
+    assert "Pedestal outer edge against rig entry" in text.output
 
 
 NEARER = 1.004

@@ -81,12 +81,17 @@ def _panel(qtbot: QtBot, result: Result | None) -> CavityPanel:
 
 
 def test_the_page_fills_from_a_processed_run(
-    qtbot: QtBot, processed: tuple[Path, Path, Revision]
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    processed: tuple[Path, Path, Revision],
 ) -> None:
+    from capa_analyze.gui import links
+
     _, _, rev = processed
     panel = _panel(qtbot, Result(rev))
     assert panel.message.isHidden()
-    assert "Opening" in panel.summary.text() and "mm across" in panel.summary.text()
+    assert "Insulation bore top edge" in panel.summary.text()
+    assert "pedestal outer edge" in panel.summary.text()
     assert panel.panes.orientation() == Qt.Orientation.Vertical
     assert all(btn.isEnabled() for btn in panel.view_buttons.values())
     assert panel.zoom_button.isEnabled()
@@ -94,22 +99,35 @@ def test_the_page_fills_from_a_processed_run(
     # Clicking the IR view buttons emits the requested cavity mode and zoom signal.
     shown_modes: list[str] = []
     zooms: list[bool] = []
+    opened: list[str] = []
+
+    def opening(url: str) -> bool:
+        opened.append(url)
+        return True
+
+    monkeypatch.setattr(links, "open_link", opening)
     panel.showImage.connect(shown_modes.append)
     panel.zoomCavity.connect(lambda: zooms.append(True))
     panel.view_buttons["residual"].click()
     panel.zoom_button.click()
+    panel.nomenclature_button.click()
     assert shown_modes == ["cavity_residual"]
     assert zooms == [True]
+    assert opened == [links.nomenclature()]
 
     names = {item.name() for item in panel.bands.getPlotItem().listDataItems()}
-    assert {"Wall, one level", "Holder bore, top", "Background, camera bands"} <= names
+    assert {
+        "Insulation bore wall, one level",
+        "Pedestal bore wall, top",
+        "Background, camera bands",
+    } <= names
     assert len(panel.scan.getPlotItem().listDataItems()) == 1
     shown = {item.name() for item in panel.tsurr.getPlotItem().listDataItems()}
     assert "T_surr, the whole bore disc" in shown and not panel.tsurr.isHidden()
     items = [panel.checks.item(i, 0) for i in range(panel.checks.rowCount())]
     labels = [item.text() for item in items if item is not None]
-    assert "Holder edge against the rig entry" in labels
-    assert "Free slant against the camera's" in labels
+    assert "Pedestal outer edge against rig entry" in labels
+    assert "Free slant against camera's" in labels
     widest = max(panel.checks.fontMetrics().horizontalAdvance(label) for label in labels)
     assert panel.checks.columnWidth(0) >= widest
 
@@ -152,6 +170,8 @@ def test_cavity_image_and_circles_show_on_the_main_ir_view(
     assert ir.current_mode() == "cavity_fit"
     assert ir.layer_boxes["cavity"].isChecked()
     assert len(ir.image._circles) == 6
+    assert "Pedestal outer edge" in ir.cavity_legend.text()
+    assert "Insulation bore top edge" in ir.cavity_legend.text()
     assert not ir.cavity_legend.isHidden()
     assert ir.image.frame is not None and ir.image.frame.shape == (240, 320)
     assert ir.image.overlay.image is not None and ir.image.overlay.image[..., 3].any()

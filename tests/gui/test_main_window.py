@@ -109,6 +109,7 @@ def test_help_leads_to_the_guide_the_findings_and_a_report(
     assert texts == [
         "&User guide",
         "What the &findings mean",
+        "&Instrument nomenclature",
         "&Keyboard shortcuts",
         "&Report a problem…",
         "&Copy diagnostics",
@@ -123,7 +124,8 @@ def test_help_leads_to_the_guide_the_findings_and_a_report(
     monkeypatch.setattr(links, "open_link", opening)
     help_menu.actions()[0].trigger()
     help_menu.actions()[1].trigger()
-    assert opened == [links.user_guide(), links.finding()]
+    help_menu.actions()[2].trigger()
+    assert opened == [links.user_guide(), links.finding(), links.nomenclature()]
     window.copy_diagnostics()
     text = QGuiApplication.clipboard().text()
     assert text.startswith("capa-analyze ") and "Optional features" in text and "Log file" in text
@@ -380,7 +382,7 @@ def test_the_app_links_to_pages_that_exist() -> None:
 
     docs = Path(__file__).resolve().parents[2] / "docs"
     root = links.docs()
-    for url in (links.user_guide(), links.first_run(), links.finding()):
+    for url in (links.user_guide(), links.first_run(), links.finding(), links.nomenclature()):
         page = url.removeprefix(root).strip("/")
         assert (docs / page / "index.md").is_file() or (docs / f"{page}.md").is_file(), url
     qa_page = (docs / "reference" / "qa-codes.md").read_text(encoding="utf-8")

@@ -49,6 +49,11 @@ def finding(code: str | None = None) -> str:
     return page if code is None else f"{page}#{code.lower()}"
 
 
+def nomenclature() -> str:
+    """Standardized names and drawings for the physical rig parts and cavity surfaces."""
+    return docs("reference/instrument-nomenclature/")
+
+
 def issues() -> str:
     """Where to report a problem."""
     return _project_url("Issues", _ISSUES)
@@ -59,4 +64,4 @@ def open_link(url: str) -> bool:
     return QDesktopServices.openUrl(QUrl(url))
 
 
-__all__ = ["docs", "finding", "first_run", "issues", "open_link", "user_guide"]
+__all__ = ["docs", "finding", "first_run", "issues", "nomenclature", "open_link", "user_guide"]

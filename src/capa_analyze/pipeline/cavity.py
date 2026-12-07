@@ -360,14 +360,14 @@ def circles(geo: Geometry) -> list[dict[str, Any]]:
             {"label": label, "cx": float(centre[0]), "cy": float(centre[1]), "r_px": float(radius)}
         )
 
-    add("Opening (the bore's top edge)", geo.c_face, geo.r0)
+    add("Insulation bore top edge", geo.c_face, geo.r0)
     z25 = d.cup_depth
-    add("Bore's bottom edge", geo.centre_ring(z25), cam.image_radius(geo.bore_radius, z25))
-    add("Cup floor's opening", geo.centre_cup(z25), cam.image_radius(0.5 * d.cup_floor_bore, z25))
-    add("Holder bore's corner", geo.centre_cup(d.holder_underside), geo.setup.corner_px)
-    add("Holder's outer edge", geo.centre_cup(d.holder_edge_depth), geo.setup.holder_edge_px)
+    add("Insulation bore bottom edge", geo.centre_ring(z25), cam.image_radius(geo.bore_radius, z25))
+    add("Cup floor cutout", geo.centre_cup(z25), cam.image_radius(0.5 * d.cup_floor_bore, z25))
+    add("Pedestal inner corner", geo.centre_cup(d.holder_underside), geo.setup.corner_px)
+    add("Pedestal outer edge", geo.centre_cup(d.holder_edge_depth), geo.setup.holder_edge_px)
     if geo.r_anchor is not None:
-        add("Anchor ring's edge", geo.c_face, geo.r_anchor)
+        add("Anchor inner edge", geo.c_face, geo.r_anchor)
     return out
 
 

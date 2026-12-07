@@ -365,6 +365,11 @@ class MainWindow(QMainWindow):
                 lambda: self.open_link(links.finding()),
                 "Every finding, what it means and what to do; opens in your browser",
             ),
+            (
+                "&Instrument nomenclature",
+                lambda: self.open_link(links.nomenclature()),
+                "Standardized rig part names and cross-section drawings; opens in your browser",
+            ),
             ("&Keyboard shortcuts", self.show_shortcuts, "Every key the app answers to"),
             ("&Report a problem…", self.report_problem, "Who to tell and what to include"),
             (

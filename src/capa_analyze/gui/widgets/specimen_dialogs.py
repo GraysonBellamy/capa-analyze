@@ -50,8 +50,8 @@ ITEMS = (
     ("Residue", "residue"),
     ("Foil", "foil"),
     ("Insulation", "insulation"),
-    ("Specimen holder", "specimen_holder"),
-    ("Retainer", "retainer"),
+    ("Sample cup", "specimen_holder"),
+    ("Anchor ring", "retainer"),
     ("Wood, oven-dry", "wood_oven_dry"),
 )
 INSTRUMENTS = (
@@ -649,7 +649,7 @@ class MountingDialog(QDialog):
             form.addRow("Foil", self.foil)
         form.addRow("Adhesive", self.adhesive)
         form.addRow("Paint", self.paint)
-        form.addRow("Retainer", self.retainer)
+        form.addRow("Anchor ring", self.retainer)
         form.addRow("Insulation", self.insulation)
         form.addRow("Date", self.when)
         form.addRow("Note", self.note)

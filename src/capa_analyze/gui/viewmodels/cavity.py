@@ -22,18 +22,28 @@ IMAGES = (
 """What the page's image can show."""
 
 BANDS = (
-    ("wall_one_level", "Wall, one level", 2.0, False),
-    ("wall_top", "Wall, top", 1.0, False),
-    ("wall_bottom", "Wall, bottom", 1.0, True),
-    ("ring_underside_inner", "Ring underside, inner edge", 1.5, False),
-    ("ring_underside_outer", "Ring underside, outer edge", 1.5, True),
-    ("holder_bore_top", "Holder bore, top", 1.5, False),
-    ("holder_bore_bottom", "Holder bore, bottom", 1.5, True),
-    ("holder_underside_inner", "Holder underside, inner edge", 1.0, False),
-    ("holder_underside_outer", "Holder underside, outer edge", 1.0, True),
+    ("wall_one_level", "Insulation bore wall, one level", 2.0, False),
+    ("wall_top", "Insulation bore wall, top", 1.0, False),
+    ("wall_bottom", "Insulation bore wall, bottom", 1.0, True),
+    ("ring_underside_inner", "Insulation underside, inner edge", 1.5, False),
+    ("ring_underside_outer", "Insulation underside, outer edge", 1.5, True),
+    ("holder_bore_top", "Pedestal bore wall, top", 1.5, False),
+    ("holder_bore_bottom", "Pedestal bore wall, bottom", 1.5, True),
+    ("holder_underside_inner", "Pedestal underside, inner edge", 1.0, False),
+    ("holder_underside_outer", "Pedestal underside, outer edge", 1.0, True),
 )
 """The surfaces plotted through the run: column stem, label, line width, and whether
 dashed (the second of a pair, its bottom or outer edge)."""
+
+CIRCLE_LABELS = {
+    "Opening (the bore's top edge)": "Insulation bore top edge",
+    "Bore's bottom edge": "Insulation bore bottom edge",
+    "Cup floor's opening": "Cup floor cutout",
+    "Holder bore's corner": "Pedestal inner corner",
+    "Holder's outer edge": "Pedestal outer edge",
+    "Anchor ring's edge": "Anchor inner edge",
+}
+"""Normalize saved legacy circle labels to the standardized instrument nomenclature."""
 
 NO_RESULT = "No result yet: process the run to see its cavity bands."
 
@@ -171,7 +181,12 @@ class CavityModel(QObject):
         if report is None:
             return []
         return [
-            (str(c["label"]), float(c["cx"]), float(c["cy"]), float(c["r_px"]))
+            (
+                CIRCLE_LABELS.get(str(c["label"]), str(c["label"])),
+                float(c["cx"]),
+                float(c["cy"]),
+                float(c["r_px"]),
+            )
             for c in report.record.get("circles", [])
         ]
 
@@ -274,18 +289,18 @@ class CavityModel(QObject):
         return rows
 
     def summary(self) -> str:
-        """One line: the opening, the bore, the holder edge and the run's image scale."""
+        """One line: the insulation bore top edge, bore diameter, pedestal outer edge and scale."""
         report = self.report
         if report is None:
             return ""
         g, h = report.geometry, report.holder
         text = (
-            f"Opening {g['r0_px']:.3f} px, bore {g['bore_mm']:.2f} mm across; holder edge "
-            f"{h['radius_px']:.2f} px (the rig entry's {h['expected_px']:.2f}: image scale "
-            f"{h['scale']:.4f})"
+            f"Insulation bore top edge {g['r0_px']:.3f} px (bore Ø {g['bore_mm']:.2f} mm); "
+            f"pedestal outer edge {h['radius_px']:.2f} px (rig entry {h['expected_px']:.2f}: "
+            f"image scale {h['scale']:.4f})"
         )
         if g.get("r_anchor_px") is not None:
-            text += f"; anchor ring's edge {g['r_anchor_px']:.2f} px"
+            text += f"; anchor inner edge {g['r_anchor_px']:.2f} px"
         return text
 
 

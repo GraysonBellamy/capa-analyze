@@ -70,9 +70,9 @@ DATA_CHOICES = {
             "cavity_bands",
             "Cavity bands",
             "one row per second",
-            "Each surface of the cavity under the face as the IR camera reads it: the wall, "
-            "the ring and holder undersides, the holder bore, with each one's coldest and "
-            "hottest sector.",
+            "Each surface of the cavity under the painted face as the IR camera reads it: "
+            "the insulation bore wall, insulation underside, pedestal bore wall, and pedestal "
+            "underside, with each one's coldest and hottest sector.",
         ),
     ),
     "group": (
