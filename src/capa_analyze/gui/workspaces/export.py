@@ -111,6 +111,7 @@ class ExportWorkspace(QWidget):
         right_layout.addWidget(QLabel("Files the export will write"))
         right_layout.addWidget(self.preview, 1)
         splitter = QSplitter()
+        splitter.setObjectName("export_main")
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(1, 3)

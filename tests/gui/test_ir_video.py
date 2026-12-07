@@ -15,7 +15,7 @@ from pytestqt.qtbot import QtBot
 from capa_analyze.app.session import Session
 from capa_analyze.app.settings import Settings
 from capa_analyze.gui.main_window import MainWindow
-from capa_analyze.gui.viewmodels.ir import MODE_HELP, OVERVIEW_MODES
+from capa_analyze.gui.viewmodels.ir import CAVITY_MODES, MODE_HELP, OVERVIEW_MODES
 from capa_analyze.gui.workspaces.ir import IrWorkspace
 from capa_analyze.testing.snapshot import differences, snapshot
 from tests.conftest import BundleFactory
@@ -68,9 +68,8 @@ def test_ir_and_video_workspaces(
     qtbot.waitUntil(lambda: window.model.ir_ready, timeout=WAIT_MS)
     ir = window.ir
     window.tabs.setCurrentWidget(ir)
-    # The layers are the region, the filter's preview and the saturated pixels: no masks
-    # inside the region.
-    assert set(ir.layer_boxes) == {"region", "filter", "saturated"}
+    # The layers are the region, the filter's preview, saturated pixels and cavity circles.
+    assert set(ir.layer_boxes) == {"region", "filter", "saturated", "cavity"}
     assert not hasattr(ir, "resegment_button")
     # Before processing only counts and apparent temperature can be picked; the others
     # are greyed out and say why.
@@ -78,6 +77,9 @@ def test_ir_and_video_workspaces(
     assert offered["counts"][0] and offered["apparent"][0]
     for key in ("object", *OVERVIEW_MODES):
         assert offered[key] == (False, "Available once the run is processed."), key
+    for key in CAVITY_MODES:
+        assert not offered[key][0] and offered[key][1], key
+    assert not ir.layer_boxes["cavity"].isEnabled()
     ir.mode.setCurrentIndex(ir.mode.findData("apparent"))
     assert ir.image._unit == "K (apparent)"
 
@@ -93,8 +95,14 @@ def test_ir_and_video_workspaces(
     assert ir.temperature.getPlotItem().legend is None and ir.budget.getPlotItem().legend is None
     assert "Calibration" in ir.budget_key.text() and "Surroundings" in ir.budget_key.toolTip()
     offered = _offered(ir)
-    assert all(enabled for key, (enabled, _) in offered.items() if key != "filter")
+    assert all(
+        enabled for key, (enabled, _) in offered.items() if key not in ("filter", *CAVITY_MODES)
+    )
     assert not offered["filter"][0] and "Show map" in offered["filter"][1]
+    # A plain synthetic scene has no cavity holder edge, so cavity modes stay disabled.
+    for key in CAVITY_MODES:
+        assert not offered[key][0] and "did not fit" in offered[key][1], key
+    assert not ir.layer_boxes["cavity"].isEnabled()
 
     # Scrub to the middle of the exposure: the cursor follows on exposure time.
     ir.slider.setValue(200)

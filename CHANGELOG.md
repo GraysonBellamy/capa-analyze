@@ -131,9 +131,12 @@ The first version.
   more fits that check the wall's shape and the slant are off by default
   (`ir.cavity.check_fits`). `capa-analyze ir cavity` and `Result.cavity()`
   report it; the exports gain Cavity bands (one row per second) and Band table
-  (NPZ). The IR workspace's **Cavity** page shows the fit image with the fitted
-  circles, the model and the residual, each surface through the run, the
-  residual against the opening's radius, and the checks.
+  (NPZ). The IR workspace shows the cavity fit's image, model, residual and
+  toggleable fitted circles on the main IR view (aligned with the frame and
+  region), while the **Cavity** side tab stacks each surface through the run,
+  `T_surr`, the opening's residual scan and the checks vertically with
+  double-click enlargement. Window divider states are keyed by named splitter
+  and preserve each splitter's orientation across tab switches.
 - **The back boundary's T_surr** for an inverse model of a coupon
   (`ir.cavity.tsurr`, on by default on coupon runs, about a minute): the
   insulation ring's bore wall modelled through the run with the run's own

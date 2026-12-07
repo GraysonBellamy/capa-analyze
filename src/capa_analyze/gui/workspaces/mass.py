@@ -265,6 +265,7 @@ class MassWorkspace(QWidget):
         side_scroll.setWidget(self.side)
         side_scroll.setMinimumWidth(self.side.minimumWidth() + 16)
         splitter = QSplitter()
+        splitter.setObjectName("mass_main")
         splitter.addWidget(plots)
         splitter.addWidget(side_scroll)
         splitter.setStretchFactor(0, 4)

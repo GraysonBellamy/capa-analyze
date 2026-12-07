@@ -85,10 +85,12 @@ class CompareWorkspace(QWidget):
         self.table = QTableWidget()
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)  # a read-out
         right = QSplitter(Qt.Orientation.Vertical)
+        right.setObjectName("compare_right")
         right.addWidget(self.plots)
         right.addWidget(self.table)
         right.setStretchFactor(0, 3)
         splitter = QSplitter()
+        splitter.setObjectName("compare_main")
         splitter.addWidget(left)
         splitter.addWidget(right)
         splitter.setStretchFactor(1, 4)

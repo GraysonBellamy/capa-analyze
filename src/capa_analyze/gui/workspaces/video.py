@@ -86,6 +86,7 @@ class VideoWorkspace(QWidget):
         right_layout.addWidget(QLabel("Visible video"))
         right_layout.addWidget(self.video_pages, 1)
         split = QSplitter(Qt.Orientation.Horizontal)
+        split.setObjectName("video_main")
         split.addWidget(self.ir_view)
         split.addWidget(right)
         layout = QVBoxLayout(self)

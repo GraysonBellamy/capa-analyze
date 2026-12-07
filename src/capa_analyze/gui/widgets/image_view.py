@@ -34,6 +34,10 @@ DEFAULT_SCALE = "inferno"
 
 def prompt(unit: str) -> str:
     """What to do to read the image, in the unit shown."""
+    if unit == "counts (residual)":
+        return "Point at the image to read a pixel's residual (counts)."
+    if unit == "counts (cavity)":
+        return "Point at the image to read a pixel's counts."
     if unit.startswith("counts"):
         return "Point at the image to read a pixel's raw counts."
     if unit.startswith("K"):
@@ -78,6 +82,7 @@ class IrImageView(QWidget):
         self.histogram.gradient.loadPreset(DEFAULT_SCALE)
         self._scale: object = DEFAULT_SCALE
         self._marks: list[pg.InfiniteLine] = []
+        self._circles: list[pg.PlotCurveItem] = []
         self.histogram.axis.setLabel("Counts (raw)")
         self.graphics.addItem(self.histogram)
         self.roi_item: EllipseRoiItem | None = None
@@ -134,6 +139,7 @@ class IrImageView(QWidget):
         self.title.setText(title)
         self.image.clear()
         self.overlay.clear()
+        self.set_circles([])
         self.readout.setText("")
 
     def set_scale(self, scale: str | pg.ColorMap | None) -> None:
@@ -178,6 +184,35 @@ class IrImageView(QWidget):
             self.overlay.clear()
         else:
             self.overlay.setImage(rgba, autoLevels=False, levels=(0, 255))
+
+    def set_circles(self, circles: list[tuple[str, float, float, float, str]]) -> None:
+        """Show named circles on the image: ``(label, cx, cy, r_px, colour)``."""
+        for item in self._circles:
+            self.view.removeItem(item)
+        self._circles = []
+        if not circles:
+            return
+        theta = np.linspace(0.0, 2.0 * np.pi, 361)
+        for name, cx, cy, r, colour in circles:
+            # Pixel centres sit at integer positions plus a half in the image item.
+            item = pg.PlotCurveItem(
+                cx + 0.5 + r * np.cos(theta),
+                cy + 0.5 + r * np.sin(theta),
+                pen=pg.mkPen(colour, width=1.4),
+                name=name,
+            )
+            item.setToolTip(name)
+            item.setZValue(10)
+            self.view.addItem(item)
+            self._circles.append(item)
+
+    def zoom_to(self, x0: float, y0: float, width: float, height: float) -> None:
+        """Zoom the view to a rectangle in pixel coordinates."""
+        self.view.setRange(xRange=(x0, x0 + width), yRange=(y0, y0 + height), padding=0.04)
+
+    def reset_zoom(self) -> None:
+        """Fit the whole image in the view."""
+        self.view.autoRange(padding=0.02)
 
     def fit_levels(self) -> None:
         """Fit the colour scale to the frame in view (0.1 and 99.9 percentiles)."""
@@ -227,12 +262,12 @@ class IrImageView(QWidget):
         height, width = self._frame.shape
         if 0 <= row < height and 0 <= col < width:
             value = self._frame[row, col]
-            text = (
-                f"{int(value)}"
-                if np.issubdtype(np.asarray(value).dtype, np.integer)
-                else f"{float(value):.2f}"
-            )
-            self.readout.setText(f"column {col}, row {row}: {text} {self._unit}")
+            if np.issubdtype(np.asarray(value).dtype, np.integer):
+                self.readout.setText(f"column {col}, row {row}: {int(value)} {self._unit}")
+            elif np.isfinite(float(value)):
+                self.readout.setText(f"column {col}, row {row}: {float(value):.2f} {self._unit}")
+            else:
+                self.readout.setText(f"column {col}, row {row}: –")
             self.pointed.emit(col, row)
         else:
             self.readout.setText(prompt(self._unit))

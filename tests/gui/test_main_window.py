@@ -228,6 +228,52 @@ def test_the_window_remembers_its_layout(qtbot: QtBot, tmp_path: Path, bundle: P
     assert second.tabs.currentWidget() is second.mass  # the tab in view last time
 
 
+def test_splitters_keep_their_names_and_orientation_across_tab_switches(
+    qtbot: QtBot, tmp_path: Path, bundle: Path
+) -> None:
+    from PySide6.QtCore import QSettings, Qt
+    from PySide6.QtWidgets import QSplitter
+
+    from capa_analyze.app.session import Session
+    from capa_analyze.app.settings import Settings
+
+    def new_window() -> MainWindow:
+        session = Session(Settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache"))
+        window = MainWindow(session)
+        qtbot.addWidget(window)
+        window.show()
+        return window
+
+    first = new_window()
+    for name, workspace in first._workspaces().items():
+        names = [s.objectName() for s in workspace.findChildren(QSplitter)]
+        assert all(names), f"unnamed splitter in {name}"
+        assert len(names) == len(set(names)), f"duplicate splitter name in {name}: {names}"
+
+    assert first.open_bundle(bundle)
+    first.tabs.setCurrentWidget(first.ir)
+    first.ir.side_tabs.setCurrentWidget(first.ir.cavity_panel)
+    first.close()
+
+    # Reopening on Temperature must not mix up splitters across side tabs.
+    second = new_window()
+    temp_plots = second.ir.findChild(QSplitter, "ir_temperature_plots")
+    cavity_panes = second.ir.findChild(QSplitter, "ir_cavity_panes")
+    assert temp_plots is not None and temp_plots.orientation() == Qt.Orientation.Vertical
+    assert cavity_panes is not None and cavity_panes.orientation() == Qt.Orientation.Vertical
+    second.close()
+
+    # Even a saved state with the wrong orientation is rejected on restore.
+    wrong = QSplitter(Qt.Orientation.Horizontal)
+    store = QSettings(str(tmp_path / "data" / "window.ini"), QSettings.Format.IniFormat)
+    store.setValue("splitters/ir/ir_temperature_plots", wrong.saveState())
+    store.sync()
+
+    third = new_window()
+    restored = third.ir.findChild(QSplitter, "ir_temperature_plots")
+    assert restored is not None and restored.orientation() == Qt.Orientation.Vertical
+
+
 def test_guidance_is_in_the_normal_text_colour(qtbot: QtBot) -> None:
     from PySide6.QtGui import QPalette
 

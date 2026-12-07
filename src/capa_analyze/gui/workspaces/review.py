@@ -71,6 +71,7 @@ class ReviewWorkspace(QWidget):
         self._build_side()
 
         outer = QSplitter(Qt.Orientation.Horizontal)
+        outer.setObjectName("review_main")
         outer.addWidget(self.facts)
         outer.addWidget(self.plots)
         outer.addWidget(self.side)

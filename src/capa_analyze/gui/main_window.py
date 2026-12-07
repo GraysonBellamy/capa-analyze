@@ -1254,8 +1254,10 @@ class MainWindow(QMainWindow):
         for name, widget in self._workspaces().items():
             if widget is current:
                 store.setValue("window/tab", name)
-            for i, splitter in enumerate(widget.findChildren(QSplitter)):
-                store.setValue(f"splitters/{name}/{i}", splitter.saveState())
+            for splitter in widget.findChildren(QSplitter):
+                key = splitter.objectName()
+                if key:
+                    store.setValue(f"splitters/{name}/{key}", splitter.saveState())
         for name, actions in (
             ("review", self.review.plots.layer_actions),
             ("mass", self.mass.layer_actions),
@@ -1280,10 +1282,13 @@ class MainWindow(QMainWindow):
         tab = store.value("window/tab")
         self._saved_tab = tab if isinstance(tab, str) else None
         for name, widget in self._workspaces().items():
-            for i, splitter in enumerate(widget.findChildren(QSplitter)):
-                saved = store.value(f"splitters/{name}/{i}")
+            for splitter in widget.findChildren(QSplitter):
+                key = splitter.objectName()
+                if not key:
+                    continue
+                saved = store.value(f"splitters/{name}/{key}")
                 if isinstance(saved, QByteArray):
-                    splitter.restoreState(saved)
+                    _restore_splitter(splitter, saved)
         for name, actions in (
             ("review", self.review.plots.layer_actions),
             ("mass", self.mass.layer_actions),
@@ -1295,3 +1300,11 @@ class MainWindow(QMainWindow):
         kelvin = store.value("units/kelvin")
         if kelvin is not None:
             TEMPERATURE.set_kelvin(str(kelvin).lower() == "true")  # Channels follows it
+
+
+def _restore_splitter(splitter: QSplitter, saved: QByteArray) -> None:
+    """Restore a splitter's dividers without letting a saved state flip its orientation."""
+    orientation = splitter.orientation()
+    before = splitter.saveState()
+    if not splitter.restoreState(saved) or splitter.orientation() != orientation:
+        splitter.restoreState(before)

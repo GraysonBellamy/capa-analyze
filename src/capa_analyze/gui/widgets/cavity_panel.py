@@ -1,17 +1,18 @@
-"""The IR workspace's Cavity page: the fit image with the fitted circles, the
-surfaces' temperatures through the run, the residual against the opening's
-radius, and the checks."""
+"""The IR workspace's Cavity page: summary and controls to show the fit image on
+the main IR view, the surfaces' temperatures and T_surr through the run, the
+residual against the opening's radius, and the checks."""
 
 from __future__ import annotations
 
-import numpy as np
+from typing import Any
+
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QComboBox,
     QHBoxLayout,
     QLabel,
+    QPushButton,
     QSplitter,
     QTableWidget,
     QTableWidgetItem,
@@ -21,18 +22,9 @@ from PySide6.QtWidgets import (
 
 from capa_analyze.gui import colours
 from capa_analyze.gui.units import TEMPERATURE
-from capa_analyze.gui.viewmodels.cavity import IMAGES, CavityModel
-from capa_analyze.gui.widgets.image_view import IrImageView
+from capa_analyze.gui.viewmodels.cavity import CavityModel
 from capa_analyze.gui.widgets.plot_pane import style_plot
 
-CIRCLE_COLOURS = (
-    colours.GREEN,
-    colours.AQUA,
-    colours.BLUE,
-    colours.VIOLET,
-    colours.ORANGE,
-    colours.MAGENTA,
-)
 BAND_COLOURS = (
     colours.RED,
     colours.RED,
@@ -45,8 +37,13 @@ BAND_COLOURS = (
     colours.BLUE,
 )
 BACKGROUND_COLOURS = (colours.GREEN, colours.AQUA)
-OUTSIDE_MASK = (128, 128, 128, 110)
-"""Pixels the fit did not use: shaded grey."""
+
+VIEW_BUTTONS = (
+    ("fit", "Fit image", "Show the fit stretch's mean counts on the IR view"),
+    ("model", "Model", "Show the fitted cavity image model on the IR view"),
+    ("residual", "Residual", "Show fit image minus model on the IR view"),
+)
+"""Buttons that show a cavity fit image on the main IR view."""
 
 
 class CavityPanel(QWidget):
@@ -54,7 +51,15 @@ class CavityPanel(QWidget):
 
     Args:
         model: Its view-model.
+
+    Signals:
+        showImage: Show a cavity image mode (``cavity_fit``, ``cavity_model`` or
+            ``cavity_residual``) on the main IR view.
+        zoomCavity: Zoom the main IR view to the cavity fit's window.
     """
+
+    showImage = Signal(str)
+    zoomCavity = Signal()
 
     def __init__(self, model: CavityModel, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -63,54 +68,67 @@ class CavityPanel(QWidget):
         self.message.setWordWrap(True)
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        self.show_box = QComboBox()
-        for key, label in IMAGES:
-            self.show_box.addItem(label, key)
-        self.image = IrImageView()
-        self.image.keep_levels.setVisible(False)
+
+        self.view_buttons: dict[str, QPushButton] = {}
+        view_row = QHBoxLayout()
+        view_row.addWidget(QLabel("IR view:"))
+        for kind, label, tip in VIEW_BUTTONS:
+            button = QPushButton(label)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _=False, k=kind: self.showImage.emit(f"cavity_{k}"))
+            self.view_buttons[kind] = button
+            view_row.addWidget(button)
+        self.zoom_button = QPushButton("Zoom")
+        self.zoom_button.setToolTip("Zoom the main IR view to the cavity fit's window")
+        self.zoom_button.clicked.connect(self.zoomCavity.emit)
+        view_row.addWidget(self.zoom_button)
+        view_row.addStretch(1)
+
         self.bands = pg.PlotWidget()
         style_plot(self.bands.getPlotItem(), "Radiosity temperature (K)", "Exposure time (s)")
-        self.bands.getPlotItem().addLegend(offset=(5, 5), labelTextSize="8pt")
-        self.scan = pg.PlotWidget()
-        style_plot(self.scan.getPlotItem(), "Residual rms (counts)", "Opening's radius r0 (px)")
+        self.bands.getPlotItem().addLegend(offset=(5, 5), labelTextSize="7.5pt", verSpacing=-5)
         self.tsurr = pg.PlotWidget()
         style_plot(self.tsurr.getPlotItem(), "T_surr (K)", "Exposure time (s)")
         self.tsurr.getPlotItem().addLegend(offset=(5, 5), labelTextSize="8pt")
+        self.tsurr.setXLink(self.bands)
+        self.scan = pg.PlotWidget()
+        style_plot(self.scan.getPlotItem(), "Residual rms (counts)", "Opening's radius r0 (px)")
         self.checks = QTableWidget(0, 4)
         self.checks.setHorizontalHeaderLabels(["Check", "Value", "Limit", "Outcome"])
         self.checks.verticalHeader().setVisible(False)
         self.checks.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self._circles: list[pg.PlotCurveItem] = []
 
-        top = QWidget()
-        top_layout = QVBoxLayout(top)
-        top_layout.setContentsMargins(0, 0, 0, 0)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Show"))
-        row.addWidget(self.show_box, 1)
-        top_layout.addLayout(row)
-        top_layout.addWidget(self.image, 1)
-        top_layout.addWidget(self.summary)
-        lower = QSplitter(Qt.Orientation.Horizontal)
-        lower.addWidget(self.scan)
-        lower.addWidget(self.tsurr)
-        lower.addWidget(self.checks)
-        lower.setStretchFactor(0, 1)
-        lower.setStretchFactor(1, 1)
-        lower.setStretchFactor(2, 2)
-        split = QSplitter(Qt.Orientation.Vertical)
-        split.addWidget(top)
-        split.addWidget(self.bands)
-        split.addWidget(lower)
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        split.setStretchFactor(2, 1)
-        self.body = split
+        self.panes = QSplitter(Qt.Orientation.Vertical)
+        self.panes.setObjectName("ir_cavity_panes")
+        for widget, stretch in (
+            (self.bands, 3),
+            (self.tsurr, 2),
+            (self.scan, 2),
+            (self.checks, 2),
+        ):
+            self.panes.addWidget(widget)
+            self.panes.setStretchFactor(self.panes.indexOf(widget), stretch)
+        self.panes.setSizes([240, 150, 140, 170])
+
+        self._has_tsurr = False
+        self.plot_panes: list[pg.PlotWidget] = [self.bands, self.tsurr, self.scan]
+        for widget in self.plot_panes:
+            widget.setToolTip("Double-click to enlarge this plot; again to see all panes")
+            widget.scene().sigMouseClicked.connect(
+                lambda event, w=widget: self._plot_clicked(w, event)
+            )
+
+        self.body = QWidget()
+        body_layout = QVBoxLayout(self.body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(self.summary)
+        body_layout.addLayout(view_row)
+        body_layout.addWidget(self.panes, 1)
+
         layout = QVBoxLayout(self)
         layout.addWidget(self.message)
-        layout.addWidget(split, 1)
+        layout.addWidget(self.body, 1)
 
-        self.show_box.currentIndexChanged.connect(self._draw_image)
         model.changed.connect(self.refresh)
         TEMPERATURE.changed.connect(self.refresh)
         self.refresh()
@@ -124,51 +142,44 @@ class CavityPanel(QWidget):
         if why is not None:
             return
         self.summary.setText(self.model.summary())
-        self._draw_image()
+        has_window = self.model.window() is not None
+        self.zoom_button.setEnabled(has_window)
+        for kind, button in self.view_buttons.items():
+            reason = self.model.image_unavailable(kind)
+            button.setEnabled(reason is None)
+            button.setToolTip(
+                reason if reason is not None else dict((k, tip) for k, _, tip in VIEW_BUTTONS)[kind]
+            )
         self._draw_bands()
-        self._draw_scan()
         self._draw_tsurr()
+        self._draw_scan()
         self._fill_checks()
+        self._restore_panes()
 
-    def _draw_image(self) -> None:
-        kind = str(self.show_box.currentData())
-        values = self.model.image(kind)
-        for item in self._circles:
-            self.image.view.removeItem(item)
-        self._circles = []
-        if values is None:
-            self.image.clear("Cavity: no fit image")
-            return
-        label = dict(IMAGES)[kind]
-        if kind == "residual":
-            self.image.set_scale("bipolar")
-            span = (
-                float(np.nanpercentile(np.abs(values), 99.5)) if np.isfinite(values).any() else 1.0
-            )
-            self.image.set_image(np.nan_to_num(values), unit="counts", title=label)
-            self.image.set_levels(-span, span)
-        else:
-            self.image.set_scale(None)
-            self.image.set_image(values, unit="counts", title=label)
-        mask = self.model.mask()
-        if mask is not None:
-            rgba = np.zeros((*mask.shape, 4), dtype=np.uint8)
-            rgba[~mask] = OUTSIDE_MASK
-            self.image.set_overlay(rgba)
-        theta = np.linspace(0.0, 2.0 * np.pi, 361)
-        for i, (name, cx, cy, r) in enumerate(self.model.circles()):
-            colour = colours.series(CIRCLE_COLOURS[i % len(CIRCLE_COLOURS)])
-            # Pixel centres are at integer positions plus a half in the image item.
-            item = pg.PlotCurveItem(
-                cx + 0.5 + r * np.cos(theta),
-                cy + 0.5 + r * np.sin(theta),
-                pen=pg.mkPen(colour, width=1.2),
-                name=name,
-            )
-            item.setToolTip(name)
-            item.setZValue(10)
-            self.image.view.addItem(item)
-            self._circles.append(item)
+    def _plot_clicked(self, widget: pg.PlotWidget, event: Any) -> None:
+        if event.double():
+            self.enlarge_plot(widget)
+
+    def _visible_panes(self) -> list[QWidget]:
+        panes: list[QWidget] = [self.bands, self.scan, self.checks]
+        if self._has_tsurr:
+            panes.insert(1, self.tsurr)
+        return panes
+
+    def _restore_panes(self) -> None:
+        self.bands.setVisible(True)
+        self.tsurr.setVisible(self._has_tsurr)
+        self.scan.setVisible(True)
+        self.checks.setVisible(True)
+
+    def enlarge_plot(self, widget: pg.PlotWidget) -> None:
+        """Give one plot the whole column, or show all panes again when one is enlarged."""
+        panes = self._visible_panes()
+        alone = all(pane.isHidden() for pane in panes if pane is not widget)
+        for pane in panes:
+            pane.setVisible(alone or pane is widget)
+        if not self._has_tsurr:
+            self.tsurr.setVisible(False)
 
     def _draw_bands(self) -> None:
         plot = self.bands.getPlotItem()
@@ -200,7 +211,8 @@ class CavityPanel(QWidget):
         plot = self.tsurr.getPlotItem()
         plot.clear()
         data = self.model.tsurr()
-        self.tsurr.setVisible(data is not None)
+        self._has_tsurr = data is not None
+        self.tsurr.setVisible(self._has_tsurr)
         if data is None:
             return
         plot.setLabel("left", f"T_surr ({TEMPERATURE.symbol})")
@@ -265,4 +277,4 @@ class CavityPanel(QWidget):
         self.checks.resizeColumnsToContents()
 
 
-__all__ = ["CavityPanel"]
+__all__ = ["VIEW_BUTTONS", "CavityPanel"]

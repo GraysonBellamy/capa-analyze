@@ -97,6 +97,16 @@ class CavityModel(QObject):
             return f"The cavity bands stage did not fit this run. {report.why_not or ''}".strip()
         return None
 
+    def window(self) -> tuple[int, int, int, int] | None:
+        """The fit's window on the full IR frame: ``(x0, y0, width, height)`` in px."""
+        report = self.report
+        if report is None:
+            return None
+        w = report.record.get("window")
+        if not isinstance(w, list) or len(w) != 4:
+            return None
+        return (int(w[0]), int(w[1]), int(w[2]), int(w[3]))
+
     def image(self, kind: str) -> NDArray[np.float64] | None:
         """One of the fit's images over its window, or None."""
         report = self.report
@@ -105,6 +115,33 @@ class CavityModel(QObject):
         value = report.images.get(kind)
         return None if value is None else np.asarray(value, dtype=float)
 
+    def image_unavailable(self, kind: str) -> str | None:
+        """Why a cavity fit image cannot be shown on the IR view, or None when it can."""
+        why = self.message()
+        if why is not None:
+            return why
+        if self.image(kind) is None or self.window() is None:
+            return "The accepted result has no cavity fit image."
+        return None
+
+    def full_image(
+        self, kind: str, shape: tuple[int, int] | None = None
+    ) -> NDArray[np.float64] | None:
+        """One of the fit's images placed on the full IR frame (NaN outside its window)."""
+        crop = self.image(kind)
+        win = self.window()
+        if crop is None or win is None:
+            return None
+        x0, y0, ww, hh = win
+        ch, cw = crop.shape[:2]
+        hh = min(hh, ch)
+        ww = min(ww, cw)
+        h = max(shape[0], y0 + hh) if shape is not None else y0 + hh
+        w = max(shape[1], x0 + ww) if shape is not None else x0 + ww
+        out = np.full((h, w), np.nan, dtype=float)
+        out[y0 : y0 + hh, x0 : x0 + ww] = crop[:hh, :ww]
+        return out
+
     def mask(self) -> NDArray[np.bool_] | None:
         """The pixels the fit used, over its window."""
         report = self.report
@@ -112,14 +149,29 @@ class CavityModel(QObject):
             return None
         return np.asarray(report.images["mask"], dtype=bool)
 
+    def excluded_mask(self, shape: tuple[int, int] | None = None) -> NDArray[np.bool_] | None:
+        """Pixels inside the fit's window that the fit did not use, on the full IR frame."""
+        used = self.mask()
+        win = self.window()
+        if used is None or win is None:
+            return None
+        x0, y0, ww, hh = win
+        mh, mw = used.shape[:2]
+        hh = min(hh, mh)
+        ww = min(ww, mw)
+        h = max(shape[0], y0 + hh) if shape is not None else y0 + hh
+        w = max(shape[1], x0 + ww) if shape is not None else x0 + ww
+        out = np.zeros((h, w), dtype=bool)
+        out[y0 : y0 + hh, x0 : x0 + ww] = ~used[:hh, :ww]
+        return out
+
     def circles(self) -> list[tuple[str, float, float, float]]:
-        """The fitted edges over the fit's window: label, centre x and y, radius, px."""
+        """The fitted edges on the full IR frame: label, centre x and y, radius, px."""
         report = self.report
         if report is None:
             return []
-        x0, y0 = report.record["window"][:2]
         return [
-            (c["label"], c["cx"] - x0, c["cy"] - y0, c["r_px"])
+            (str(c["label"]), float(c["cx"]), float(c["cy"]), float(c["r_px"]))
             for c in report.record.get("circles", [])
         ]
 

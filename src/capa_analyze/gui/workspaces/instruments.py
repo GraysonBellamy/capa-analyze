@@ -110,6 +110,7 @@ class InstrumentsWorkspace(QWidget):
         self.detail.addWidget(empty)
         self.detail.addWidget(right)
         split = QSplitter()
+        split.setObjectName("instruments_main")
         split.addWidget(self.table)
         split.addWidget(self.detail)
         split.setStretchFactor(0, 3)

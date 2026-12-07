@@ -1,10 +1,12 @@
 """The IR workspace.
 
 Left: the frame in view as counts, apparent temperature (the segmentation
-image) or object temperature, or a statistic image from the overview; layers
-that toggle (the region, its saturated pixels); the region with its handles,
-where it comes from, Undo and Redo, **Use detected region** and **Draw
-region**; a frame scrubber with play, step and the frame number. The readout under the image gives the value at the
+image) or object temperature, a statistic image from the overview, a filter
+step map, or the cavity fit's image, model or residual; layers that toggle
+(the region, the filter, saturated pixels, and the cavity fit's circles); the
+region with its handles, where it comes from, Undo and Redo, **Use detected
+region** and **Draw region**; a frame scrubber with play, step and the frame
+number. The readout under the image gives the value at the
 pointer and, in object temperature, the radiometry inspector: the shares of
 the signal from the object, the reflected background, the mirror and the air.
 A mode the run cannot show is greyed out in the list, its tooltip saying why:
@@ -50,9 +52,16 @@ from PySide6.QtWidgets import (
 from capa_analyze.core.geometry import EllipseRoi
 from capa_analyze.gui import colours
 from capa_analyze.gui.units import TEMPERATURE
+from capa_analyze.gui.viewmodels.cavity import IMAGES as CAVITY_IMAGES
 from capa_analyze.gui.viewmodels.cavity import CavityModel
 from capa_analyze.gui.viewmodels.filter import FilterModel
-from capa_analyze.gui.viewmodels.ir import MODE_HELP, MODES, OVERVIEW_MODES, IrModel
+from capa_analyze.gui.viewmodels.ir import (
+    CAVITY_MODES,
+    MODE_HELP,
+    MODES,
+    OVERVIEW_MODES,
+    IrModel,
+)
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets import filter_style as style
 from capa_analyze.gui.widgets.cavity_panel import CavityPanel
@@ -72,7 +81,18 @@ LAYER_LABELS = {
     "region": "Region",
     "filter": "Filter",
     "saturated": "Saturated pixels",
+    "cavity": "Cavity circles",
 }
+CIRCLE_COLOURS = (
+    colours.GREEN,
+    colours.AQUA,
+    colours.BLUE,
+    colours.VIOLET,
+    colours.ORANGE,
+    colours.MAGENTA,
+)
+OUTSIDE_CAVITY_MASK = (128, 128, 128, 110)
+"""Pixels inside the cavity fit's window that the fit did not use: shaded grey."""
 
 BUDGET_COLOURS = {
     "shared": colours.BLUE,
@@ -137,7 +157,11 @@ class IrWorkspace(QWidget):
         self.cavity_panel = CavityPanel(self.cavity_model)
         self.legend = FilterLegend(self.filter_model)
         self.legend.setVisible(False)
+        self.cavity_legend = QLabel()
+        self.cavity_legend.setWordWrap(True)
+        self.cavity_legend.setVisible(False)
         self._map_step: str | None = None
+        self._last_mode = "counts"
 
         self.image = IrImageView()
         self.mode = QComboBox()
@@ -195,7 +219,13 @@ class IrWorkspace(QWidget):
                 exposure_s + (self._exposure_origin() or 0.0)
             ),
         )
-        for widget in (self.temperature, self.signal, self.budget, self.cavity_panel.bands):
+        for widget in (
+            self.temperature,
+            self.signal,
+            self.budget,
+            self.cavity_panel.bands,
+            self.cavity_panel.tsurr,
+        ):
             self.time_cursor.attach(widget.getPlotItem())
         # Keys sit outside the plots, so nothing covers the curves.
         self.temperature.getPlotItem().setTitle(
@@ -233,6 +263,7 @@ class IrWorkspace(QWidget):
         left_layout.addLayout(layers)
         left_layout.addWidget(self.image, 1)
         left_layout.addWidget(self.legend)
+        left_layout.addWidget(self.cavity_legend)
         left_layout.addLayout(scrub)
         left_layout.addLayout(region_row)
         left_layout.addWidget(self.region_hint)
@@ -243,6 +274,7 @@ class IrWorkspace(QWidget):
         budget_layout.addWidget(self.budget, 1)
         budget_layout.addWidget(self.budget_key)
         plots = QSplitter(Qt.Orientation.Vertical)
+        plots.setObjectName("ir_temperature_plots")
         for w in (self.temperature, self.signal, budget, self.curve):
             plots.addWidget(w)
         # Four plots share a narrow column; a double-click gives one the whole column.
@@ -262,6 +294,7 @@ class IrWorkspace(QWidget):
         self.side_tabs.addTab(self.filter_panel, "Filter")
         self.side_tabs.addTab(self.cavity_panel, "Cavity")
         split = QSplitter(Qt.Orientation.Horizontal)
+        split.setObjectName("ir_main")
         split.addWidget(left)
         split.addWidget(self.side_tabs)
         split.setStretchFactor(0, 3)
@@ -269,7 +302,7 @@ class IrWorkspace(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(split)
 
-        self.mode.currentIndexChanged.connect(self._draw_image)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         self.slider.valueChanged.connect(self._slid)
         self.frames.install_keys(self)
         for arrow, dx, dy in (
@@ -303,6 +336,9 @@ class IrWorkspace(QWidget):
         review.cursorChanged.connect(self._cursor_changed)
         self.time_cursor.moved.connect(self._cursor_dragged)
         self.filter_panel.showMap.connect(self.show_map)
+        self.cavity_panel.showImage.connect(self.show_cavity_image)
+        self.cavity_panel.zoomCavity.connect(self.zoom_to_cavity)
+        self.cavity_model.changed.connect(self._cavity_changed)
         TEMPERATURE.changed.connect(self._result_changed)
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
@@ -400,6 +436,9 @@ class IrWorkspace(QWidget):
         if self.current_mode() == "filter":
             self._draw_map()
             return
+        if self.current_mode() in CAVITY_MODES:
+            self._draw_cavity()
+            return
         shown = self.model.image(self.current_mode())
         if shown is None:
             why = (
@@ -408,18 +447,26 @@ class IrWorkspace(QWidget):
                 else "the result has no emissivity or background for this frame"
             )
             self.image.clear(f"{self.mode.currentText()}: {why}")
+            self.cavity_legend.setVisible(False)
             return
         self.image.set_image(shown.values, unit=shown.unit, title=shown.title)
         self._draw_layers()
 
     def _draw_layers(self, *_: object, roi: EllipseRoi | None = None) -> None:
-        if self.current_mode() != "filter":
+        self._draw_cavity_circles()
+        mode = self.current_mode()
+        if mode in CAVITY_MODES:
+            self._show_legend()
+            self._draw_cavity_overlay(roi=roi)
+            return
+        if mode != "filter":
             self.image.set_marks([])
             # Grey under the Filter layer, so its colours read; the usual scale otherwise.
             self.image.set_scale("grey" if self._filter_shown() else None)
         self._show_legend()
         wanted = [k for k, box in self.layer_boxes.items() if box.isChecked()]
-        if not wanted or self.current_mode() in OVERVIEW_MODES:
+        pixel_layers = [k for k in wanted if k != "cavity"]
+        if not pixel_layers or mode in OVERVIEW_MODES:
             self.image.set_overlay(None)
             return
         masks = self.model.masks(roi)
@@ -428,13 +475,118 @@ class IrWorkspace(QWidget):
             return
         shape = next(iter(masks.values())).shape
         rgba = np.zeros((*shape, 4), dtype=np.uint8)
-        if "region" in wanted and "region" in masks:
+        if "region" in pixel_layers and "region" in masks:
             rgba[masks["region"]] = LAYER_COLOURS["region"]
-        if "filter" in wanted:
+        if "filter" in pixel_layers:
             self._paint_filter(rgba)
-        if "saturated" in wanted and "saturated" in masks:
+        if "saturated" in pixel_layers and "saturated" in masks:
             rgba[masks["saturated"]] = LAYER_COLOURS["saturated"]
         self.image.set_overlay(rgba)
+
+    def _frame_shape(self) -> tuple[int, int] | None:
+        counts = self.review.counts()
+        if counts is not None:
+            return (int(counts.shape[0]), int(counts.shape[1]))
+        src = self.review.session.ir
+        if src is not None:
+            h, w = src.shape
+            return (int(h), int(w))
+        return None
+
+    def _draw_cavity_circles(self) -> None:
+        circles = self.cavity_model.circles() if self.layer_boxes["cavity"].isChecked() else []
+        if not circles or self.image.frame is None:
+            self.image.set_circles([])
+            self.cavity_legend.setVisible(False)
+            return
+        coloured = [
+            (name, cx, cy, r, colours.series(CIRCLE_COLOURS[i % len(CIRCLE_COLOURS)]))
+            for i, (name, cx, cy, r) in enumerate(circles)
+        ]
+        self.image.set_circles(coloured)
+        parts = [
+            f"<span style='white-space:nowrap'><span style='color:{c}'>●</span> {name}</span>"
+            for name, _, _, _, c in coloured
+        ]
+        self.cavity_legend.setText(" &nbsp; ".join(parts))
+        self.cavity_legend.setVisible(True)
+
+    def _draw_cavity_overlay(self, roi: EllipseRoi | None = None) -> None:
+        frame = self.image.frame
+        if frame is None:
+            self.image.set_overlay(None)
+            return
+        shape = (int(frame.shape[0]), int(frame.shape[1]))
+        rgba = np.zeros((*shape, 4), dtype=np.uint8)
+        any_layer = False
+        excluded = self.cavity_model.excluded_mask(shape)
+        if excluded is not None and excluded.any():
+            rgba[excluded] = OUTSIDE_CAVITY_MASK
+            any_layer = True
+        if self.layer_boxes["region"].isChecked():
+            masks = self.model.masks(roi)
+            if "region" in masks and masks["region"].shape == shape:
+                rgba[masks["region"]] = LAYER_COLOURS["region"]
+                any_layer = True
+        self.image.set_overlay(rgba if any_layer else None)
+
+    def _draw_cavity(self) -> None:
+        kind = self.current_mode().removeprefix("cavity_")
+        shape = self._frame_shape()
+        values = self.cavity_model.full_image(kind, shape)
+        self.image.set_marks([])
+        if values is None:
+            self.image.clear("Cavity: no fit image")
+            self.cavity_legend.setVisible(False)
+            self._show_legend()
+            return
+        label = dict(CAVITY_IMAGES)[kind]
+        if kind == "residual":
+            self.image.set_scale("bipolar")
+            finite = values[np.isfinite(values)]
+            span = max(float(np.percentile(np.abs(finite), 99.5)), 1e-6) if finite.size else 1.0
+            self.image.set_image(
+                values, unit="counts (residual)", title=label, axis="Residual (counts)"
+            )
+            self.image.set_levels(-span, span)
+        else:
+            self.image.set_scale(None)
+            self.image.set_image(values, unit="counts (cavity)", title=label, axis="Counts")
+        self._draw_layers()
+
+    def _mode_changed(self) -> None:
+        mode = self.current_mode()
+        if (
+            mode in CAVITY_MODES
+            and self._last_mode not in CAVITY_MODES
+            and self.layer_boxes["cavity"].isEnabled()
+        ):
+            self.layer_boxes["cavity"].blockSignals(True)
+            self.layer_boxes["cavity"].setChecked(True)
+            self.layer_boxes["cavity"].blockSignals(False)
+        self._last_mode = mode
+        self._draw_image()
+
+    def show_cavity_image(self, mode: str) -> None:
+        """Show one of the cavity fit's images on the main IR view."""
+        self._update_modes()
+        if self._unavailable(mode) is not None:
+            return
+        index = self.mode.findData(mode)
+        if self.mode.currentIndex() == index:
+            self._draw_image()
+        else:
+            self.mode.setCurrentIndex(index)
+
+    def zoom_to_cavity(self) -> None:
+        """Zoom the main IR view to the cavity fit's window."""
+        win = self.cavity_model.window()
+        if win is not None:
+            self.image.zoom_to(*win)
+
+    def _cavity_changed(self) -> None:
+        self._update_modes()
+        self._draw_image()
 
     # The filter
 
@@ -456,7 +608,7 @@ class IrWorkspace(QWidget):
             and spec is not None
             and bool(spec.steps)
             and fm.can_preview
-            and self.current_mode() not in OVERVIEW_MODES
+            and self.current_mode() not in (*OVERVIEW_MODES, *CAVITY_MODES)
         )
 
     def _paint_outline(self, rgba: NDArray[np.uint8], mask: NDArray[np.bool_]) -> None:
@@ -513,10 +665,12 @@ class IrWorkspace(QWidget):
         self.image.set_marks([])
         if spec is None or found is None or found[0] is None or counts is None:
             self.image.clear("Filter step map: this step has no map (choose Show map on another)")
+            self.cavity_legend.setVisible(False)
             self._show_legend()
             return
         if not np.isfinite(found[0]).any():
             self.image.clear("Filter step map: this step had no pixels left to judge")
+            self.cavity_legend.setVisible(False)
             self._show_legend()
             return
         step = spec.step(str(self._map_step))
@@ -715,8 +869,23 @@ class IrWorkspace(QWidget):
             self.mode.blockSignals(True)  # the caller draws the image
             self.mode.setCurrentIndex(self.mode.findData("counts"))
             self.mode.blockSignals(False)
+            self._last_mode = "counts"
+        cavity_box = self.layer_boxes["cavity"]
+        has_circles = bool(self.cavity_model.circles())
+        cavity_box.setEnabled(has_circles)
+        cavity_box.setToolTip(
+            "Overlay the cavity fit's circles on the IR image."
+            if has_circles
+            else (self.cavity_model.message() or "No cavity fit circles available.")
+        )
+        if not has_circles and cavity_box.isChecked():
+            cavity_box.blockSignals(True)
+            cavity_box.setChecked(False)
+            cavity_box.blockSignals(False)
 
     def _unavailable(self, mode: str) -> str | None:
+        if mode in CAVITY_MODES:
+            return self.cavity_model.image_unavailable(mode.removeprefix("cavity_"))
         if mode != "filter":
             return self.model.unavailable(mode)
         if not self.filter_model.can_preview:

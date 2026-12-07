@@ -121,6 +121,7 @@ class ChannelsWorkspace(QWidget):
         self.view.addWidget(self.plots)
         self.view.addWidget(self.empty)
         splitter = QSplitter()
+        splitter.setObjectName("channels_main")
         splitter.addWidget(left)
         splitter.addWidget(self.view)
         splitter.setStretchFactor(1, 4)

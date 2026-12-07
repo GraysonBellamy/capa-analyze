@@ -1,4 +1,4 @@
-"""The IR workspace's Cavity page, offscreen."""
+"""The IR workspace's Cavity page and consolidated cavity IR view, offscreen."""
 
 from __future__ import annotations
 
@@ -10,18 +10,23 @@ import pytest
 
 pytest.importorskip("PySide6")
 
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QStandardItemModel
 from pytestqt.qtbot import QtBot
 
 from capa_analyze.app.results import Result
+from capa_analyze.app.session import Session
+from capa_analyze.app.settings import Settings
 from capa_analyze.bundle import Run
+from capa_analyze.gui.main_window import MainWindow
 from capa_analyze.gui.viewmodels.cavity import NO_RESULT, CavityModel
+from capa_analyze.gui.viewmodels.ir import CAVITY_MODES
 from capa_analyze.gui.viewmodels.run import RunModel
 from capa_analyze.gui.widgets.cavity_panel import CavityPanel
 from capa_analyze.pipeline.process import process_run
-from capa_analyze.pipeline.products import ProductStore
 from capa_analyze.pipeline.recipe import resolve
-from capa_analyze.pipeline.revision import Revision, RevisionStore
+from capa_analyze.pipeline.revision import Revision
+from capa_analyze.project.project import Project
 from capa_analyze.testing import BundleSpec, CavityScene, make_bundle
 
 
@@ -42,31 +47,31 @@ class FakeRun(QObject):
         return self.result
 
 
-def _process(path: Path, root: Path, settings: dict[str, Any]) -> Revision:
-    run = Run.open(path)
-    recipe = resolve().with_settings(settings)
-    return process_run(
-        run,
-        recipe,
-        RevisionStore(root / run.run_id),
-        ProductStore(root / run.run_id / "store"),
-        threads=4,
-    )
-
-
 @pytest.fixture(scope="module")
-def processed(tmp_path_factory: pytest.TempPathFactory) -> Revision:
+def processed(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, Path, Revision]:
     root = tmp_path_factory.mktemp("cavity_page")
     spec = BundleSpec(
         cavity=CavityScene(), ir_scene="cavity", ir_start_s=4.0, ir_frames=440, ir_rate_hz=10.0
     )
-    path = make_bundle(root / "run", spec)
-    return _process(
-        path,
-        root / "project",
+    bundle_path = make_bundle(root / "run", spec)
+    project_path = root / "project"
+    project = Project.create(project_path)
+    run = Run.open(bundle_path)
+    project.add(run)
+    recipe = resolve().with_settings(
         # The check fits on, so the page lists every check.
-        {"ir.cavity.subpixels": 2, "ir.cavity.check_fits": True, "ir.uncertainty.method": "none"},
+        {"ir.cavity.subpixels": 2, "ir.cavity.check_fits": True, "ir.uncertainty.method": "none"}
     )
+    revisions = project.revisions(run.run_id)
+    rev = process_run(
+        run,
+        recipe,
+        revisions,
+        project.products(run.run_id),
+        threads=4,
+    )
+    revisions.accept(rev.rev_id, None)
+    return bundle_path, project_path, rev
 
 
 def _panel(qtbot: QtBot, result: Result | None) -> CavityPanel:
@@ -75,13 +80,27 @@ def _panel(qtbot: QtBot, result: Result | None) -> CavityPanel:
     return panel
 
 
-def test_the_page_fills_from_a_processed_run(qtbot: QtBot, processed: Revision) -> None:
-    panel = _panel(qtbot, Result(processed))
+def test_the_page_fills_from_a_processed_run(
+    qtbot: QtBot, processed: tuple[Path, Path, Revision]
+) -> None:
+    _, _, rev = processed
+    panel = _panel(qtbot, Result(rev))
     assert panel.message.isHidden()
     assert "Opening" in panel.summary.text() and "mm across" in panel.summary.text()
-    # The opening, the bore's bottom, the cup floor, the holder's corner and edge, the anchor.
-    assert len(panel._circles) == 6
-    assert panel.image.frame is not None
+    assert panel.panes.orientation() == Qt.Orientation.Vertical
+    assert all(btn.isEnabled() for btn in panel.view_buttons.values())
+    assert panel.zoom_button.isEnabled()
+
+    # Clicking the IR view buttons emits the requested cavity mode and zoom signal.
+    shown_modes: list[str] = []
+    zooms: list[bool] = []
+    panel.showImage.connect(shown_modes.append)
+    panel.zoomCavity.connect(lambda: zooms.append(True))
+    panel.view_buttons["residual"].click()
+    panel.zoom_button.click()
+    assert shown_modes == ["cavity_residual"]
+    assert zooms == [True]
+
     names = {item.name() for item in panel.bands.getPlotItem().listDataItems()}
     assert {"Wall, one level", "Holder bore, top", "Background, camera bands"} <= names
     assert len(panel.scan.getPlotItem().listDataItems()) == 1
@@ -93,8 +112,73 @@ def test_the_page_fills_from_a_processed_run(qtbot: QtBot, processed: Revision) 
     assert "Free slant against the camera's" in labels
     widest = max(panel.checks.fontMetrics().horizontalAdvance(label) for label in labels)
     assert panel.checks.columnWidth(0) >= widest
-    panel.show_box.setCurrentIndex(panel.show_box.findData("residual"))
-    assert panel.image.title.text().startswith("Residual")
+
+    # Double-clicking enlarges one plot to the full column and restores all panes again.
+    panel.enlarge_plot(panel.bands)
+    assert not panel.bands.isHidden()
+    assert panel.tsurr.isHidden() and panel.scan.isHidden() and panel.checks.isHidden()
+    panel.enlarge_plot(panel.bands)
+    assert not panel.bands.isHidden() and not panel.tsurr.isHidden()
+    assert not panel.scan.isHidden() and not panel.checks.isHidden()
+
+
+def test_cavity_image_and_circles_show_on_the_main_ir_view(
+    qtbot: QtBot, tmp_path: Path, processed: tuple[Path, Path, Revision]
+) -> None:
+    bundle_path, project_path, _ = processed
+    session = Session(Settings(data_dir=tmp_path / "data", cache_dir=tmp_path / "cache"))
+    window = MainWindow(session)
+    qtbot.addWidget(window)
+    window.show()
+    window.model.open_project(project_path)
+    assert window.open_bundle(bundle_path)
+    qtbot.waitUntil(lambda: window.model.ir_ready, timeout=60_000)
+
+    ir = window.ir
+    window.tabs.setCurrentWidget(ir)
+    ir.side_tabs.setCurrentWidget(ir.cavity_panel)
+
+    # All three cavity image modes and the circles layer are available.
+    mode_model = ir.mode.model()
+    assert isinstance(mode_model, QStandardItemModel)
+    for key in CAVITY_MODES:
+        idx = ir.mode.findData(key)
+        assert idx >= 0 and mode_model.item(idx).isEnabled()
+    assert ir.layer_boxes["cavity"].isEnabled()
+    assert not ir.layer_boxes["cavity"].isChecked()
+
+    # Clicking Fit image switches the main IR view, turns on the 6 circles and shades outside mask.
+    ir.cavity_panel.view_buttons["fit"].click()
+    assert ir.current_mode() == "cavity_fit"
+    assert ir.layer_boxes["cavity"].isChecked()
+    assert len(ir.image._circles) == 6
+    assert not ir.cavity_legend.isHidden()
+    assert ir.image.frame is not None and ir.image.frame.shape == (240, 320)
+    assert ir.image.overlay.image is not None and ir.image.overlay.image[..., 3].any()
+
+    # Switching to Residual uses the bipolar scale centered on zero.
+    ir.cavity_panel.view_buttons["residual"].click()
+    assert ir.current_mode() == "cavity_residual"
+    assert ir.image.title.text().startswith("Residual")
+    assert ir.image._scale == "bipolar"
+    lo, hi = ir.image.levels()
+    assert lo == pytest.approx(-hi) and hi > 0
+
+    # Switching back to raw counts keeps the fitted circles overlaid until unchecked.
+    ir.mode.setCurrentIndex(ir.mode.findData("counts"))
+    assert ir.current_mode() == "counts"
+    assert len(ir.image._circles) == 6
+    ir.layer_boxes["cavity"].setChecked(False)
+    assert ir.image._circles == []
+    assert ir.cavity_legend.isHidden()
+
+    # Zoom focuses on the cavity fit window.
+    win = ir.cavity_model.window()
+    assert win is not None
+    ir.cavity_panel.zoom_button.click()
+    (x0, x1), (y0, y1) = ir.image.view.viewRange()
+    assert x0 <= win[0] and x1 >= win[0] + win[2]
+    assert y0 <= win[1] and y1 >= win[1] + win[3]
 
 
 def test_the_page_says_why_it_is_empty(qtbot: QtBot) -> None:

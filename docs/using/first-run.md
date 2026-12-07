@@ -63,8 +63,9 @@ The **IR** tab shows the camera's frames. The green outline is the **region**:
 the part of the foil whose temperature is used. It was found for you. To
 change it, drag the outline or its handles, or move it with Alt and the arrow
 keys. The Filter side tab chooses which pixels inside it count. The Cavity side
-tab shows the cavity under the foil as the camera sees it: the fitted rings on
-the image, each surface's temperature through the run, and the fit's checks
+tab shows the cavity under the foil through the run — each surface's
+temperature, `T_surr`, the opening's residual scan, and the fit's checks — and
+shows the fit image, model, residual and fitted rings on the main IR view
 ([Cavity bands](../reference/cavity-bands.md)).
 
 ![The IR tab](images/ir.png)

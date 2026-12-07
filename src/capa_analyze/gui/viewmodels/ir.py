@@ -52,6 +52,9 @@ MODES = (
     ("range", "Range image (overview)"),
     ("argmax_frame", "Frame of maximum (overview)"),
     ("filter", "Filter step map"),
+    ("cavity_fit", "Cavity: fit image"),
+    ("cavity_model", "Cavity: image model"),
+    ("cavity_residual", "Cavity: residual"),
 )
 """Display modes: key and label."""
 MODE_HELP = {
@@ -65,11 +68,17 @@ MODE_HELP = {
     "range": "Highest minus lowest value of each pixel.",
     "argmax_frame": "The frame in which each pixel was hottest.",
     "filter": "One filter step's map, chosen on the Filter side tab.",
+    "cavity_fit": "Mean counts of the stretch the cavity was fitted on, over the fit's window.",
+    "cavity_model": "The fitted cavity image model over its window.",
+    "cavity_residual": "Fit image minus image model, over the pixels the fit used.",
 }
 """What each display mode shows, for its hover text."""
 
 OVERVIEW_MODES = ("mean", "variance", "maximum", "range", "argmax_frame")
 """The modes shown from the overview's statistic images."""
+
+CAVITY_MODES = ("cavity_fit", "cavity_model", "cavity_residual")
+"""The modes shown from the cavity bands fit."""
 
 NO_INSTRUMENTS = "The instrument registry has no entries for this run's date."
 
@@ -415,4 +424,4 @@ class IrModel(QObject):
         return curve.t_k, curve.eps, span
 
 
-__all__ = ["MODES", "OVERVIEW_MODES", "IrModel", "Shown"]
+__all__ = ["CAVITY_MODES", "MODES", "OVERVIEW_MODES", "IrModel", "Shown"]

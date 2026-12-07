@@ -212,12 +212,14 @@ class SpecimensWorkspace(QWidget):
         right_layout.addWidget(self.derived)
         # The chart under the history; dragging the handle down hides it.
         below = QSplitter(Qt.Orientation.Vertical)
+        below.setObjectName("specimens_history")
         below.addWidget(self.history)
         below.addWidget(self.chart)
         below.setStretchFactor(0, 3)
         below.setStretchFactor(1, 2)
         right_layout.addWidget(below, 1)
         splitter = QSplitter()
+        splitter.setObjectName("specimens_main")
         splitter.addWidget(left)
         splitter.addWidget(right)
 
