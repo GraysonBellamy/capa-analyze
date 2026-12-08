@@ -141,11 +141,23 @@ def test_the_remedy_fits_the_install(tmp_path: Path, monkeypatch: pytest.MonkeyP
 
     assert install.install_kind() == "checkout"  # the tests run from the source
     assert "uv sync --all-extras" in install.extra_remedy("excel")
-    (tmp_path / "uv-receipt.toml").write_text("")
     monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    receipt = tmp_path / "uv-receipt.toml"
+    tool = '[tool]\nrequirements = [{ name = "capa-analyze", extras = ["app"] }]\npython = "3.13"\n'
+    # The lab installer installs from its folder of wheels, which uv records.
+    receipt.write_text(tool + '\n[tool.options]\nno-index = true\nfind-links = ["file:///w"]\n')
     assert install.install_kind() == "lab"
     assert "installer again" in install.extra_remedy("excel")
     assert 'leaves the "jpegls" feature out' in install.extra_remedy("jpegls")
+    # From PyPI: the same command again, with the feature added to the extras.
+    receipt.write_text(tool)
+    assert install.install_kind() == "tool"
+    assert install.extra_remedy("jpegls").endswith(
+        'uv tool install --python 3.13 "capa-analyze[app,jpegls]"'
+    )
+    receipt.write_text("not toml [")
+    assert install.install_kind() == "tool"
+    assert install.extra_remedy("gui").endswith('uv tool install "capa-analyze[gui]"')
 
 
 def test_the_project_comes_from_p_or_the_environment(

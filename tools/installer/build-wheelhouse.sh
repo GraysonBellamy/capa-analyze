@@ -66,8 +66,9 @@ touch "$OUT/$MARKER"
 mv "$WHEEL" "$OUT/wheels/"
 
 echo "Resolving the Windows dependency set from uv.lock"
+# --output-file, not a redirect: with FORCE_COLOR set, uv colours its stdout.
 uv export --frozen --no-dev --no-emit-project "${extra_args[@]}" --no-hashes \
-    --format requirements.txt --quiet >"$STAGE/lock.txt"
+    --format requirements.txt --quiet --output-file "$STAGE/lock.txt"
 uv pip compile pyproject.toml "${extra_args[@]}" \
     --python-platform x86_64-pc-windows-msvc --python-version "$PY_VERSION" \
     --constraint "$STAGE/lock.txt" --generate-hashes --no-header --no-annotate --quiet \

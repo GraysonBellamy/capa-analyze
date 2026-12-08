@@ -104,8 +104,10 @@ The first version.
 - **Command line and Python API**: `capa-analyze` and `capa_analyze.api`,
   with `revisions`, `project remove` and `group remove`, examples in every
   command's help, and one line per failed run instead of a traceback.
-- **Lab-PC installer**: a per-user install from a locked set of wheels
-  (`tools/installer/`).
+- **Install**: from PyPI (`uv tool install "capa-analyze[app]"`), or on
+  Windows with one pasted PowerShell line that also adds the desktop and
+  Start menu shortcuts; a lab PC without internet installs from a locked set
+  of wheels (`tools/installer/`). No administrator rights either way.
 - **Windows, Linux and macOS.** The tests run on all three; macOS needs
   version 15 or newer. On a Mac numpy and scipy use Accelerate, which
   processing in the caller's own process cannot hold to one thread, so the
