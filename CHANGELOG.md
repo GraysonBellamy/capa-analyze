@@ -8,6 +8,15 @@ Changes that alter numbers a user would see (mass, mass loss rate,
 temperature, uncertainty) are listed under **Numbers** and name the recipe
 option that controls them.
 
+## Unreleased
+
+### Fixed
+
+- **Windows: a run's result could fail to load or to be accepted** when the
+  run list refreshed at the moment a job accepted its revision. Windows holds
+  a file for a moment while it is replaced; reading or replacing it now tries
+  again for up to two seconds.
+
 ## 0.1.0 - 2026-12-08
 
 The first version.
