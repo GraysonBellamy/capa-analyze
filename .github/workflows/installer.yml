@@ -78,6 +78,6 @@ jobs:
           }
           $uv = Get-Command uv -ErrorAction SilentlyContinue
           $uvExe = if ($uv) { $uv.Source } else { Join-Path $HOME ".local\bin\uv.exe" }
-          $bin = (& $uvExe tool dir --bin).Trim()
+          $bin = (& $uvExe tool dir --bin --color never).Trim()
           & (Join-Path $bin "capa-analyze.exe") doctor
           if ($LASTEXITCODE -ne 0) { exit 1 }

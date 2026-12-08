@@ -194,7 +194,8 @@ try {
     }
     & $uvExe tool update-shell | Out-Null
 
-    $binDir = (& $uvExe tool dir --bin).Trim()
+    # --color never: the path is read back, and FORCE_COLOR would colour it.
+    $binDir = (& $uvExe tool dir --bin --color never).Trim()
     $cli = Join-Path $binDir "capa-analyze.exe"
     $gui = Join-Path $binDir "capa-analyzer.exe"
     foreach ($exe in @($cli, $gui)) {
