@@ -11,7 +11,7 @@ site_dir = "site"
 # Each tab's first bare path is that section's index page (navigation.indexes).
 nav = [
     { Home = "index.md" },
-    { "Install on a lab PC" = "installation.md" },
+    { "Install" = "installation.md" },
 
     { "Command line" = [
         "command-line/index.md",

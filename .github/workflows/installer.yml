@@ -1,0 +1,83 @@
+name: Installer
+
+# Runs the Windows install script both ways a lab member starts it: from an
+# install folder, and piped from the web (with the built wheel in place of
+# the release on PyPI).
+on:
+  pull_request:
+    paths:
+      - "tools/installer/**"
+      - ".github/workflows/installer.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+  UV_FROZEN: "1"
+
+jobs:
+  build:
+    name: Build the wheel and the install folder
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0  # hatch-vcs needs full history
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+      - name: Build the install folder
+        run: tools/installer/build-wheelhouse.sh dist/lab-install
+      - name: Build the wheel
+        run: uv build --wheel --out-dir dist/wheel
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer-inputs
+          path: dist/
+
+  install:
+    name: Install on Windows (${{ matrix.source }})
+    needs: build
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        source: [folder, web]
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer-inputs
+          path: dist
+      # The runner's account is an administrator, so the script asks before
+      # going on; the piped "yes" answers it.
+      - name: Install from the install folder
+        if: matrix.source == 'folder'
+        shell: pwsh
+        run: |
+          "yes" | powershell -NoProfile -ExecutionPolicy Bypass -File "dist/lab-install/install-capa-analyze.ps1"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Install as from the web
+        if: matrix.source == 'web'
+        shell: pwsh
+        run: |
+          $wheel = Get-ChildItem dist/wheel/*.whl | Select-Object -First 1
+          $env:CAPA_ANALYZE_INSTALL_FROM = ([System.Uri]$wheel.FullName).AbsoluteUri
+          "yes" | powershell -NoProfile -ExecutionPolicy ByPass -c "Get-Content -Raw tools/installer/install-capa-analyze.ps1 | iex"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Check the shortcuts and the command
+        shell: pwsh
+        run: |
+          foreach ($folder in @([Environment]::GetFolderPath("Desktop"), [Environment]::GetFolderPath("Programs"))) {
+            $link = Join-Path $folder "CAPA Analyzer.lnk"
+            if (-not (Test-Path -LiteralPath $link)) { throw "$link is missing" }
+          }
+          $uv = Get-Command uv -ErrorAction SilentlyContinue
+          $uvExe = if ($uv) { $uv.Source } else { Join-Path $HOME ".local\bin\uv.exe" }
+          $bin = (& $uvExe tool dir --bin).Trim()
+          & (Join-Path $bin "capa-analyze.exe") doctor
+          if ($LASTEXITCODE -ne 0) { exit 1 }

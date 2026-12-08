@@ -11,20 +11,47 @@ One processing engine sits behind three ways in:
 - the `capa-analyze` command line, for batches and scripts;
 - the `capa_analyze` Python package, for notebooks and other programs.
 
-## Status
+## Install
 
-The first release is still being prepared. The bundle and IR readers, mass
-and mass loss rate, IR temperature with its uncertainty, groups and averages,
-exports and packed IR files work in CAPA Analyzer, the command line and the
-Python package. The calibration workflows run on the command line only;
-CAPA Analyzer adds the instrument entries they write.
+On Windows, open PowerShell (not as administrator) and paste this line:
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/GraysonBellamy/capa-analyze/main/tools/installer/install-capa-analyze.ps1 | iex"
+```
+
+When it says **Done**, CAPA Analyzer is on the desktop and in the Start menu.
+No administrator rights are needed. On macOS 15 or newer, or Linux:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv tool install --python 3.13 "capa-analyze[app]"
+capa-analyzer
+```
+
+[Install](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/installation.md) says what success looks like, what to do
+if the install stops, how to upgrade, and how to install a lab PC without
+internet.
+
+## Learn to use it
 
 | Read this | For |
 |---|---|
-| [Install on a lab PC](docs/installation.md) | installing CAPA Analyzer on a lab PC |
-| [Command line](docs/command-line/index.md) | processing and averaging many runs, and scripts |
-| [Changelog](CHANGELOG.md) | what has changed |
-| [Developer guide](docs/developer/index.md) | setup, checks, where code goes |
+| [Your first run](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/using/first-run.md) | where to get a run, then from opening it to exporting its results in CAPA Analyzer, step by step |
+| [Words used](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/using/words.md) | run, project, result, finding and the other words on the screen |
+| [Command line](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/command-line/index.md) | processing and averaging many runs, and scripts |
+| [Reference](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/reference/index.md) | what each finding means, every output column, filters, the specimen database |
+| [Changelog](https://github.com/GraysonBellamy/capa-analyze/blob/main/CHANGELOG.md) | what has changed |
+
+Questions, problems and ideas: [open an issue](https://github.com/GraysonBellamy/capa-analyze/issues).
+
+## Status
+
+Pre-alpha and in early use in the lab: it works, and it still changes often.
+The bundle and IR readers, mass and mass loss rate, IR temperature with its
+uncertainty, groups and averages, exports and packed IR files work in CAPA
+Analyzer, the command line and the Python package. The calibration workflows
+run on the command line only; CAPA Analyzer adds the instrument entries they
+write.
 
 ## What it does
 
@@ -40,7 +67,7 @@ CAPA Analyzer adds the instrument entries they write.
 - Average replicates and export to CSV, Excel, Parquet, figures and reports.
 - Pack IR files losslessly to about a quarter of their size.
 
-## Install for development
+## Develop
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.12 or 3.13, on Windows,
 Linux or macOS 15 or newer.
@@ -63,9 +90,9 @@ uv run mypy
 uv run pytest
 ```
 
-Lab PCs get a per-user install from a locked set of wheels; see
-[Install on a lab PC](docs/installation.md) and, for building that folder,
-the [developer guide](docs/developer/index.md#the-install-folder-for-lab-pcs).
+The [developer guide](https://github.com/GraysonBellamy/capa-analyze/blob/main/docs/developer/index.md) has the rest: where code
+goes, the layer rules, tests, and releases. See also
+[CONTRIBUTING](https://github.com/GraysonBellamy/capa-analyze/blob/main/CONTRIBUTING.md).
 
 ## Relation to other repositories
 
@@ -78,4 +105,4 @@ the [developer guide](docs/developer/index.md#the-install-folder-for-lab-pcs).
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/GraysonBellamy/capa-analyze/blob/main/LICENSE).

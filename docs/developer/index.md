@@ -27,8 +27,8 @@ always a separate, named option.
 
 Requires [uv](https://docs.astral.sh/uv/). uv fetches a suitable Python
 (3.12 or 3.13) if the machine has none. It runs on Windows, Linux and macOS 15
-or newer (the locked OpenCV is built for no older macOS). The lab-PC
-installer is for Windows only.
+or newer (the locked OpenCV is built for no older macOS). The install
+script that adds the shortcuts is for Windows only.
 
 ```sh
 git clone https://github.com/GraysonBellamy/capa-analyze
@@ -58,7 +58,7 @@ Add `--group docs` to build this site locally with `uv run zensical serve`.
 | `excel` | Excel export and the workbook importer | `capa-analyze[excel]` |
 | `plots` | figures (PDF, PNG) and reports | `capa-analyze[plots]` |
 | `jpegls` | reading IR files recorded with Atlas compression on (raw counts only until such a recording has been qualified) | `capa-analyze[jpegls]` |
-| `app` | gui + plots + excel: what a lab PC gets | `capa-analyze[app]` |
+| `app` | gui + plots + excel: what the installer puts on a PC | `capa-analyze[app]` |
 
 ### Without the desktop application
 
@@ -238,8 +238,14 @@ edit.
 2. Tag: `git tag -a v0.1.0 -m "v0.1.0"` and push the tag.
 3. Publish a GitHub release for the tag. The
    [release workflow](https://github.com/GraysonBellamy/capa-analyze/blob/main/.github/workflows/release.yml)
-   builds the wheel and sdist, checks them, and attaches them to the release.
-4. Build the install folder for lab PCs (below) and put it on the lab share.
+   builds the wheel and sdist, checks them, attaches them to the release and
+   publishes them to [PyPI](https://pypi.org/project/capa-analyze/). The
+   Windows install line and `uv tool upgrade` then install that version.
+4. If a lab PC has no internet, build the install folder (below) and put it
+   on the lab share.
+
+An install from PyPI takes the newest dependencies that fit `pyproject.toml`.
+The install folder pins them to `uv.lock`.
 
 ### The install folder for lab PCs
 
@@ -256,10 +262,16 @@ tools/installer/build-wheelhouse.sh    # writes dist/capa-analyze-0.1.0-lab-inst
 The build refuses a folder that is not empty and is not an earlier build, so
 it never deletes anything else. `EXTRAS=app,jpegls` before the command builds
 a folder that also reads Atlas-compressed IR files. A lab member then follows
-[Install on a lab PC](../installation.md).
+[Install](../installation.md#from-an-install-folder).
 
-Two parts of the automation are switched off until their accounts exist. Each
-is turned on with a repository variable:
+The [installer workflow](https://github.com/GraysonBellamy/capa-analyze/blob/main/.github/workflows/installer.yml)
+runs the install script on Windows, from an install folder and as from the
+web, on every pull request that changes it. `CAPA_ANALYZE_INSTALL_FROM`, set
+to a wheel's `file://` or `https://` URL, makes the script install that wheel
+in place of the release on PyPI.
+
+Two parts of the automation run only when a repository variable turns them
+on:
 
 | Variable | Turns on | Needs first |
 |---|---|---|

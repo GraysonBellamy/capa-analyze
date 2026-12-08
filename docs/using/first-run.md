@@ -5,7 +5,19 @@ description: From a recorded run to its results in CAPA Analyzer, step by step, 
 # Your first run
 
 This page takes one recorded run from opening it to exporting its results.
-It assumes CAPA Analyzer is installed ([Install on a lab PC](../installation.md)).
+It assumes CAPA Analyzer is installed ([Install](../installation.md)).
+
+## Get a run
+
+The rig records each test into a folder of its own, a **run**. The lab keeps
+them on its shared Google Drive, under `CAPA/data`. To practise on your own
+PC, download one run's whole folder and keep its name and everything in it.
+Drive sends a large folder as several zip files; unzip them all into the same
+place.
+
+You can leave out `video/visible_cam0.mkv`, the visible camera's video. It is
+large and processing does not need it. The run then reports the file as
+missing, and everything except the visible video works.
 
 ## 1. Open the run
 

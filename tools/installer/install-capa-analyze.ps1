@@ -1,31 +1,37 @@
 <#
 .SYNOPSIS
-    Install CAPA Analyzer for the current user, from a locked set of wheels.
+    Install CAPA Analyzer for the current user, from an install folder of
+    locked wheels or from PyPI.
 
 .DESCRIPTION
     No administrator rights are needed and nothing is written outside the
     user's own folders. The script:
 
-      1. checks every wheel against SHA256SUMS.txt;
+      1. in an install folder, checks every wheel against SHA256SUMS.txt;
       2. installs uv for this user if it is missing (pinned version);
       3. installs Python for this user through uv if it is missing;
-      4. installs capa-analyze from the wheels folder only (no index), with
-         the extras named in extras.txt (by default "app");
+      4. installs capa-analyze with the "app" extras: in an install folder
+         from its wheels only (no index), with the extras named in
+         extras.txt; run on its own, the newest release from PyPI;
       5. puts a "CAPA Analyzer" shortcut on the desktop and in the Start menu;
       6. runs "capa-analyze doctor" and writes a log.
 
-    Running it again with another wheels folder replaces the program: that is
-    also how to go back to an earlier version. Projects, the specimen database
-    and settings are not touched.
+    Running it again replaces the program: from PyPI that is how to upgrade,
+    and with an older install folder how to go back to an earlier version.
+    Projects, the specimen database and settings are not touched.
 
-    Start it with "Install CAPA Analyzer.cmd" in the same folder, or from a
-    PowerShell window opened as yourself:
+    In an install folder, start it with "Install CAPA Analyzer.cmd". On its
+    own, from a PowerShell window opened as yourself:
 
-        powershell -ExecutionPolicy Bypass -File .\install-capa-analyze.ps1
+        powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/GraysonBellamy/capa-analyze/main/tools/installer/install-capa-analyze.ps1 | iex"
+
+    CAPA_ANALYZE_INSTALL_FROM, if set, names a wheel (as a file:// or https://
+    URL) to install instead of the release on PyPI.
 
 .PARAMETER Wheelhouse
     Folder with wheels\, SHA256SUMS.txt and constraints.txt. Defaults to the
-    folder this script is in.
+    folder this script is in. When it holds none of them, the install is from
+    PyPI.
 
 .PARAMETER UvVersion
     uv version to install when uv is missing.
@@ -52,8 +58,19 @@ function Fail([string]$text) {
     exit 1
 }
 
+# An install folder holds these. Without any of them (the script downloaded or
+# piped on its own) the install is from PyPI. With only some of them the
+# folder was not copied whole, and the wheel check below says so.
+$fromFolder = $false
+if ($Wheelhouse) {
+    foreach ($name in @("wheels", "SHA256SUMS.txt", "constraints.txt")) {
+        if (Test-Path -LiteralPath (Join-Path $Wheelhouse $name)) { $fromFolder = $true }
+    }
+}
+
 # The wheels are built for one Python version; the build writes it here.
 function Read-FolderValue([string]$name, [string]$default) {
+    if (-not $fromFolder) { return $default }
     $path = Join-Path $Wheelhouse $name
     if (Test-Path -LiteralPath $path) {
         $value = Get-Content -LiteralPath $path -TotalCount 1
@@ -79,27 +96,29 @@ try {
     Write-Host "User: $env:USERNAME on $env:COMPUTERNAME"
     Write-Host "Windows: $([Environment]::OSVersion.VersionString)"
 
-    Step "Checking the wheels"
-    $wheels = Join-Path $Wheelhouse "wheels"
-    $sums = Join-Path $Wheelhouse "SHA256SUMS.txt"
-    $constraints = Join-Path $Wheelhouse "constraints.txt"
-    foreach ($path in @($wheels, $sums, $constraints)) {
-        if (-not (Test-Path -LiteralPath $path)) { Fail "$path is missing. Copy the whole install folder again." }
+    if ($fromFolder) {
+        Step "Checking the wheels"
+        $wheels = Join-Path $Wheelhouse "wheels"
+        $sums = Join-Path $Wheelhouse "SHA256SUMS.txt"
+        $constraints = Join-Path $Wheelhouse "constraints.txt"
+        foreach ($path in @($wheels, $sums, $constraints)) {
+            if (-not (Test-Path -LiteralPath $path)) { Fail "$path is missing. Copy the whole install folder again." }
+        }
+        $bad = 0
+        $listed = 0
+        foreach ($line in Get-Content -LiteralPath $sums) {
+            if (-not $line.Trim()) { continue }
+            $expected, $name = $line -split "\s+", 2
+            $name = $name.TrimStart("*")
+            $file = Join-Path $wheels $name
+            $listed++
+            if (-not (Test-Path -LiteralPath $file)) { Write-Host "missing: $name"; $bad++; continue }
+            $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
+            if ($actual -ne $expected.ToLower()) { Write-Host "hash differs: $name"; $bad++ }
+        }
+        if ($bad -gt 0) { Fail "$bad wheel(s) are missing or damaged. Copy the whole install folder again." }
+        Write-Host "$listed wheels match SHA256SUMS.txt"
     }
-    $bad = 0
-    $listed = 0
-    foreach ($line in Get-Content -LiteralPath $sums) {
-        if (-not $line.Trim()) { continue }
-        $expected, $name = $line -split "\s+", 2
-        $name = $name.TrimStart("*")
-        $file = Join-Path $wheels $name
-        $listed++
-        if (-not (Test-Path -LiteralPath $file)) { Write-Host "missing: $name"; $bad++; continue }
-        $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower()
-        if ($actual -ne $expected.ToLower()) { Write-Host "hash differs: $name"; $bad++ }
-    }
-    if ($bad -gt 0) { Fail "$bad wheel(s) are missing or damaged. Copy the whole install folder again." }
-    Write-Host "$listed wheels match SHA256SUMS.txt"
 
     Step "Finding or installing uv"
     $userBin = Join-Path $HOME ".local\bin"
@@ -108,7 +127,7 @@ try {
         $uvExe = $uv.Source
     } elseif (Test-Path -LiteralPath (Join-Path $userBin "uv.exe")) {
         $uvExe = Join-Path $userBin "uv.exe"
-    } elseif (Test-Path -LiteralPath (Join-Path $Wheelhouse "uv.exe")) {
+    } elseif ($fromFolder -and (Test-Path -LiteralPath (Join-Path $Wheelhouse "uv.exe"))) {
         New-Item -ItemType Directory -Force -Path $userBin | Out-Null
         Copy-Item -LiteralPath (Join-Path $Wheelhouse "uv.exe") -Destination $userBin
         $uvExe = Join-Path $userBin "uv.exe"
@@ -118,8 +137,9 @@ try {
         try {
             Invoke-RestMethod "https://astral.sh/uv/$UvVersion/install.ps1" | Invoke-Expression
         } catch {
-            Fail ("uv could not be downloaded ($($_.Exception.Message)). This step needs internet access. " +
-                "Connect to the internet and run the installer again, or put uv.exe (version $UvVersion) in the install folder.")
+            $remedy = "Connect to the internet and run the installer again"
+            if ($fromFolder) { $remedy += ", or put uv.exe (version $UvVersion) in the install folder" }
+            Fail "uv could not be downloaded ($($_.Exception.Message)). This step needs internet access. $remedy."
         }
         $uvExe = Join-Path $userBin "uv.exe"
     }
@@ -145,18 +165,32 @@ try {
     }
     & $uvExe python find $Python
 
-    Step "Installing capa-analyze[$extras] from the wheels folder"
+    if ($fromFolder) {
+        Step "Installing capa-analyze[$extras] from the wheels folder"
+    } elseif ($env:CAPA_ANALYZE_INSTALL_FROM) {
+        Step "Installing capa-analyze[$extras] from $env:CAPA_ANALYZE_INSTALL_FROM"
+    } else {
+        Step "Installing capa-analyze[$extras] from PyPI"
+    }
     # A running CAPA Analyzer holds its files open, and the install would then
     # stop half way with an "access denied" message.
     $running = Get-Process -Name "capa-analyzer", "capa-analyze" -ErrorAction SilentlyContinue
     if ($running) { Fail "CAPA Analyzer is open. Close it (and any capa-analyze command), then run the installer again." }
-    # --reinstall: every package is laid down fresh from the wheels folder, so a
-    # package that shares files with one being removed (pyside6 and
-    # pyside6-essentials do) cannot leave the install broken.
-    & $uvExe tool install --force --reinstall --python $Python --no-index --find-links $wheels `
-        --constraints $constraints "capa-analyze[$extras]"
+    # --reinstall: every package is laid down fresh, so a package that shares
+    # files with one being removed (pyside6 and pyside6-essentials do) cannot
+    # leave the install broken. From PyPI it also fetches the newest release.
+    if ($fromFolder) {
+        & $uvExe tool install --force --reinstall --python $Python --no-index --find-links $wheels `
+            --constraints $constraints "capa-analyze[$extras]"
+    } elseif ($env:CAPA_ANALYZE_INSTALL_FROM) {
+        & $uvExe tool install --force --reinstall --python $Python "capa-analyze[$extras] @ $env:CAPA_ANALYZE_INSTALL_FROM"
+    } else {
+        & $uvExe tool install --force --reinstall --python $Python "capa-analyze[$extras]"
+    }
     if ($LASTEXITCODE -ne 0) {
-        Fail "uv could not install capa-analyze. If CAPA Analyzer was open, close it and run the installer again; otherwise send the log to whoever looks after CAPA Analyzer."
+        $remedy = "If CAPA Analyzer was open, close it and run the installer again"
+        if (-not $fromFolder) { $remedy += "; check the internet connection" }
+        Fail "uv could not install capa-analyze. $remedy; otherwise send the log to whoever looks after CAPA Analyzer."
     }
     & $uvExe tool update-shell | Out-Null
 
@@ -186,8 +220,13 @@ try {
     if ($extras -notmatch "jpegls") {
         Write-Host ""
         Write-Host "doctor lists jpegls as not installed. That is expected: it is needed only to read IR files"
-        Write-Host "recorded with Atlas compression on. If you need it, ask whoever looks after CAPA Analyzer"
-        Write-Host "for an install folder built with it."
+        if ($fromFolder) {
+            Write-Host "recorded with Atlas compression on. If you need it, ask whoever looks after CAPA Analyzer"
+            Write-Host "for an install folder built with it."
+        } else {
+            Write-Host "recorded with Atlas compression on. If you need it, type in a new PowerShell window:"
+            Write-Host "    uv tool install --python $Python `"capa-analyze[$extras,jpegls]`""
+        }
     }
 
     Write-Host ""
