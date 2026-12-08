@@ -38,7 +38,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Wheelhouse = $PSScriptRoot,
+    [string]$Wheelhouse = "",
     [string]$UvVersion = "0.13.6"
 )
 
@@ -61,6 +61,14 @@ function Fail([string]$text) {
 # An install folder holds these. Without any of them (the script downloaded or
 # piped on its own) the install is from PyPI. With only some of them the
 # folder was not copied whole, and the wheel check below says so.
+# The folder this script is in, or nothing when it was piped in rather than
+# run from a file.
+if (-not $Wheelhouse) {
+    $Wheelhouse = $PSScriptRoot
+    if (-not $Wheelhouse -and $MyInvocation.MyCommand.Path) {
+        $Wheelhouse = Split-Path -Parent $MyInvocation.MyCommand.Path
+    }
+}
 $fromFolder = $false
 if ($Wheelhouse) {
     foreach ($name in @("wheels", "SHA256SUMS.txt", "constraints.txt")) {
@@ -95,6 +103,9 @@ try {
     }
     Write-Host "User: $env:USERNAME on $env:COMPUTERNAME"
     Write-Host "Windows: $([Environment]::OSVersion.VersionString)"
+    if ($fromFolder) { Write-Host "Install folder: $Wheelhouse" }
+    elseif ($Wheelhouse) { Write-Host "No install folder at $Wheelhouse; installing from the internet." }
+    else { Write-Host "Installing from the internet." }
 
     if ($fromFolder) {
         Step "Checking the wheels"

@@ -59,6 +59,7 @@ jobs:
         if: matrix.source == 'folder'
         shell: pwsh
         run: |
+          Get-ChildItem dist/lab-install | Select-Object Mode, Name | Format-Table -AutoSize
           "yes" | powershell -NoProfile -ExecutionPolicy Bypass -File "dist/lab-install/install-capa-analyze.ps1"
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Install as from the web
