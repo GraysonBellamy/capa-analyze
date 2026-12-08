@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -56,6 +57,41 @@ class TestRevisions:
         assert loaded.table("product_frames.parquet").height == 3
         store.accept(rev, expected_current=None)
         assert store.current() == rev
+
+    def test_a_file_held_by_windows_for_a_moment_is_tried_again(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from capa_analyze.pipeline import revision
+
+        store = RevisionStore(tmp_path)
+        rev = _publish(store)
+        monkeypatch.setattr(revision, "LOCKED_WHILE_REPLACED", True)
+        monkeypatch.setattr(revision, "_LOCK_WAIT_S", 0.0)
+        real_replace, real_read = os.replace, Path.read_text
+        refusals = {"replace": 2, "read": 2}
+
+        def replace(src: str, dst: Path) -> None:
+            if refusals["replace"]:
+                refusals["replace"] -= 1
+                raise PermissionError(13, "Access is denied")
+            real_replace(src, dst)
+
+        def read_text(path: Path, *args: object, **kwargs: object) -> str:
+            if path.name == "current" and refusals["read"]:
+                refusals["read"] -= 1
+                raise PermissionError(13, "Access is denied")
+            return real_read(path, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(os, "replace", replace)
+        monkeypatch.setattr(Path, "read_text", read_text)
+        store.accept(rev, expected_current=None)
+        assert store.current() == rev
+        assert refusals == {"replace": 0, "read": 0}
+        # Elsewhere a refusal is real, and is raised at once.
+        monkeypatch.setattr(revision, "LOCKED_WHILE_REPLACED", False)
+        refusals["read"] = 1
+        with pytest.raises(PermissionError):
+            store.current()
 
     def test_accept_detects_someone_else(self, tmp_path: Path) -> None:
         store = RevisionStore(tmp_path)

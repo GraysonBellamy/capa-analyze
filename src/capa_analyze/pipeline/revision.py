@@ -23,7 +23,8 @@ import os
 import secrets
 import shutil
 import tempfile
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,25 @@ from capa_analyze.core.identity import RunIdentity
 REVISION_FORMAT = 1
 MANIFEST = "manifest.json"
 CURRENT = "current"
+
+LOCKED_WHILE_REPLACED = os.name == "nt"
+"""Windows refuses, for a moment, to open a file that is being replaced, and to
+replace a file that another thread has open; both raise PermissionError."""
+
+_LOCK_WAIT_S = 0.05
+_LOCK_TRIES = 40  # two seconds in all
+
+
+def _while_locked[T](step: Callable[[], T]) -> T:
+    """Run ``step``, trying again while Windows holds the file for a replace."""
+    for attempt in range(_LOCK_TRIES):
+        try:
+            return step()
+        except PermissionError:
+            if not LOCKED_WHILE_REPLACED or attempt == _LOCK_TRIES - 1:
+                raise
+            time.sleep(_LOCK_WAIT_S)
+    raise AssertionError("unreachable")
 
 
 def _sha256(path: Path) -> str:
@@ -61,7 +81,7 @@ def write_atomic(path: Path, text: str) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(text)
-        os.replace(tmp, path)
+        _while_locked(lambda: os.replace(tmp, path))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -274,7 +294,7 @@ class RevisionStore:
         path = self.run_dir / CURRENT
         if not path.is_file():
             return None
-        return path.read_text(encoding="utf-8").strip() or None
+        return _while_locked(lambda: path.read_text(encoding="utf-8")).strip() or None
 
     def accept(self, rev_id: str, expected_current: str | None) -> None:
         """Make ``rev_id`` the accepted revision.
