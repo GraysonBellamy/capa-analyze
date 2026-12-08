@@ -8,7 +8,7 @@ Changes that alter numbers a user would see (mass, mass loss rate,
 temperature, uncertainty) are listed under **Numbers** and name the recipe
 option that controls them.
 
-## Unreleased
+## 0.1.0 - 2026-12-08
 
 The first version.
 
