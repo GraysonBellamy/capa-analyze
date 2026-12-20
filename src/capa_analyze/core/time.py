@@ -93,7 +93,10 @@ class RunClock:
     def to_utc_array(self, t_ns: ArrayLike) -> NDArray[np.datetime64]:
         """Wall times as ``datetime64[ns]`` in UTC (no time zone attached)."""
         start = np.datetime64(self.started_utc_ns, "ns")
-        return start + np.asarray(t_ns, dtype=np.int64).astype("timedelta64[ns]")
+        return np.asarray(
+            start + np.asarray(t_ns, dtype=np.int64).astype("timedelta64[ns]"),
+            dtype="datetime64[ns]",
+        )
 
     def from_utc(self, when: datetime) -> int:
         """Run nanoseconds of a wall time."""

@@ -101,7 +101,10 @@ ANCHOR_RING_H = 110.0
 def eps_band(t_k: Array | float) -> Array:
     """The ring's in-band emissivity at ``t_k``."""
     t = np.asarray(t_k, dtype=float)
-    return np.clip(EPS_BAND_450K + EPS_BAND_SLOPE * (t - 450.0), *EPS_BAND_RANGE)
+    return np.asarray(
+        np.clip(EPS_BAND_450K + EPS_BAND_SLOPE * (t - 450.0), *EPS_BAND_RANGE),
+        dtype=np.float64,
+    )
 
 
 def conductivity(t_k: Array, scale: float = 1.0, board: Board = "PM") -> Array:
@@ -452,7 +455,7 @@ class WallModel:
         r = np.concatenate([*rows, np.arange(n)])
         q = np.concatenate([*cols, np.arange(n)])
         v = np.concatenate([*vals, diag])
-        x = spla.spsolve(sp.csr_matrix((v, (r, q)), shape=(n, n)), b)
+        x = np.asarray(spla.spsolve(sp.csr_matrix((v, (r, q)), shape=(n, n)), b), dtype=np.float64)
         if coupon:
             self.t_anchor = float(x[-1])
         return np.asarray(x[: nr * nz].reshape(nr, nz), dtype=float)

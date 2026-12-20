@@ -215,7 +215,7 @@ def _draw_ir(panel: IrPanel, t: float) -> NDArray[np.uint8]:
     col = panel.lut[(norm * 255).astype(np.uint8)]
     col = cv2.resize(
         col, (IR_W, round(IR_W * k.shape[0] / k.shape[1])), interpolation=cv2.INTER_LINEAR
-    )
+    ).astype(np.uint8, copy=False)
     if outside:
         col = (col * 0.35).astype(np.uint8)
     img[IR_TOP : IR_TOP + col.shape[0], : col.shape[1]] = col
