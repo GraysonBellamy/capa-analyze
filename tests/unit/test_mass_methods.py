@@ -226,7 +226,10 @@ class TestSmoothing:
 
 def _bend(t_s: np.ndarray) -> np.ndarray:
     """A loss that slows sharply near 400 s, as gypsum's does, g."""
-    return 21.0 - 0.012 * t_s + 0.012 * 25.0 * np.logaddexp(0.0, (t_s - 400.0) / 25.0)
+    return np.asarray(
+        21.0 - 0.012 * t_s + 0.012 * 25.0 * np.logaddexp(0.0, (t_s - 400.0) / 25.0),
+        dtype=np.float64,
+    )
 
 
 @pytest.fixture(scope="module")

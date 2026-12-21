@@ -26,6 +26,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -102,7 +103,14 @@ def _case_thickness_mm(data: Path) -> float:
     book = openpyxl.load_workbook(data / species / "samples.xlsx", read_only=True, data_only=True)
     rows = list(book.active.iter_rows(values_only=True))  # type: ignore[union-attr]
     col = rows[0].index("Thickness (mm)")
-    thick = {r[0]: float(r[col]) for r in rows[1:] if r[0] in numbers}
+    thick = {}
+    for row in rows[1:]:
+        if row[0] not in numbers:
+            continue
+        value = row[col]
+        if not isinstance(value, (int, float, Decimal, str)):
+            raise ValueError(f"invalid sample thickness: {value!r}")
+        thick[row[0]] = float(value)
     assert set(thick) == set(numbers)
     return float(np.mean(list(thick.values())))
 

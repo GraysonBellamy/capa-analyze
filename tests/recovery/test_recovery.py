@@ -19,7 +19,7 @@ import json
 import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -118,15 +118,23 @@ def results() -> dict[tuple[str, str, str, str], dict[str, Any]]:
 
 def _expected(rule: str, kind: str, case: str, wall: str) -> dict[str, Any]:
     if rule == "tied":
-        return next(e for e in TIED[kind] if e["case"] == case and e.get("wall", "-") == wall)
+        return cast(
+            dict[str, Any],
+            next(e for e in TIED[kind] if e["case"] == case and e.get("wall", "-") == wall),
+        )
     if kind == "corner_slug":
         hold, _, name = case.partition("|")
-        return next(
-            c for c in CORNERS["slug"]["cases"] if c["hold"] == int(hold) and c["case"] == name
+        return cast(
+            dict[str, Any],
+            next(
+                c for c in CORNERS["slug"]["cases"] if c["hold"] == int(hold) and c["case"] == name
+            ),
         )
     if kind == "corner_wood":
-        return next(c for c in CORNERS["wood"]["cases"] if c["case"] == case)
-    return next(e for e in LOGGED[kind] if e["case"] == case and e["wall"] == wall)
+        return cast(dict[str, Any], next(c for c in CORNERS["wood"]["cases"] if c["case"] == case))
+    return cast(
+        dict[str, Any], next(e for e in LOGGED[kind] if e["case"] == case and e["wall"] == wall)
+    )
 
 
 @pytest.mark.parametrize("job", JOBS, ids=["-".join((r, k, w, c)) for r, k, c, w in JOBS])
