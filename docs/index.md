@@ -1,4 +1,5 @@
 ---
+seo_title: "capa-analyze: Mass Loss Rate and Temperature Analysis for CAPA Runs"
 description: capa-analyze turns CAPA run bundles into mass, mass loss rate and back-face temperature curves with uncertainty, through a desktop app, a command line and a Python package.
 ---
 
