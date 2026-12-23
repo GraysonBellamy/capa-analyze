@@ -1,5 +1,7 @@
 # capa-analyze
 
+**Documentation:** <https://analyze.graysonbellamy.dev/>
+
 **Analysis of CAPA run bundles.** capa-analyze reads the run bundles recorded by
 [capa](https://github.com/GraysonBellamy/capa), the control and data-acquisition
 application for the Controlled Atmosphere Pyrolysis Apparatus, and turns them
