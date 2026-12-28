@@ -1657,7 +1657,7 @@ wheels = [
 
 [[package]]
 name = "psplines"
-version = "0.3.0"
+version = "0.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "joblib" },
@@ -1665,9 +1665,9 @@ dependencies = [
     { name = "numpy" },
     { name = "scipy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/0b/f2/9372952afc7f1680f14c225f9ddccd2afbf851fb7dc318983e4104075668/psplines-0.3.0.tar.gz", hash = "sha256:a26735a1e7cbff02613e0d9698cda4478de6748e0c59e779455aa4d3dd89224b", size = 140345, upload-time = "2026-11-20T14:47:49.357Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/95/72/75d5d4f8b463117543fa900159377474d19155b953013dc24b67f623368e/psplines-0.3.1.tar.gz", hash = "sha256:50b33bf3b39760a87f8a40c1d1b7815efd405d59d77121cb634199b32c7ef619", size = 140571, upload-time = "2026-12-23T15:16:41.587Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/cd/c0/c4fd87e6aea2bde2d56785cc27cd36d00aae3680befefb32aeb6845864d5/psplines-0.3.0-py3-none-any.whl", hash = "sha256:66d977ebca396d3e6b42e757db4ebe93174ede695f1371a45e5d49ab0ea2e212", size = 43444, upload-time = "2026-11-20T14:47:48.253Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/08/15b12cc3e5c83eea588a7474a7ecc0e0ce0504211da17bf25cf8f0834d9b/psplines-0.3.1-py3-none-any.whl", hash = "sha256:8e2b55be73ee29f68692aeb8ce53d379dc327235fdfd80c654f5b75660073b47", size = 43553, upload-time = "2026-12-23T15:16:40.479Z" },
 ]
 
 [[package]]
